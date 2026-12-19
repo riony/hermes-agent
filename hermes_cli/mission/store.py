@@ -19,6 +19,7 @@ TUNABLE_KEYS = (
     "max_turns",
     "run_budget_seconds",
     "eval_run_budget_seconds",
+    "eval_cadence",
     "evaluator_profile",
     "yolo",
 )

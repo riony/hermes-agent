@@ -84,7 +84,7 @@ rather than continuing on an ambiguous instruction.
 
 ## Tunables [#tunables]
 
-`run/state.json` keys — `stall_minutes`, `eval_run_budget_seconds`,
+`run/state.json` keys — `stall_minutes`, `eval_cadence`, `eval_run_budget_seconds`,
 `evaluator_profile` — are live-editable by you or the evaluator; the
 supervisor merges disk edits before every save and re-reads them before
 every cycle. CLI flags on `start` are applied to disk before the supervisor
@@ -127,3 +127,24 @@ executor session is bootstrapped and cannot be flipped on a live session;
 enable it only with intent. The executor prompt forbids irreversible
 actions without an explicit authorizing directive, and the evaluator
 escalates to the human rather than deciding outside the goal's envelope.
+
+## Self-continue (evaluator cadence)
+
+By default the evaluator runs after every executor cycle. For long
+steady-state missions, `--eval-cadence N` (or the `eval_cadence` tunable in
+`run/state.json`) tells the supervisor to evaluate every N *clean* cycles
+instead: between evaluations it writes a synthetic `self-continue`
+directive (verdict CONTINUE) that carries the standing directive forward,
+and the executor keeps working under it.
+
+Deferral is deliberately narrow. A full evaluation still runs, regardless
+of the count, when:
+
+- the cycle ended clean at the cadence boundary,
+- the executor crashed or its settlement is unconfirmed,
+- an operator entry arrived in `INBOX.md` (steering is never delayed),
+- the stall watchdog fired or the mission resumed from a pause.
+
+The default `eval_cadence` is 1 — the every-cycle behavior — so nothing
+changes unless you opt in. The tunable is operator-owned: editing
+`run/state.json` mid-mission retunes the next boundary.

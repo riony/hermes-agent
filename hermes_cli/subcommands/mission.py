@@ -52,6 +52,7 @@ def _apply_overrides(store: MissionStore, args: argparse.Namespace) -> None:
         "max_turns",
         "run_budget_seconds",
         "eval_run_budget_seconds",
+        "eval_cadence",
     ):
         value = getattr(args, key, None)
         if value is not None:
@@ -377,6 +378,16 @@ def build_mission_parser(subparsers) -> None:
         default=None,
         help="profile for executor sessions (default: the profile this "
         "command runs under; pinned into the mission)",
+    )
+    start_p.add_argument(
+        "--eval-cadence",
+        dest="eval_cadence",
+        type=int,
+        default=None,
+        metavar="N",
+        help="evaluate every N clean cycles instead of every cycle "
+        "(self-continue; crashes, uncertain stops and operator INBOX "
+        "entries always evaluate; default 1 = every cycle)",
     )
     start_p.add_argument(
         "--stall-minutes",
