@@ -385,9 +385,20 @@ class Supervisor:
         """
         self.store.refresh_tunables(self.state)  # pick up mid-mission retunes
         cycle = self.state["cycle"] + 1
+        cadence = int(self.state.get("eval_cadence") or 1)
+        cadence_note = (
+            "after every cycle"
+            if cadence <= 1
+            else f"every {cadence} clean cycles (operator cadence; between "
+            "evaluations a self-continue directive carries the standing "
+            "directive forward, and any crash or operator INBOX entry "
+            "forces a full evaluation)"
+        )
         query_file = self.store.run / f"go_prompt_cycle{cycle}.md"
         query_file.write_text(
-            EXECUTOR_GO_PROMPT.format(cycle=cycle, mission_dir=self.store.root),
+            EXECUTOR_GO_PROMPT.format(
+                cycle=cycle, mission_dir=self.store.root, cadence_note=cadence_note
+            ),
             encoding="utf-8",
         )
         if isinstance(self.runner, CliHermesRunner):
@@ -843,14 +854,28 @@ class Supervisor:
         self.state["consecutive_crashes"] = self.consecutive_executor_crashes
         self.state["in_flight"] = None
         self.state["ack_in_flight"] = None
+        # Operator-configured evaluator cadence (self-continue): a CLEAN,
+        # settled cycle may continue under the standing directive instead of
+        # spawning an evaluator. Deferral NEVER applies to uncertain stops,
+        # crashes, or operator INBOX traffic, and the synthetic directive
+        # lands before the atomic save below so state never references a
+        # missing directive.
+        defer = trigger == "CYCLE_END" and not uncertain and self._prepare_deferral()
+        if not defer:
+            # this cycle ends in a real evaluation: reset the cadence count
+            self.state["cycles_since_eval"] = 0
+        # record the INBOX baseline at this boundary; a later operator entry
+        # (mtime change) forces the next boundary to a full evaluation
+        self.state["inbox_mtime_seen"] = self._inbox_mtime()
         # ONE atomic save: cycle completion, its pending evaluation, the stop
         # disposition and the crash count move together — while preserving
         # any operator request filed during the cycle (generation guard).
+        expected = None if (uncertain or defer) else trigger
         gen, effective = self.store.commit_cycle(
-            self.state, None if uncertain else trigger, self._pending_gen
+            self.state, expected, self._pending_gen
         )
         self._pending_gen = gen
-        if not uncertain and effective != trigger:
+        if not uncertain and effective != expected:
             # The operator filed a newer request during the cycle: it wins.
             # Never evaluate our local trigger against their generation —
             # return to loop-top admission and consume theirs.
@@ -894,7 +919,66 @@ class Supervisor:
                 self.escalate("executor crashed 3 consecutive cycles")
                 return False
             self.store.append_log("supervisor", f"crash-review — cycle {cycle} rc!=0")
+        if defer:
+            self._log(
+                "self-continue",
+                f"cycle {cycle} deferred "
+                f"({self.state['cycles_since_eval']}/"
+                f"{self.state.get('eval_cadence')})",
+            )
+            return False
         return self._evaluate_and_apply(trigger)
+
+    def _inbox_mtime(self) -> int:
+        """The INBOX mtime baseline: operator entries change it, and a change
+        since the last recorded baseline forces a full evaluation (operator
+        steering is never left waiting behind a deferral)."""
+        try:
+            return (self.store.root / "INBOX.md").stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def _prepare_deferral(self) -> bool:
+        """Self-continue gate: decide and RECORD an evaluator deferral.
+
+        Returns True when this clean, settled cycle continues under the
+        standing directive instead of spawning an evaluator: the operator set
+        ``eval_cadence`` > 1, the cadence boundary is not reached, and no
+        operator INBOX entry arrived since the last boundary. The synthetic
+        CONTINUE directive is written BEFORE the caller's atomic save, so
+        the committed state never references a missing directive. Crashes,
+        uncertain stops, and operator requests never defer (caller + gate).
+        """
+        cadence = int(self.state.get("eval_cadence") or 1)
+        if cadence <= 1:
+            return False
+        since = int(self.state.get("cycles_since_eval") or 0)
+        if since + 1 >= cadence:
+            return False  # cadence boundary: full evaluation is mandatory
+        if self._inbox_mtime() != int(self.state.get("inbox_mtime_seen") or 0):
+            return False  # operator input pending: evaluate now
+        number = self.store.next_directive_no()
+        cycle = self.state["cycle"]
+        path = self.store.directives / f"{number:04d}-self-continue-cycle{cycle}.md"
+        path.write_text(
+            f"# Directive {number:04d} — self-continue (evaluator deferred)\n\n"
+            f"verdict: CONTINUE\n\n"
+            f"Operator cadence (eval_cadence={cadence}): the evaluator runs "
+            f"every {cadence} clean cycles; this is {since + 1} of {cadence} "
+            f"since the last evaluation. Continue the standing directive. A "
+            f"full evaluation remains mandatory at the cadence boundary, on "
+            f"any crash, and after any operator INBOX entry.\n",
+            encoding="utf-8",
+        )
+        self.state["cycles_since_eval"] = since + 1
+        self.state["last_directive"] = f"{number:04d}"
+        self.store.append_log(
+            "supervisor",
+            f"self-continue — cycle {cycle}: evaluation deferred "
+            f"({since + 1}/{cadence}); synthetic directive {number:04d} "
+            f"continues the standing directive",
+        )
+        return True
 
     def _wait_for_unpause(self) -> bool:
         """Wait for PAUSE removal; True if SLEEP arrived while waiting."""
