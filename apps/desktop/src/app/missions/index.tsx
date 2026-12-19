@@ -50,8 +50,8 @@ function StateBadge({ state }: { state: string }) {
     <span
       className={cn(
         'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-        (state === 'running' || state === 'completed') && 'bg-emerald-500/15 text-emerald-700',
-        (state === 'escalated' || state === 'paused') && 'bg-amber-500/15 text-amber-700',
+        (state === 'running' || state === 'completed') && 'bg-ds-success/15 text-ds-success',
+        (state === 'escalated' || state === 'paused') && 'bg-ds-warning/15 text-ds-warning',
         state === 'evaluating' && 'bg-violet-500/15 text-violet-700',
         (state === 'sleeping' || state === 'idle' || state === 'unknown') && 'bg-slate-500/15 text-slate-700'
       )}
@@ -142,7 +142,7 @@ function InboxComposer({ missionId, onSubmitted }: { missionId: string; onSubmit
           {busy ? 'Sending…' : 'Add INBOX entry'}
         </button>
         {error && (
-          <span className="text-xs text-red-600" data-testid="mission-inbox-error">
+          <span className="text-xs text-ds-danger" data-testid="mission-inbox-error">
             {error}
           </span>
         )}
@@ -180,7 +180,7 @@ function EscalationPanel({ detail, onResolved }: { detail: MissionDetail; onReso
 
   return (
     <div
-      className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2"
+      className="space-y-2 rounded-md border border-ds-warning/40 bg-ds-warning/5 p-2"
       data-testid="mission-escalation-panel"
     >
       <h3 className="text-sm font-medium">Escalation</h3>
@@ -222,7 +222,7 @@ function EscalationPanel({ detail, onResolved }: { detail: MissionDetail; onReso
           </span>
         )}
         {error && (
-          <span className="text-xs text-red-600" data-testid="mission-escalation-error">
+          <span className="text-xs text-ds-danger" data-testid="mission-escalation-error">
             {error}
           </span>
         )}
@@ -305,7 +305,7 @@ function SessionsPanel({ missionId, refreshKey }: { missionId: string; refreshKe
     <div className="space-y-1" data-testid="mission-sessions">
       <h3 className="text-sm font-medium">Sessions</h3>
       {error && (
-        <p className="text-xs text-red-600" data-testid="mission-sessions-error">
+        <p className="text-xs text-ds-danger" data-testid="mission-sessions-error">
           {error}
         </p>
       )}
@@ -350,7 +350,7 @@ function SessionsPanel({ missionId, refreshKey }: { missionId: string; refreshKe
               Close
             </button>
           </div>
-          {transcriptError && <p className="text-xs text-red-600">{transcriptError}</p>}
+          {transcriptError && <p className="text-xs text-ds-danger">{transcriptError}</p>}
           {messages === null && !transcriptError && (
             <p className="text-xs text-muted-foreground">Loading transcript…</p>
           )}
@@ -540,7 +540,7 @@ export function MissionsView() {
       </header>
 
       {listError && (
-        <p className="px-4 py-2 text-xs text-red-600" data-testid="missions-list-error">
+        <p className="px-4 py-2 text-xs text-ds-danger" data-testid="missions-list-error">
           Missions unavailable: {listError}
         </p>
       )}
@@ -567,7 +567,7 @@ export function MissionsView() {
 
         <div className="min-w-0 flex-1">
           {detailError && (
-            <p className="p-4 text-xs text-red-600" data-testid="mission-detail-error">
+            <p className="p-4 text-xs text-ds-danger" data-testid="mission-detail-error">
               Mission detail unavailable: {detailError}
             </p>
           )}
