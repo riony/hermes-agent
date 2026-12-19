@@ -213,6 +213,10 @@ export function useThreadSwitchLifecycle(args: {
 }
 
 export function useThreadRestoreRefs(sessionKey: string | undefined) {
+  // React Compiler memoizes a returned object literal of hook calls and
+  // skips the 18 useRef hooks on re-render; keep this helper uncompiled.
+  'use no memo'
+
   return {
     anchorHeightRef: useRef<number | null>(null),
     applyRestoreRef: useRef<(() => void) | null>(null),
