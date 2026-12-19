@@ -1,6 +1,8 @@
 """Exercise closed-connection recovery with the real MCP SDK, without a native driver."""
 
+import builtins
 from contextlib import asynccontextmanager
+import importlib
 import subprocess
 from typing import Any
 
@@ -11,7 +13,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.shared.message import SessionMessage
 from mcp.types import CONNECTION_CLOSED, JSONRPCResponse
 
-from tools.computer_use import cua_backend, cua_backend_driver
+from tools.computer_use import cua_backend, cua_backend_driver, cua_backend_session
 from tools.computer_use.cua_backend_session import _AsyncBridge, _CuaDriverSession
 from terminal_backends import local
 
@@ -162,3 +164,23 @@ def test_only_sdk_connection_closed_enters_recovery(memory_session, monkeypatch,
     assert peer.starts == 1
     assert peer.calls == []
     assert resets == []
+
+
+def test_closed_session_classified_when_mcp_arrives_after_import(monkeypatch):
+    """``cua_backend`` imports this module before ``ensure_import("computer-use")`` installs
+    ``mcp``, so an import miss at module load must not stick (#108215)."""
+    real_import = builtins.__import__
+
+    def import_without_mcp(name, *args, **kwargs):
+        if name.split(".")[0] in {"mcp", "mcp_types"}:
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    with monkeypatch.context() as scope:
+        scope.setattr(builtins, "__import__", import_without_mcp)
+        importlib.reload(cua_backend_session)
+    try:
+        closed = MCPError(CONNECTION_CLOSED, "Connection closed")
+        assert cua_backend_session._CuaDriverSession._is_closed_session_error(closed) is True
+    finally:
+        importlib.reload(cua_backend_session)
