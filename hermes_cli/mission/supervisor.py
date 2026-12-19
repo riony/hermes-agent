@@ -421,6 +421,99 @@ class Supervisor:
             self.state["session_yolo"] = bool(self.state.get("yolo"))
             self._log("executor-session", found[-1])
 
+    def _capture_evaluator_session_id(self, output: str) -> None:
+        """D8: record evaluator session ids in state.json evaluator_sessions[]."""
+        found = SESSION_ID_RE.findall(output or "")
+        if not found:
+            return
+        sid = found[-1]
+        recorded = self.state.get("evaluator_sessions")
+        if not isinstance(recorded, list):
+            recorded = []
+        if sid in recorded:
+            return
+        recorded.append(sid)
+        self.state["evaluator_sessions"] = recorded
+        self.store.save_state(self.state)
+        self._log("evaluator-session", sid)
+
+    # --- auto-archive (C5) --------------------------------------------------------
+    def _archive_cycle_children(self) -> None:
+        """Archive COMPLETED subagent children of executor_session; never fails the cycle."""
+        executor_session = self.state.get("executor_session")
+        if not executor_session:
+            return
+        try:
+            from hermes_cli.mission import archive
+
+            sessions = archive.open_profile_sessions(self.state.get("profile"))
+            result = archive.archive_completed_children(sessions, executor_session)
+            if result["archived"]:
+                self._log(
+                    "archive-children",
+                    f"archived {len(result['archived'])}: {','.join(result['archived'])}",
+                )
+                self.store.append_log(
+                    "supervisor",
+                    f"archived {len(result['archived'])} completed subagent session(s)",
+                )
+            for sid, why in result["errors"]:
+                self._log("archive-error", f"{sid}: {why}")
+                self.store.append_log("supervisor", f"archive failed for {sid}: {why}")
+        except Exception as exc:
+            self._log("archive-error", f"cycle-end archive failed: {type(exc).__name__}: {exc}")
+            with contextlib.suppress(Exception):
+                self.store.append_log("supervisor", f"archive failed: {exc}")
+
+    def _archive_mission_set(self) -> None:
+        """GOAL_MET/BLOCKED: archive executor_session, its children and recorded evaluator sessions."""
+        executor_session = self.state.get("executor_session")
+        evaluator_ids = [str(s) for s in (self.state.get("evaluator_sessions") or []) if s]
+        try:
+            from hermes_cli.mission import archive
+
+            if executor_session:
+                sessions = archive.open_profile_sessions(self.state.get("profile"))
+                result = archive.archive_mission_set(sessions, executor_session)
+                if result["archived"]:
+                    self._log(
+                        "archive-mission-set",
+                        f"archived {len(result['archived'])}: {','.join(result['archived'])}",
+                    )
+                    self.store.append_log(
+                        "supervisor",
+                        f"archived {len(result['archived'])} mission session(s)",
+                    )
+                for sid, why in result["errors"]:
+                    self._log("archive-error", f"{sid}: {why}")
+                    self.store.append_log("supervisor", f"archive failed for {sid}: {why}")
+        except Exception as exc:
+            self._log("archive-error", f"mission-set archive failed: {type(exc).__name__}: {exc}")
+            with contextlib.suppress(Exception):
+                self.store.append_log("supervisor", f"archive failed: {exc}")
+        if evaluator_ids:
+            try:
+                from hermes_cli.mission import archive
+
+                sessions = archive.open_profile_sessions(self.state.get("evaluator_profile"))
+                result = archive.archive_ids(sessions, evaluator_ids)
+                if result["archived"]:
+                    self._log(
+                        "archive-evaluator",
+                        f"archived {len(result['archived'])}: {','.join(result['archived'])}",
+                    )
+                    self.store.append_log(
+                        "supervisor",
+                        f"archived {len(result['archived'])} evaluator session(s)",
+                    )
+                for sid, why in result["errors"]:
+                    self._log("archive-error", f"{sid}: {why}")
+                    self.store.append_log("supervisor", f"archive failed for {sid}: {why}")
+            except Exception as exc:
+                self._log("archive-error", f"evaluator archive failed: {type(exc).__name__}: {exc}")
+                with contextlib.suppress(Exception):
+                    self.store.append_log("supervisor", f"archive failed: {exc}")
+
     # --- evaluator run -----------------------------------------------------------
     def evaluate(self, trigger: str) -> str | None:
         """Run the evaluator until a validated verdict or exhausted retries.
@@ -481,6 +574,7 @@ class Supervisor:
                 f"d{next_no:04d}-a{attempt}",
                 hard_timeout=budget + self.HARD_TIMEOUT_MARGIN,
             )
+            self._capture_evaluator_session_id(out)
             # Uncertainty is classified by HOW the child stopped, not only by
             # who stopped it: any death by signal — our ladder, an external
             # kill, the gateway — leaves settlement unconfirmed. A
@@ -626,12 +720,15 @@ class Supervisor:
             self.store.set_flag("SLEEP")
             self.store.append_log("supervisor", "goal-met — sleeping")
             self._log("goal-met", "sleeping")
+            self._archive_mission_set()
             return True
         if verdict in ("ESCALATE", "BLOCKED"):
             self.escalate(
                 f"evaluator verdict {verdict} "
                 f"(directive {self.state.get('last_directive')})"
             )
+            if verdict == "BLOCKED":
+                self._archive_mission_set()
             return False
         self._log("unknown-verdict", verdict)
         return False
@@ -850,6 +947,9 @@ class Supervisor:
             self.state, None if uncertain else trigger, self._pending_gen
         )
         self._pending_gen = gen
+        # Cycle end (C5): archive the COMPLETED subagent children of this cycle's
+        # executor session. Never fails the cycle; in-flight children are skipped.
+        self._archive_cycle_children()
         if not uncertain and effective != trigger:
             # The operator filed a newer request during the cycle: it wins.
             # Never evaluate our local trigger against their generation —
