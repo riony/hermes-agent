@@ -45,6 +45,10 @@ class MissionNotFound(LookupError):
     """Raised when a mission id does not resolve under the missions root."""
 
 
+class MissionSessionNotFound(LookupError):
+    """Raised when a session id is not one of the mission's recorded sessions."""
+
+
 def default_missions_root() -> Path:
     """Missions scan root: ``HERMES_MISSIONS_ROOT`` or ``~/plans``."""
     override = os.environ.get("HERMES_MISSIONS_ROOT")
@@ -428,6 +432,124 @@ def mission_detail(mission_id: str, root: Path | str | None = None, now: datetim
         },
     })
     return detail
+
+
+# --- mission-scoped session read (read-only; persistence assembly) -----------
+
+
+def _open_profile_reader(profile: str):
+    """A read-only persistence handle for *profile* (never creates or migrates a store)."""
+    from persistence_assembly import open_persistence_reader
+
+    return open_persistence_reader(profile)
+
+
+def _mission_session_pairs(state: dict) -> list[tuple[str, str]]:
+    """``(role, session_id)`` pairs recorded in state.json: executor first, then evaluators."""
+    pairs: list[tuple[str, str]] = []
+    executor = state.get("executor_session")
+    if isinstance(executor, str) and executor:
+        pairs.append(("executor", executor))
+    evaluators = state.get("evaluator_sessions")
+    if isinstance(evaluators, list):
+        for sid in evaluators:
+            if isinstance(sid, str) and sid and all(sid != known for _role, known in pairs):
+                pairs.append(("evaluator", sid))
+    return pairs
+
+
+def _mission_profiles(state: dict) -> tuple[str, str]:
+    profile = state.get("profile")
+    evaluator_profile = state.get("evaluator_profile")
+    return (
+        profile if isinstance(profile, str) and profile else "default",
+        evaluator_profile if isinstance(evaluator_profile, str) and evaluator_profile else "mission-evaluator",
+    )
+
+
+def _session_row(profile: str, role: str, session_id: str) -> dict:
+    """One mission session row (read-only): title/provenance/source/archived from the profile store."""
+    row: dict[str, Any] = {
+        "session_id": session_id,
+        "role": role,
+        "profile": profile,
+        "found": False,
+        "title": None,
+        "title_source": None,
+        "source": None,
+        "archived": None,
+        "auto_archived": None,
+        "created_at": None,
+        "ended_at": None,
+        "message_count": None,
+    }
+    try:
+        with _open_profile_reader(profile) as store:
+            record = store.sessions.get(session_id)
+    except Exception:
+        return row
+    if record is None:
+        return row
+    row.update({
+        "found": True,
+        "title": record.title,
+        "title_source": record.title_source.value if record.title_source is not None else None,
+        "source": record.source,
+        "archived": bool(record.archived),
+        "auto_archived": bool(record.auto_archived),
+        "created_at": _iso(record.started_at),
+        "ended_at": _iso(record.ended_at) if record.ended_at is not None else None,
+        "message_count": record.message_count,
+    })
+    return row
+
+
+def mission_sessions(mission_id: str, root: Path | str | None = None) -> dict:
+    """Mission-scoped sessions: executor + evaluator ids from state.json, rows read read-only."""
+    mission_dir, _kind = find_mission_dir(mission_id, root)
+    state = _load_state_raw(mission_dir)
+    executor_profile, evaluator_profile = _mission_profiles(state)
+    rows = [
+        _session_row(executor_profile if role == "executor" else evaluator_profile, role, session_id)
+        for role, session_id in _mission_session_pairs(state)
+    ]
+    return {"mission_id": mission_id, "sessions": rows}
+
+
+def mission_session_messages(mission_id: str, session_id: str, root: Path | str | None = None) -> dict:
+    """Read-only transcript of one mission session (replay projection via the profile store)."""
+    mission_dir, _kind = find_mission_dir(mission_id, root)
+    state = _load_state_raw(mission_dir)
+    pairs = _mission_session_pairs(state)
+    match = next(((role, sid) for role, sid in pairs if sid == session_id), None)
+    if match is None:
+        raise MissionSessionNotFound(
+            f"session {session_id!r} is not recorded for mission {mission_id!r}"
+        )
+    role = match[0]
+    executor_profile, evaluator_profile = _mission_profiles(state)
+    profile = executor_profile if role == "executor" else evaluator_profile
+    messages: list[dict] = []
+    found = False
+    try:
+        with _open_profile_reader(profile) as store:
+            record = store.sessions.get(session_id)
+            if record is not None:
+                found = True
+                for message in store.messages.read_conversation(session_id):
+                    wire = message.as_openai_message()
+                    messages.append({"role": wire.get("role"), "content": wire.get("content")})
+    except Exception:
+        found = False
+    return {
+        "mission_id": mission_id,
+        "session_id": session_id,
+        "role": role,
+        "profile": profile,
+        "found": found,
+        "messages": messages,
+        "count": len(messages),
+    }
 
 
 # --- operator actions (append-only INBOX + token-checked resume) -------------

@@ -51,6 +51,32 @@ async def get_mission(mission_id: str):
     return await asyncio.to_thread(_run)
 
 
+@router.get("/api/missions/{mission_id}/sessions")
+async def get_mission_sessions(mission_id: str):
+    """Mission-scoped sessions (executor + evaluator ids from state.json), read-only."""
+
+    def _run():
+        try:
+            return registry.mission_sessions(mission_id)
+        except registry.MissionNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    return await asyncio.to_thread(_run)
+
+
+@router.get("/api/missions/{mission_id}/sessions/{session_id}/messages")
+async def get_mission_session_messages(mission_id: str, session_id: str):
+    """Read-only transcript of one mission session."""
+
+    def _run():
+        try:
+            return registry.mission_session_messages(mission_id, session_id)
+        except (registry.MissionNotFound, registry.MissionSessionNotFound) as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    return await asyncio.to_thread(_run)
+
+
 @router.post("/api/missions/{mission_id}/inbox")
 async def post_mission_inbox(mission_id: str, body: InboxBody):
     """Append a human INBOX entry (same format as ``hermes mission inbox``)."""
