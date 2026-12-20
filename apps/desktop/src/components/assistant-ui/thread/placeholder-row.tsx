@@ -25,8 +25,8 @@ export const TranscriptPlaceholderRow = memo(function TranscriptPlaceholderRow({
   return (
     <div
       aria-hidden="true"
-      data-transcript-placeholder={rowKey}
       className="w-full shrink-0 [contain:strict]"
+      data-transcript-placeholder={rowKey}
       style={{ height: `${heightPx}px` }}
     />
   )

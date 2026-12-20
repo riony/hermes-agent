@@ -25,6 +25,7 @@
 
 import { memo, useEffect, useLayoutEffect, useState } from 'react'
 import type { ReactElement, ReactNode, RefObject } from 'react'
+
 import { TranscriptPlaceholderRow } from './placeholder-row'
 import { createTranscriptRowHeights } from './row-height-cache'
 import { splitTranscriptWindow } from './window-split'
@@ -100,6 +101,7 @@ export const TranscriptWindowRows = memo(function TranscriptWindowRows({
   // Measure the mounted rows (data-row-key from TurnRow) after every commit. A
   // zero-height rect (jsdom, hidden pane) is ignored, so nothing is ever cached
   // from an unlaid-out environment.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: measures after every commit; setState is guarded by 'changed' and converges
   useLayoutEffect(() => {
     if (!V1_VIEWPORT_WINDOW) {
       return
@@ -148,10 +150,10 @@ export const TranscriptWindowRows = memo(function TranscriptWindowRows({
 
   return (
     <>
-      {split.start > 0 && <TranscriptPlaceholderRow rowKey={`head:${split.start}`} heightPx={split.headHeightPx} />}
+      {split.start > 0 && <TranscriptPlaceholderRow heightPx={split.headHeightPx} rowKey={`head:${split.start}`} />}
       {rows.slice(split.start, split.end)}
       {split.end < keys.length && (
-        <TranscriptPlaceholderRow rowKey={`tail:${split.end}`} heightPx={split.tailHeightPx} />
+        <TranscriptPlaceholderRow heightPx={split.tailHeightPx} rowKey={`tail:${split.end}`} />
       )}
     </>
   )

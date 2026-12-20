@@ -63,10 +63,10 @@ import { useScrollbackRelease } from './use-scrollback-release'
 import { useStickyPromptClip } from './use-sticky-prompt-clip'
 import { useThreadBottomFollow } from './use-thread-bottom-follow'
 import { useThreadResizePin } from './use-thread-resize-pin'
-import { TranscriptWindowRows, V1_VIEWPORT_WINDOW } from './window-rows'
 import { useTimelineReveal } from './use-timeline-reveal'
 import { useNewerPagePin, useTranscriptEdgePaging } from './use-transcript-edge-paging'
 import { useWheelScrollHoverRest } from './use-wheel-scroll-hover-rest'
+import { TranscriptWindowRows, V1_VIEWPORT_WINDOW } from './window-rows'
 
 type ThreadMessageComponents = ComponentProps<typeof ThreadPrimitive.MessageByIndex>['components']
 
