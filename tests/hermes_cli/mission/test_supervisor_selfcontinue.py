@@ -107,3 +107,59 @@ def test_self_continue_crash_forces_evaluation(tmp_path):
     # the crash cycle was evaluated (crash-review logged), never deferred
     assert "crash-review" in store.log.read_text(encoding="utf-8")
     assert not list(store.directives.glob("*self-continue*"))
+
+
+@pytest.mark.platforms("posix")
+def test_usage_deltas_accumulate_per_role(tmp_path):
+    """Settlement usage (session-cumulative) books per-cycle deltas; a fresh
+    session's full figure counts once; missing usage is skipped."""
+    store = _mission(tmp_path, "us1")
+    runner = FakeRunner(
+        store,
+        executor_steps=[
+            {"rc": 0, "session": "local-a"},
+            {"rc": 0, "session": "local-a"},
+        ],
+        evaluator_steps=[
+            {"directive": "CONTINUE"},
+            {"directive": "CONTINUE"},
+            {"directive": "GOAL_MET"},
+        ],
+    )
+    sup = make_supervisor(store, runner)
+    # usage rides the per-step settlement records (session-cumulative):
+    # executor cycle 1: 10k in / 2k out; cycle 2: 15k / 3k (same session,
+    # monotonic); the evaluator invocations are FRESH sessions whose
+    # cumulative starts below the executor's last figure — full figure once.
+    runner.executor_steps[0]["usage"] = {
+        "input_tokens": 10_000,
+        "output_tokens": 2_000,
+        "total_tokens": 12_000,
+    }
+    runner.executor_steps[1]["usage"] = {
+        "input_tokens": 15_000,
+        "output_tokens": 3_000,
+        "total_tokens": 18_000,
+    }
+    runner.evaluator_steps[0]["usage"] = {
+        "input_tokens": 6_000,
+        "output_tokens": 900,
+        "total_tokens": 6_900,
+    }
+    runner.evaluator_steps[1]["usage"] = {
+        "input_tokens": 6_100,
+        "output_tokens": 950,
+        "total_tokens": 7_050,
+    }
+    rc = sup.run()
+    assert rc == 0
+    state = store.load_state()
+    ex = state["usage_totals"]["executor"]
+    assert ex["cycles"] == 2
+    assert ex["total_tokens"] == 18_000  # 12k + (18k - 12k)
+    assert ex["input_tokens"] == 15_000
+    ev = state["usage_totals"]["evaluator"]
+    assert (
+        ev["cycles"] == 2
+    )  # bootstrap + cycle-1 evaluated; later one is same-session delta
+    assert ev["total_tokens"] == 7_050  # 6_900 + (7_050 - 6_900)

@@ -468,7 +468,7 @@ def _run_quiet_single_query(cli, effective_query, emitter=None):
     # publish the final settlement at the single exit funnel: the process
     # exit code plus the last turn's failure class (presentation-independent)
     _qsq.PENDING_SETTLEMENT_FAILURE_REASON = last_failure_reason
-    exit_single_query(_exit_code)
+    exit_single_query(_exit_code, usage=_qsq.session_cumulative_usage(cli))
 
 
 def _route_single_query_images(

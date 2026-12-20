@@ -291,6 +291,19 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"cycle:    {state['cycle']}  session: {state.get('executor_session')}")
     print(f"verdict:  last directive {state.get('last_directive')}")
     print(f"flags:    {', '.join(flags) if flags else 'none'}")
+    usage = state.get("usage_totals") or {}
+    if usage:
+        parts = []
+        for role in ("executor", "evaluator"):
+            u = usage.get(role) or {}
+            if u:
+                parts.append(
+                    f"{role}: {u.get('cycles', 0)} cycles, "
+                    f"{u.get('total_tokens', 0):,} tok "
+                    f"(in {u.get('input_tokens', 0):,} / out {u.get('output_tokens', 0):,})"
+                )
+        if parts:
+            print("usage:    " + " | ".join(parts))
     if store.has_flag("PAUSE") and (store.run / "ESCALATION.md").exists():
         print(
             f"ESCALATION waiting — read {store.run / 'ESCALATION.md'}, answer in INBOX.md"

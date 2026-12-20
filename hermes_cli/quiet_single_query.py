@@ -30,11 +30,12 @@ _MAX_QUIET_NOTIFY_ROUNDS = 8
 KANBAN_WORKER_EXIT_TRAILER = "[kanban-worker-exit] rc="
 
 
-def exit_single_query(code: int) -> None:
+def exit_single_query(code: int, usage: dict | None = None) -> None:
     publish_settlement(
         PENDING_SETTLEMENT_PATH,
         exit_code=code,
         failure_reason=PENDING_SETTLEMENT_FAILURE_REASON,
+        usage=usage,
     )
     """``sys.exit(code)`` for a one-shot turn; a Kanban worker first writes the exit trailer to its log."""
     if os.environ.get("HERMES_KANBAN_TASK"):
@@ -76,11 +77,19 @@ def take_settlement_path(environ: MutableMapping[str, str] = os.environ) -> str 
 
 
 def publish_settlement(
-    path: str | None, *, exit_code: int, failure_reason: str | None
+    path: str | None,
+    *,
+    exit_code: int,
+    failure_reason: str | None,
+    usage: dict | None = None,
 ) -> None:
-    """Best-effort one-shot settlement record ``{pid, exit_code, failure_reason?}``.
+    """Best-effort one-shot settlement record
+    ``{pid, exit_code, failure_reason?, usage?}``.
     A mission spawner treats a MISSING record as unsettled — so a failed
-    write here fails closed at the supervisor, never open."""
+    write here fails closed at the supervisor, never open. ``usage`` is the
+    SESSION-CUMULATIVE token figure (spawners attribute cost per cycle as
+    the delta between consecutive records); absent when unknown — never
+    fabricated."""
     if not path:
         return
     from utils import atomic_json_write
@@ -88,8 +97,37 @@ def publish_settlement(
     record = {"pid": os.getpid(), "exit_code": int(exit_code)}
     if failure_reason:
         record["failure_reason"] = str(failure_reason)
+    if usage:
+        record["usage"] = {
+            "input_tokens": int(usage.get("input_tokens") or 0),
+            "output_tokens": int(usage.get("output_tokens") or 0),
+            "total_tokens": int(usage.get("total_tokens") or 0),
+        }
     with contextlib.suppress(Exception):
         atomic_json_write(path, record, indent=None, mode=0o600)
+
+
+def session_cumulative_usage(agent) -> dict | None:
+    """The agent's session-cumulative token usage in the settlement shape
+    (``{input_tokens, output_tokens, total_tokens}``), or None when the
+    agent exposes no usage. Reads the wave_a2 ``session.usage`` contract
+    defensively: a missing or partial figure is omitted, never guessed."""
+    for source in (
+        getattr(agent, "session", None),
+        agent,
+    ):
+        usage = getattr(source, "usage", None)
+        if not isinstance(usage, dict):
+            continue
+        total = usage.get("total") or usage.get("total_tokens")
+        if not total:
+            continue
+        return {
+            "input_tokens": usage.get("input") or usage.get("input_tokens") or 0,
+            "output_tokens": usage.get("output") or usage.get("output_tokens") or 0,
+            "total_tokens": int(total),
+        }
+    return None
 
 
 def take_turn_report_path(environ: MutableMapping[str, str] = os.environ) -> str | None:
