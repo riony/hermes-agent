@@ -192,3 +192,19 @@ def test_build_cli_from_args_forwards_title(monkeypatch):
     cli_mod._build_cli_from_args(None, None, None, None, None, None, None, None, None, False, None, False,
                                  False, False, None)
     assert captured["title"] is None
+
+
+def test_startup_title_survives_runtime_state_init(monkeypatch):
+    """_init_runtime_state initializes _startup_title=None; the constructor must set it after."""
+    import cli as cli_mod
+
+    monkeypatch.setattr(cli_mod.HermesCLI, "_init_display_options", lambda self, *a: None)
+    monkeypatch.setattr(cli_mod.HermesCLI, "_init_model_routing", lambda self, *a: None)
+
+    def runtime_state(self, resume):
+        self._startup_title = None  # what _init_runtime_state does
+
+    monkeypatch.setattr(cli_mod.HermesCLI, "_init_runtime_state", runtime_state)
+    obj = cli_mod.HermesCLI.__new__(cli_mod.HermesCLI)
+    cli_mod.HermesCLI.__init__(obj, title="mission demo — executor cycle 3")
+    assert obj._startup_title == "mission demo — executor cycle 3"
