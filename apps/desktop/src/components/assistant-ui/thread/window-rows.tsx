@@ -28,7 +28,7 @@ import { createTranscriptRowHeights } from './row-height-cache'
 import { splitTranscriptWindow } from './window-split'
 
 /** PROTOTYPE MARKER: default OFF. Chunk 4 flips this to true (its own commit). */
-export const V1_VIEWPORT_WINDOW = false
+export const V1_VIEWPORT_WINDOW = true
 
 export interface TranscriptWindowRowsProps {
   /** The row elements list.tsx already built (same order, React keys = row keys). */
