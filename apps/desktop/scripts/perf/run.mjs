@@ -8,6 +8,11 @@
 // Flags:
 //   --spawn                launch a fully isolated instance (own user-data-dir +
 //                          HERMES_HOME + debug port) instead of attaching
+//   --seed-sessions        seed the isolated home with the deterministic perf
+//                          sessions (ui-perf mission; used by session-switch)
+//   --hermes-home <dir>    use a persistent warm HERMES_HOME (ui-perf: the
+//                          harness pre-warms it through the app's own
+//                          preflight + gateway ensure before Electron)
 //   --port <n>             CDP port to attach to (default 9222)
 //   --dev-port <n>         vite dev-server port to match / spawn (default 5174)
 //   --runs <n>             repeat each scenario n times, report the median (default 1)
@@ -159,7 +164,7 @@ async function main() {
   // Steady-state scenarios share one persistent connection.
   if (liveNames.length) {
     const connection = flags.spawn
-      ? await startIsolatedInstance({ port, devPort, prod })
+      ? await startIsolatedInstance({ port, devPort, prod, seedSessions: 'seed-sessions' in flags, hermesHome: typeof flags['hermes-home'] === 'string' ? flags['hermes-home'] : undefined })
       : await attach({ port, match: prod ? undefined : String(devPort) })
 
     const { cdp, teardown } = connection
@@ -189,7 +194,10 @@ async function main() {
           }
         }
 
-        record(name, scenario.tier, medianMetrics(perRun), detail)
+        // ui-perf: keep every run's metrics in detail so runs.jsonl can carry
+        // per-run values (C3 acceptance recomputes medians from them); the
+        // summary metrics remain the median of perRun, unchanged.
+        record(name, scenario.tier, medianMetrics(perRun), { ...(detail ?? {}), perRun: perRun.map(m => ({ ...m })) })
       }
     } finally {
       teardown()
@@ -199,6 +207,24 @@ async function main() {
   if (flags.json) {
     writeFileSync(resolve(String(flags.json)), `${JSON.stringify({ timestamp: new Date().toISOString(), results }, null, 2)}\n`)
     console.log(`\nwrote ${flags.json}`)
+  }
+
+  // ui-perf: a zero-sample metric is the #168100 false-pass class ("no perf
+  // regressions" printed over n=0 was reproduced twice) — fail loudly.
+  const zeroSampled = []
+  for (const r of results) {
+    const walk = (obj, path) => {
+      if (!obj || typeof obj !== 'object') return
+      for (const [k, v] of Object.entries(obj)) {
+        if (k === 'n' && v === 0) zeroSampled.push(path ? `${r.name}.${path}` : `${r.name}.n`)
+        else if (v && typeof v === 'object') walk(v, path ? `${path}.${k}` : k)
+      }
+    }
+    walk(r.detail, '')
+  }
+  if (zeroSampled.length) {
+    console.error(`\n✗ zero-sample metrics (${zeroSampled.join(', ')}) — the surface never painted; refusing to report (upstream #168100 false-pass class)`)
+    process.exit(1)
   }
 
   if (flags['update-baseline']) {

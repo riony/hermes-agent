@@ -7,6 +7,7 @@ import idleCost from './idle-cost.mjs'
 import keystroke from './keystroke.mjs'
 import liveWindow from './live-window.mjs'
 import multitab from './multitab.mjs'
+import newSession from './new-session.mjs'
 import navSurfaces from './nav-surfaces.mjs'
 import profileSwitch from './profile-switch.mjs'
 import renderChurn from './render-churn.mjs'
@@ -34,6 +35,7 @@ export const SCENARIOS = {
   [submit.name]: submit,
   [sessionLoad.name]: sessionLoad,
   [sessionSwitch.name]: sessionSwitch,
+  [newSession.name]: newSession,
   [profileSwitch.name]: profileSwitch
 }
 

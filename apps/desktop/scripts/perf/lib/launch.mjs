@@ -12,7 +12,7 @@
 // spent regardless of the isolated backend.
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -277,6 +277,114 @@ function sameDir(recorded, dir) {
   return canonical(recorded) === canonical(dir)
 }
 
+// first-run-gate-analysis.md: without these two ui-preferences keys the
+// redesign rename splash covers the chat routes (PaneVisibleContext=false,
+// useMessagesWhileVisible never subscribes) and the provider picker overlays
+// the app — the transcript never paints even though the seeded store is
+// complete (the renderer's transcript GET returns HTTP 200 with 120
+// messages). Pure pre-warm state; no app code involved.
+function ensurePerfUiPreferences(home) {
+  const prefsPath = join(home, 'ui-preferences.json')
+  const guidance = JSON.stringify({ firstTimeSplash: 'not_applicable', renameSplash: 'seen' })
+  let prefs = { version: 1, generation: 'perf', revision: 0, values: {} }
+  try {
+    prefs = JSON.parse(readFileSync(prefsPath, 'utf8'))
+  } catch {
+    // fresh home — no preferences file yet
+  }
+  prefs.values ??= {}
+  if (prefs.values['hermes.desktop.guidance.v1'] === guidance && prefs.values['hermes-onboarding-skipped-v1'] === '1') {
+    return
+  }
+  prefs.values['hermes.desktop.guidance.v1'] = guidance
+  prefs.values['hermes-onboarding-skipped-v1'] = '1'
+  prefs.revision = (Number(prefs.revision) || 0) + 1
+  writeFileSync(prefsPath, `${JSON.stringify(prefs, null, 2)}\n`)
+}
+
+/**
+ * ui-perf mission (harness-only): seed the isolated home with the two
+ * deterministic perf sessions the session-switch scenario routes between.
+ * Uses the repo's own persistence API via the same interpreter the backend
+ * resolves (HERMES_DESKTOP_PYTHON or <repo>/.venv), so <home>/state.db is
+ * written exactly as the gateway writes it. Fails loudly — measuring without
+ * the seeded sessions is the upstream #168100 false-pass class.
+ *
+ * Also pre-starts the backend: cold gateway boot on a VM lane exceeds the
+ * app's 30 s backend-connect budget (observed 2026-12-18 smoke: gateway_state
+ * "starting" / session_store "unknown" while the renderer's first hermes:api
+ * call hit its 30 s timeout; the transcript never painted; scenario n=0).
+ * The app's gateway-ensure attaches to this already-running gateway, so its
+ * first API call lands on a ready backend.
+ */
+async function seedPerfSessions(home) {
+  const repoRoot = resolve(DESKTOP_DIR, '..', '..')
+  const python = process.env.HERMES_DESKTOP_PYTHON || join(repoRoot, '.venv', 'bin', 'python')
+  ensurePerfUiPreferences(home)
+
+  const script = join(dirname(fileURLToPath(import.meta.url)), 'seed_sessions.py')
+  // Persistent warm home: seed ONCE (deterministic fixed ids + content; the
+  // scenarios never mutate the seeds), then only re-warm per invocation.
+  const marker = join(home, '.perf-seeded')
+  if (!existsSync(marker)) {
+    if (!existsSync(join(home, 'config.yaml'))) {
+      seedConfigFrom(join(homedir(), '.hermes'), home, repoRoot)
+    }
+    const seeded = spawnSync(python, [script, home], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: { ...process.env, HERMES_HOME: home, PYTHONPATH: repoRoot }
+    })
+    if (seeded.stdout) process.stdout.write(seeded.stdout)
+    if (seeded.stderr) process.stderr.write(seeded.stderr)
+    if (seeded.status !== 0) {
+      throw new Error(`perf session seeding failed (exit ${seeded.status ?? `signal ${seeded.signal}`}) — refusing to measure without seeded sessions`)
+    }
+    writeFileSync(marker, `${new Date().toISOString()}\n`)
+  }
+
+  // Pre-warm through the app's OWN path (gateway-attach-analysis.md): every
+  // app launch awaits the default-plugins preflight (62-110 s on a cold home)
+  // before its `gateway ensure` adopts or spawns; running both here, before
+  // Electron, makes the app's own launch warm (~3 s preflight + ~1 s adopt)
+  // so its hardcoded 30 s backend budget is never threatened. `gateway
+  // ensure --json` answers via the control socket — the app's real discovery
+  // record, unlike gateway_state.json.
+  const throughAppPath = (args, timeoutMs, label) => {
+    const r = spawnSync(python, args, {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: timeoutMs,
+      env: { ...process.env, HERMES_HOME: home, PYTHONPATH: repoRoot }
+    })
+    if (r.stdout) process.stdout.write(r.stdout)
+    if (r.stderr) process.stderr.write(r.stderr)
+    if (r.status !== 0) {
+      throw new Error(`${label} failed (exit ${r.status ?? `signal ${r.signal}`}) — refusing to measure against a cold backend`)
+    }
+    return r.stdout ?? ''
+  }
+
+  throughAppPath(['-P', '-m', 'hermes_cli.default_plugins', 'ensure', '--json', '--timeout', '120'], 180000, 'default-plugins preflight')
+  const ensureOut = throughAppPath(['-m', 'hermes_cli.main', '--profile', 'default', 'gateway', 'ensure', '--json'], 120000, 'gateway ensure')
+
+  const jsonStart = ensureOut.indexOf('{')
+  const jsonEnd = ensureOut.lastIndexOf('}')
+  let record = null
+  if (jsonStart !== -1 && jsonEnd > jsonStart) {
+    try {
+      record = JSON.parse(ensureOut.slice(jsonStart, jsonEnd + 1))
+    } catch {
+      // fall through to the loud failure with the raw output
+    }
+  }
+  const origin = record?.endpoint?.api_origin
+  const caps = Array.isArray(record?.endpoint?.capabilities) ? record.endpoint.capabilities : []
+  if (!record || record.state !== 'ready' || !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(String(origin ?? '')) || !caps.includes('session-authority-v1')) {
+    throw new Error(`gateway ensure did not report a ready loopback session-authority endpoint — refusing to measure (raw: ${ensureOut.slice(0, 400)})`)
+  }
+}
+
 /**
  * Spawn an isolated instance and connect the perf driver. Two render modes:
  *   · dev (default): vite dev server + dev electron-main bundle.
@@ -294,6 +402,7 @@ export async function startIsolatedInstance({
   hermesHome,
   userDataDir,
   seedConfig = true,
+  seedSessions = false,
   settleMs = 2500,
   connectTimeoutMs = 90000,
   onElectronStart
@@ -316,6 +425,10 @@ export async function startIsolatedInstance({
 
   if (seedConfig && !hermesHome) {
     seedConfigFrom(join(homedir(), '.hermes'), home, resolve(DESKTOP_DIR, '..', '..'))
+  }
+
+  if (seedSessions) {
+    await seedPerfSessions(home)
   }
 
   const teardown = () => {
