@@ -402,6 +402,7 @@ interface TurnRowProps {
   components: ThreadMessageComponents
   group: MessageGroup
   resetKey: string
+  rowKey: string
   virtualized: boolean
 }
 
@@ -432,13 +433,14 @@ interface TurnRowProps {
 // The live tail (newest turns) is exempt: virtualizing a turn whose final
 // size hasn't been remembered yet snaps it to a stale height when it scrolls
 // off, drifting stick-to-bottom up over old turns. See liveTailStart.
-const TurnRow = memo(function TurnRow({ components, group, resetKey, virtualized }: TurnRowProps) {
+const TurnRow = memo(function TurnRow({ components, group, resetKey, rowKey, virtualized }: TurnRowProps) {
   return (
     <div
       className={cn(
         'flex min-w-0 flex-col gap-(--conversation-turn-gap) pb-(--conversation-turn-gap) [contain-intrinsic-size:auto_37.5rem]',
         virtualized && '[content-visibility:auto]'
       )}
+      data-row-key={rowKey}
       data-slot="aui_message-group"
     >
       <MessageRenderBoundary resetKey={resetKey}>
@@ -1792,6 +1794,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
           group={group}
           key={key}
           resetKey={structuralSignature}
+          rowKey={key}
           virtualized={!measuringPrepend && indexInVisible < tailStart}
         />
       )

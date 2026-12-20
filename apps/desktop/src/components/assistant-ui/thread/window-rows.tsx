@@ -1,5 +1,5 @@
 /**
- * C13 prototype (phase 2) — V1 viewport-window transcript, chunk 3 (wiring).
+ * C13 prototype (phase 2) — V1 viewport-window transcript, chunk 5 (measured heights).
  *
  * PROTOTYPE MARKER: branch phase2/v1-viewport-transcript. Not for merge; no test files
  * on this branch. V1_VIEWPORT_WINDOW is a module-level const, DEFAULT OFF: chunk 4
@@ -12,16 +12,18 @@
  * the scroll viewport (plus overscan, splitTranscriptWindow) is rendered, and the
  * bands above/below become height-preserving TranscriptPlaceholderRow stand-ins.
  *
- * Heights: TranscriptRowHeights keyed by the row-keys ledger key; unmeasured rows
- * use the 600 px fallback (the same value as TurnRow's contain-intrinsic-size
- * auto_37.5rem), so the placeholder DOM height equals the model height exactly.
- * Feeding real measured heights from TurnRow's ResizeObserver is chunk 5.
+ * Heights (chunk 5): mounted TurnRows carry data-row-key (list.tsx); a layout effect
+ * measures their real getBoundingClientRect().height into TranscriptRowHeights, and
+ * unmeasured rows use the 600 px fallback (the same value as TurnRow's
+ * contain-intrinsic-size auto_37.5rem). The window stays INERT until at least one
+ * height has been measured, so an unlaid-out environment (jsdom: rects are 0, no
+ * heights) mounts exactly what list.tsx asked for, unchanged.
  *
  * No scrollTop writes here: the scroll listener is passive and only mirrors
  * scrollTop/clientHeight into local state to recompute the split.
  */
 
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useState } from 'react'
 import type { ReactElement, ReactNode, RefObject } from 'react'
 import { TranscriptPlaceholderRow } from './placeholder-row'
 import { createTranscriptRowHeights } from './row-height-cache'
@@ -57,6 +59,7 @@ export const TranscriptWindowRows = memo(function TranscriptWindowRows({
   }
 
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
+  const [, setMeasureTick] = useState(0)
 
   useEffect(() => {
     if (!V1_VIEWPORT_WINDOW) {
@@ -94,9 +97,40 @@ export const TranscriptWindowRows = memo(function TranscriptWindowRows({
     }
   }, [scrollRef])
 
-  // Unlaid-out viewport (clientHeight 0, e.g. jsdom or a hidden pane) or the flag
-  // off: mount exactly what list.tsx asked for, unchanged.
-  if (!V1_VIEWPORT_WINDOW || viewport.height <= 0 || rows.length === 0) {
+  // Measure the mounted rows (data-row-key from TurnRow) after every commit. A
+  // zero-height rect (jsdom, hidden pane) is ignored, so nothing is ever cached
+  // from an unlaid-out environment.
+  useLayoutEffect(() => {
+    if (!V1_VIEWPORT_WINDOW) {
+      return
+    }
+
+    const el = scrollRef.current
+
+    if (!el) {
+      return
+    }
+
+    let changed = false
+
+    el.querySelectorAll<HTMLElement>('[data-row-key]').forEach(node => {
+      const key = node.dataset.rowKey
+      const height = node.getBoundingClientRect().height
+
+      if (key && height > 0 && cache.heights.get(key) !== Math.round(height)) {
+        cache.heights.set(key, height)
+        changed = true
+      }
+    })
+
+    if (changed) {
+      setMeasureTick(tick => tick + 1)
+    }
+  })
+
+  // Unlaid-out viewport (clientHeight 0, e.g. jsdom or a hidden pane), flag off,
+  // or no measured height yet: mount exactly what list.tsx asked for, unchanged.
+  if (!V1_VIEWPORT_WINDOW || viewport.height <= 0 || rows.length === 0 || cache.heights.size === 0) {
     return <>{rows}</>
   }
 
