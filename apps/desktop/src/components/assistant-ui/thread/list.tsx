@@ -63,6 +63,7 @@ import { useScrollbackRelease } from './use-scrollback-release'
 import { useStickyPromptClip } from './use-sticky-prompt-clip'
 import { useThreadBottomFollow } from './use-thread-bottom-follow'
 import { useThreadResizePin } from './use-thread-resize-pin'
+import { TranscriptWindowRows, V1_VIEWPORT_WINDOW } from './window-rows'
 import { useTimelineReveal } from './use-timeline-reveal'
 import { useNewerPagePin, useTranscriptEdgePaging } from './use-transcript-edge-paging'
 import { useWheelScrollHoverRest } from './use-wheel-scroll-hover-rest'
@@ -1844,7 +1845,13 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
           {renderEmpty ? (
             <div className="grid flex-1 grid-rows-[minmax(0,1fr)_auto] gap-(--conversation-turn-gap)">{emptyPlaceholder}</div>
           ) : (
-            <TranscriptRowKeysContext value={rowKeyLedger}>{rows}</TranscriptRowKeysContext>
+            <TranscriptRowKeysContext value={rowKeyLedger}>
+              {V1_VIEWPORT_WINDOW && branch.fork == null ? (
+                <TranscriptWindowRows rows={rows} scrollRef={scrollRef} sessionKey={sessionKey} />
+              ) : (
+                rows
+              )}
+            </TranscriptRowKeysContext>
           )}
           <TranscriptEdgeButton
             label={t.assistant.thread.showNewer}
