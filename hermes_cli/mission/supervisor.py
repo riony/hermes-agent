@@ -61,6 +61,16 @@ def evaluator_title(slug: str, directive_no: int) -> str:
     return f"mission {slug} — evaluator d{directive_no:04d}"
 
 
+def child_title_prefix(slug: str) -> str:
+    """Environment value that prefixes brief-derived subagent titles (H1).
+
+    Exported as ``HERMES_CHILD_TITLE_PREFIX`` on executor and evaluator spawns so
+    mission-spawned subagent children are titled ``mission <slug> — <brief first line>``
+    at creation (agent/subagents/child_run.py reads it; unset = PR B behavior).
+    """
+    return f"mission {slug} — "
+
+
 def _slug_from_query_file(query_file: Path | str) -> str:
     """The mission root is two levels above ``<mission>/run/<prompt>.md``."""
     return mission_slug(Path(query_file).parent.parent)
@@ -377,6 +387,9 @@ class Supervisor:
         # here). Missing = unsettled: a failed write fails closed.
         settlement_path = log_dir / f"{role}-{tag}.settlement.json"
         env["HERMES_MISSION_SETTLEMENT_FILE"] = str(settlement_path)
+        # Mission attribution for subagent children spawned under this child (H1):
+        # child_run.py prepends the value to brief-derived child titles.
+        env["HERMES_CHILD_TITLE_PREFIX"] = child_title_prefix(mission_slug(self.store.root))
         with contextlib.suppress(OSError):
             settlement_path.unlink()
         self._last_turn_report: dict | None = None
