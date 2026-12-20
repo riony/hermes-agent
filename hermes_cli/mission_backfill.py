@@ -216,13 +216,14 @@ def plan_store(store_path: Path, missions: dict[str, MissionInfo], *, persistenc
         title = getattr(record, "title", None)
         cwd = getattr(record, "cwd", None)
         archived = bool(getattr(record, "archived", False))
-        if isinstance(title, str) and title.strip():
-            rows.append(PlanRow(store=str(store_path), profile=profile, session_id=sid, source=source,
-                                title=title, cwd=cwd, slug=None, role=None, label=None,
-                                action="skip-titled", archived=archived))
-            continue
         slug = slug_from_cwd(cwd)
         info = missions.get(slug) if slug else None
+        if isinstance(title, str) and title.strip():
+            rows.append(PlanRow(store=str(store_path), profile=profile, session_id=sid, source=source,
+                                title=title, cwd=cwd, slug=slug, role=None, label=None,
+                                action="skip-titled", archived=archived,
+                                verdict=info.verdict if info else None))
+            continue
         if info is None:
             rows.append(PlanRow(store=str(store_path), profile=profile, session_id=sid, source=source,
                                 title=title, cwd=cwd, slug=slug, role=None, label=None,
@@ -268,8 +269,6 @@ def sweep_archived(rows: Iterable[PlanRow], handle: Any) -> list[tuple[str, str,
     """Archive the rows of completed missions (verdict GOAL_MET/BLOCKED). Returns [(sid, verdict, changed)]."""
     done: list[tuple[str, str, bool]] = []
     for row in rows:
-        if row.action == "skip-titled":
-            continue
         if not row.slug or (row.verdict or "").upper() not in DONE_VERDICTS:
             continue
         if row.archived:
