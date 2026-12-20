@@ -17,7 +17,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from hermes_cli.colors import Colors, color
 
 
-def _normalize_skills(single_skill=None, skills: Optional[Iterable[str]] = None) -> Optional[list[str]]:
+def _normalize_skills(
+    single_skill=None, skills: Optional[Iterable[str]] = None
+) -> Optional[list[str]]:
     """Deduped, stripped skill names; None when neither argument was given."""
     if skills is None and single_skill is None:
         return None
@@ -31,6 +33,7 @@ def _normalize_skills(single_skill=None, skills: Optional[Iterable[str]] = None)
 
 def _cron_api(**kwargs):
     from tools.cronjob_tools import cronjob as cronjob_tool
+
     return json.loads(cronjob_tool(**kwargs))
 
 
@@ -38,6 +41,7 @@ def _active_cron_provider_name() -> str:
     """Name of the scheduler this host runs ('builtin', 'chronos', …); 'builtin' on failure."""
     try:
         from cron.scheduler_provider import effective_cron_scheduler
+
         return effective_cron_scheduler().name or "builtin"
     except Exception:
         return "builtin"
@@ -57,28 +61,41 @@ def _builtin_gateway_liveness() -> Optional[bool]:
         # The runtime lock is held for exactly the gateway's lifetime — more reliable than PID
         # scanning (find_gateway_pids transiently misses the gateway right after a restart, and
         # inside the gateway it must never say "not running"). A crashing probe is "unknown".
-        from gateway.run_sessions_only import owner_is_sessions_only, sessions_only_active
-        from hermes_cli.gateway import find_gateway_pids, named_profile_served_by_running_multiplexer
+        from gateway.run_sessions_only import (
+            owner_is_sessions_only,
+            sessions_only_active,
+        )
+        from hermes_cli.gateway import (
+            find_gateway_pids,
+            named_profile_served_by_running_multiplexer,
+        )
         from hermes_constants import get_hermes_home
+
         # The dashboard relay's ``gateway run --sessions-only`` holds the lock but runs no ticker: only
         # a fresh heartbeat from a live writer (Desktop's in-process ticker) proves a scheduler beside it.
         # In that gateway's own process (the cronjob tool's turn) the process flag answers for every profile.
-        sessions_only = sessions_only_active() or owner_is_sessions_only(get_hermes_home())
+        sessions_only = sessions_only_active() or owner_is_sessions_only(
+            get_hermes_home()
+        )
         if not sessions_only:
             with contextlib.suppress(Exception):
                 from gateway.status import is_gateway_runtime_lock_active
+
                 if is_gateway_runtime_lock_active():
                     return True
             if find_gateway_pids():
                 return True
         from cron.jobs import get_ticker_heartbeat_age, ticker_heartbeat_writer_alive
+
         if not _ticker_age_is_fresh(get_ticker_heartbeat_age()):
             return False
         # A served named profile's heartbeat is the host multiplexer's, whose process the served
         # record already proves. Any other writer (the in-process ticker, a shared gateway whose
         # record omits this profile) must itself still be running: a killed ticker's last stamp
         # reads fresh for ~3 minutes and would queue manual runs nobody picks up.
-        return (not sessions_only and named_profile_served_by_running_multiplexer()) or ticker_heartbeat_writer_alive()
+        return (
+            not sessions_only and named_profile_served_by_running_multiplexer()
+        ) or ticker_heartbeat_writer_alive()
     except Exception:
         return None
 
@@ -88,13 +105,24 @@ def _warn_if_gateway_not_running() -> None:
     if _builtin_gateway_liveness() is not False:
         return
     from hermes_cli.profiles import get_active_profile_name
+
     # Name the inspected profile: the shared gateway may well be running and ticking ANOTHER
     # profile's jobs, so a bare "not running" reads as a system claim it cannot make (#99579).
-    print(color(f"  ⚠  Scheduler is not ready for profile '{get_active_profile_name()}': "
-                "no gateway serves it and no fresh ticker heartbeat.", Colors.YELLOW))
-    print(color("     If no gateway is running: hermes gateway install\n"
-                "                    sudo hermes gateway install --system  # Linux servers\n"
-                "     Check status:  hermes cron status", Colors.DIM))
+    print(
+        color(
+            f"  ⚠  Scheduler is not ready for profile '{get_active_profile_name()}': "
+            "no gateway serves it and no fresh ticker heartbeat.",
+            Colors.YELLOW,
+        )
+    )
+    print(
+        color(
+            "     If no gateway is running: hermes gateway install\n"
+            "                    sudo hermes gateway install --system  # Linux servers\n"
+            "     Check status:  hermes cron status",
+            Colors.DIM,
+        )
+    )
 
 
 def _format_lateness(seconds: float) -> str:
@@ -125,6 +153,7 @@ def _next_run_overdue_seconds(next_run_at: Any) -> Optional[float]:
     """
     from cron.jobs import _parse_aware
     from hermes_time import now
+
     dt = _parse_aware(next_run_at)
     if dt is None:
         return None
@@ -140,11 +169,21 @@ def _next_run_row(job: dict[str, Any]) -> tuple[str, str]:
     """
     stamp = job.get("next_run_at", "?")
     overdue_s = _next_run_overdue_seconds(stamp)
-    if (overdue_s is None or overdue_s <= _OVERDUE_GRACE_SECONDS
-            or not job.get("enabled", True) or job.get("state") in {"paused", "completed"}):
+    if (
+        overdue_s is None
+        or overdue_s <= _OVERDUE_GRACE_SECONDS
+        or not job.get("enabled", True)
+        or job.get("state") in {"paused", "completed"}
+    ):
         return ("Next run", stamp)
-    return ("Overdue", color(f"{stamp}  ({_format_lateness(overdue_s)} ago — the job has not fired; "
-                                   "is the scheduler running?)", Colors.YELLOW))
+    return (
+        "Overdue",
+        color(
+            f"{stamp}  ({_format_lateness(overdue_s)} ago — the job has not fired; "
+            "is the scheduler running?)",
+            Colors.YELLOW,
+        ),
+    )
 
 
 def _dispatch_display(dispatch: dict) -> Optional[str]:
@@ -157,15 +196,20 @@ def _dispatch_display(dispatch: dict) -> Optional[str]:
     """
     if not isinstance(dispatch, dict):
         return None
-    scheduled, actual, kind = (dispatch.get(k) for k in ("scheduled_at", "dispatched_at", "kind"))
+    scheduled, actual, kind = (
+        dispatch.get(k) for k in ("scheduled_at", "dispatched_at", "kind")
+    )
     if not scheduled or not actual or not kind:
         return None
     lateness = _format_lateness(dispatch.get("lateness_seconds", 0))
     if kind == "on_time":
         return color(f"on time (scheduled {scheduled})", Colors.DIM)
     label = _dispatch_kind_label(kind) or "late"
-    return (color(f"⚠ {label}: ", Colors.YELLOW) + f"scheduled {scheduled}, ran {actual} "
-            + color(f"({lateness} late)", Colors.YELLOW))
+    return (
+        color(f"⚠ {label}: ", Colors.YELLOW)
+        + f"scheduled {scheduled}, ran {actual} "
+        + color(f"({lateness} late)", Colors.YELLOW)
+    )
 
 
 def _print_banner(title: str) -> None:
@@ -178,28 +222,43 @@ def _print_banner(title: str) -> None:
 
 
 def _unverified_targets(unverified) -> str:
-    return ", ".join(map(str, unverified)) if isinstance(unverified, list) else str(unverified)
+    return (
+        ", ".join(map(str, unverified))
+        if isinstance(unverified, list)
+        else str(unverified)
+    )
 
 
-_STATE_BADGES = {"paused": ("[paused]", Colors.YELLOW), "completed": ("[completed]", Colors.BLUE)}
+_STATE_BADGES = {
+    "paused": ("[paused]", Colors.YELLOW),
+    "completed": ("[completed]", Colors.BLUE),
+}
 
 
 def cron_list(show_all: bool = False):
     """List all scheduled jobs."""
     from cron.jobs import effective_job_state
+
     _store_report, jobs = _probe_then_list_jobs(include_disabled=True, brief=True)
     if jobs is None:
         return
     if not show_all:
         jobs = [
-            job for job in jobs
+            job
+            for job in jobs
             if job.get("enabled", True) or effective_job_state(job) == "paused"
         ]
 
     from hermes_cli.profiles import get_active_profile_name
+
     if not jobs:
-        print(color(f"No scheduled jobs in profile '{get_active_profile_name()}'.\n"
-                    "Create one with 'hermes cron create ...' or the /cron command in chat.", Colors.DIM))
+        print(
+            color(
+                f"No scheduled jobs in profile '{get_active_profile_name()}'.\n"
+                "Create one with 'hermes cron create ...' or the /cron command in chat.",
+                Colors.DIM,
+            )
+        )
         return
 
     _print_banner(f"Scheduled Jobs (profile: {get_active_profile_name()})")
@@ -207,7 +266,10 @@ def cron_list(show_all: bool = False):
     for job in jobs:
         # effective_job_state honours the scheduler flag — never [paused] when enabled=true.
         badge = _STATE_BADGES.get(effective_job_state(job)) or (
-            ("[active]", Colors.GREEN) if job.get("enabled", True) else ("[disabled]", Colors.RED))
+            ("[active]", Colors.GREEN)
+            if job.get("enabled", True)
+            else ("[disabled]", Colors.RED)
+        )
         print(f"  {color(job.get('id', '?'), Colors.YELLOW)} {color(*badge)}")
         for label, value in _job_rows(job):
             print(f"    {label + ':':<11}{value}")
@@ -226,8 +288,11 @@ def _last_run_display(job: dict[str, Any]) -> str:
         return color("finished; delivery is still in progress", Colors.YELLOW)
     if last_status == "delivery_failed":
         # Agent succeeded but the result never reached the user — not green; last_error is None.
-        return color(f"ran, but the result was not delivered ({_short_reason(job.get('last_delivery_error'))}). "
-                     f"{_delivery_fix_hint(job)}", Colors.YELLOW)
+        return color(
+            f"ran, but the result was not delivered ({_short_reason(job.get('last_delivery_error'))}). "
+            f"{_delivery_fix_hint(job)}",
+            Colors.YELLOW,
+        )
     display = color(f"{last_status}: {job.get('last_error', '?')}", Colors.RED)
     streak = int(job.get("failure_streak") or 0)
     if streak >= 2:
@@ -251,24 +316,54 @@ def _job_rows(job: dict[str, Any]) -> list[tuple[str, str]]:
     optional = [
         ("Skills", ", ".join(skills) if skills else ""),
         ("Script", job.get("script")),
-        ("Monitor", f"{monitor_source} (agent runs only on output change)" if monitor_source
-         else ""),
+        (
+            "Monitor",
+            f"{monitor_source} (agent runs only on output change)"
+            if monitor_source
+            else "",
+        ),
         ("Changed", mon_state.get("last_changed_at") if monitor_source else ""),
-        ("Mode", color("no-agent", Colors.DIM) + " (script stdout delivered directly)"
-         if job.get("no_agent") else ""),
+        (
+            "Mode",
+            color("no-agent", Colors.DIM) + " (script stdout delivered directly)"
+            if job.get("no_agent")
+            else "",
+        ),
         ("Timezone", job.get("timezone")),
-        ("Grace", f"{job['grace_minutes']} min" if job.get("grace_minutes") is not None else ""),
+        (
+            "Grace",
+            f"{job['grace_minutes']} min"
+            if job.get("grace_minutes") is not None
+            else "",
+        ),
         ("Workdir", job.get("workdir")),
         ("Python", job.get("interpreter")),
-        ("Last run", f"{job.get('last_run_at', '?')}  {_last_run_display(job)}"
-         if job.get("last_status") else ""),
+        (
+            "Last run",
+            f"{job.get('last_run_at', '?')}  {_last_run_display(job)}"
+            if job.get("last_status")
+            else "",
+        ),
         ("Dispatch", _dispatch_display(job.get("last_dispatch"))),
-        ("Execution", f"{latest_execution.get('status', '?')}  {latest_execution.get('id', '?')}"
-         if latest_execution else "")]
+        (
+            "Execution",
+            f"{latest_execution.get('status', '?')}  {latest_execution.get('id', '?')}"
+            if latest_execution
+            else "",
+        ),
+    ]
     return [
         ("Name", job.get("name", "(unnamed)")),
-        ("Schedule", job.get("schedule_display", job.get("schedule", {}).get("value", "?"))),
-        ("Repeat", f"{repeat_info.get('completed', 0)}/{repeat_times}" if repeat_times else "∞"),
+        (
+            "Schedule",
+            job.get("schedule_display", job.get("schedule", {}).get("value", "?")),
+        ),
+        (
+            "Repeat",
+            f"{repeat_info.get('completed', 0)}/{repeat_times}"
+            if repeat_times
+            else "∞",
+        ),
         _next_run_row(job),
         ("Deliver", deliver if isinstance(deliver, str) else ", ".join(deliver)),
     ] + [(label, value) for label, value in optional if value]
@@ -278,33 +373,45 @@ def _short_reason(text: Any, limit: int = 120) -> str:
     """First line of an adapter/error blob, whitespace-collapsed and capped, or 'no details'."""
     first = str(text or "").strip().splitlines()
     reason = " ".join(first[0].split()) if first else ""
-    return (reason[: limit - 1] + "…") if len(reason) > limit else (reason or "no details")
+    return (
+        (reason[: limit - 1] + "…") if len(reason) > limit else (reason or "no details")
+    )
 
 
 def _delivery_fix_hint(job: dict[str, Any]) -> str:
-    return (f"Check the target with `hermes cron status` or change it with "
-            f"`hermes cron edit {job.get('id', '<id>')} --deliver <target>`.")
+    return (
+        f"Check the target with `hermes cron status` or change it with "
+        f"`hermes cron edit {job.get('id', '<id>')} --deliver <target>`."
+    )
 
 
 def _missed_fire_issue(job: dict[str, Any], fire_err: dict[str, Any]) -> str:
-    return (f"missed scheduled fire at {fire_err.get('at', '?')}: {_short_reason(fire_err['detail'])}. "
-            "The messaging gateway was unreachable. Run `hermes gateway restart`, then "
-            f"`hermes cron run {job.get('id', '<id>')}` to run it now.")
+    return (
+        f"missed scheduled fire at {fire_err.get('at', '?')}: {_short_reason(fire_err['detail'])}. "
+        "The messaging gateway was unreachable. Run `hermes gateway restart`, then "
+        f"`hermes cron run {job.get('id', '<id>')}` to run it now."
+    )
 
 
 def _job_warnings(job: dict[str, Any]) -> list[str]:
     """Delivery / fire warning lines for one job in ``cron list``."""
     lines = []
     if queued := job.get("last_delivery_queued"):
-        lines.append(f"Delivery still in progress (the result was handed off but not confirmed yet): {queued}")
+        lines.append(
+            f"Delivery still in progress (the result was handed off but not confirmed yet): {queued}"
+        )
     if job.get("last_delivery_error"):
-        lines.append(f"{color('⚠ The result was not delivered:', Colors.YELLOW)} "
-                     f"{_short_reason(job['last_delivery_error'])}. {_delivery_fix_hint(job)}")
+        lines.append(
+            f"{color('⚠ The result was not delivered:', Colors.YELLOW)} "
+            f"{_short_reason(job['last_delivery_error'])}. {_delivery_fix_hint(job)}"
+        )
     # A live adapter acked the last send but returned no message_id / raw_response
     # (Slack/Matrix/Mattermost shape): accepted as delivered, but say so here.
     if unverified := job.get("last_delivery_unverified"):
-        lines.append(f"{color('⚠ Delivery UNVERIFIED:', Colors.YELLOW)} adapter acked "
-                     f"{_unverified_targets(unverified)} without message_id/raw_response")
+        lines.append(
+            f"{color('⚠ Delivery UNVERIFIED:', Colors.YELLOW)} adapter acked "
+            f"{_unverified_targets(unverified)} without message_id/raw_response"
+        )
     fire_err = job.get("last_fire_error")
     if isinstance(fire_err, dict) and fire_err.get("detail"):
         lines.append(color(f"⚠ {_missed_fire_issue(job, fire_err)}", Colors.RED))
@@ -315,10 +422,14 @@ def _job_warnings(job: dict[str, Any]) -> list[str]:
     last_failure = job.get("last_failure")
     if isinstance(last_failure, dict) and last_failure.get("detail"):
         recovered = str(job.get("last_status") or "") in {"ok", "delivery_queued"}
-        lines.append(color(
-            f"⚠ Last failure at {last_failure.get('at', '?')}: "
-            f"{_short_reason(last_failure['detail'])}" + (" — recovered since" if recovered else ""),
-            Colors.YELLOW if recovered else Colors.RED))
+        lines.append(
+            color(
+                f"⚠ Last failure at {last_failure.get('at', '?')}: "
+                f"{_short_reason(last_failure['detail'])}"
+                + (" — recovered since" if recovered else ""),
+                Colors.YELLOW if recovered else Colors.RED,
+            )
+        )
     return lines
 
 
@@ -336,8 +447,10 @@ def cron_tick():
     except CronTickYielded as exc:
         # Inert for a one-shot CLI (no boot fingerprint); report cleanly rather than traceback.
         print(color(f"✗ {exc}", Colors.YELLOW))
-        print("  A fresher gateway process owns the runtime lock and will fire due jobs; this "
-              "stale process yielded its tick.")
+        print(
+            "  A fresher gateway process owns the runtime lock and will fire due jobs; this "
+            "stale process yielded its tick."
+        )
         return 1
     except OSError as exc:
         # Real lock-acquisition failures (EMFILE, EACCES) propagate; they are not contention.
@@ -370,21 +483,28 @@ def _delivery_outcome_label(outcome: Optional[str]) -> str:
 def cron_runs(job_id: Optional[str] = None, limit: int = 20):
     """Show indexed durable cron execution history, with what became of each run's message."""
     from cron.executions import list_executions
+
     records = list_executions(job_id=job_id, limit=limit)
     if not records:
         print("No cron execution attempts recorded.")
         return
     for record in records:
-        print(f"{record.get('id', '?')}  {record.get('status', '?'):<9}  "
-              f"delivery={_delivery_outcome_label(record.get('delivery_outcome'))}  "
-              f"job={record.get('job_id', '?')}  source={record.get('source', '?')}  "
-              f"{record.get('claimed_at', '?')}")
+        print(
+            f"{record.get('id', '?')}  {record.get('status', '?'):<9}  "
+            f"delivery={_delivery_outcome_label(record.get('delivery_outcome'))}  "
+            f"job={record.get('job_id', '?')}  source={record.get('source', '?')}  "
+            f"{record.get('claimed_at', '?')}"
+        )
         if record.get("error"):
             print(f"    {record['error']}")
 
 
-_INCIDENT_STATE_COLORS = {"detected": Colors.RED, "alerted": Colors.YELLOW, "resolved": Colors.GREEN,
-                          "closed": Colors.DIM}
+_INCIDENT_STATE_COLORS = {
+    "detected": Colors.RED,
+    "alerted": Colors.YELLOW,
+    "resolved": Colors.GREEN,
+    "closed": Colors.DIM,
+}
 
 
 def cron_incidents(args) -> int:
@@ -393,16 +513,29 @@ def cron_incidents(args) -> int:
     Acking closes an incident so its failure ping stays silent until the error signature changes.
     """
     from cron.incidents import ack_incident, list_incidents
+
     action = getattr(args, "incident_action", "list")
     if action == "ack":
         incident_id = getattr(args, "incident_id", None)
         if not incident_id:
-            print(color("✗ Incident ID required: hermes cron incidents ack <incident_id>", Colors.RED))
+            print(
+                color(
+                    "✗ Incident ID required: hermes cron incidents ack <incident_id>",
+                    Colors.RED,
+                )
+            )
             return 1
         if ack_incident(incident_id):
-            print(color(f"✓ Incident {incident_id} acknowledged (closed).", Colors.GREEN))
+            print(
+                color(f"✓ Incident {incident_id} acknowledged (closed).", Colors.GREEN)
+            )
         else:
-            print(color(f"Incident {incident_id} not found or already closed.", Colors.YELLOW))
+            print(
+                color(
+                    f"Incident {incident_id} not found or already closed.",
+                    Colors.YELLOW,
+                )
+            )
         return 0
 
     state = getattr(args, "state", None)
@@ -415,34 +548,49 @@ def cron_incidents(args) -> int:
 
     _print_banner("Cron Failure Incidents")
     for inc in incidents:
-        state_display = color(inc["state"], _INCIDENT_STATE_COLORS.get(inc["state"], Colors.DIM))
+        state_display = color(
+            inc["state"], _INCIDENT_STATE_COLORS.get(inc["state"], Colors.DIM)
+        )
         error_text = re.sub(r"\s+", " ", inc.get("error") or "").strip()
         if len(error_text) > 160:
             error_text = error_text[:157].rstrip() + "..."
-        rows = [("Job", inc["job_id"]), ("Type", inc.get("failure_type", "unknown")),
-                ("First seen", inc.get("first_seen_at", "?")),
-                ("Last seen", inc.get("last_seen_at", "?")), ("Error", error_text),
-                ("Output", inc.get("output_file"))]
+        rows = [
+            ("Job", inc["job_id"]),
+            ("Type", inc.get("failure_type", "unknown")),
+            ("First seen", inc.get("first_seen_at", "?")),
+            ("Last seen", inc.get("last_seen_at", "?")),
+            ("Error", error_text),
+            ("Output", inc.get("output_file")),
+        ]
         print(f"  {color(inc['id'], Colors.YELLOW)}  {state_display}")
         for label, value in rows:
             if label != "Output" or value:
                 print(f"    {label + ':':<12}{value}")
         print()
-    print(color(f"  {len(incidents)} incident(s)  |  ack one with: hermes cron incidents ack <id>",
-                Colors.DIM))
+    print(
+        color(
+            f"  {len(incidents)} incident(s)  |  ack one with: hermes cron incidents ack <id>",
+            Colors.DIM,
+        )
+    )
     return 0
 
 
-_PERMISSION_HINT = ("  Hint: jobs.json may be owned by another user (e.g. rewritten by a root "
-                    "`docker exec hermes hermes cron ...`). Fix ownership to match the gateway "
-                    "user, and prefer `docker exec -u <uid>:<gid>`.")
-_FD_EXHAUSTION_HINT = ("  Hint: the ticker hit file-descriptor exhaustion (EMFILE). The scheduler "
-                       "now retries with backoff and attempts fd reclamation, but if the leak "
-                       "persists, restart the gateway to recover scheduling.")
+_PERMISSION_HINT = (
+    "  Hint: jobs.json may be owned by another user (e.g. rewritten by a root "
+    "`docker exec hermes hermes cron ...`). Fix ownership to match the gateway "
+    "user, and prefer `docker exec -u <uid>:<gid>`."
+)
+_FD_EXHAUSTION_HINT = (
+    "  Hint: the ticker hit file-descriptor exhaustion (EMFILE). The scheduler "
+    "now retries with backoff and attempts fd reclamation, but if the leak "
+    "persists, restart the gateway to recover scheduling."
+)
 
 
 def _ticker_age_is_fresh(age: Optional[float]) -> bool:
     from cron.jobs import TICKER_INTERVAL_SECONDS
+
     return age is not None and age <= TICKER_INTERVAL_SECONDS * 3 + 20
 
 
@@ -451,6 +599,7 @@ def _store_unwritable_report() -> Optional[dict]:
     Runs before any job read: loading jobs re-secures the dir, which can mask a mode problem."""
     from cron.jobs import _current_cron_store
     from cron.store_health import probe_report
+
     return probe_report(_current_cron_store().cron_dir)
 
 
@@ -460,6 +609,7 @@ def _probe_then_list_jobs(*, include_disabled: bool, brief: bool = False):
     unwritable store the read itself can fail (it creates cron/output). Jobs is ``None`` only
     when that read failed on a store already reported unwritable."""
     from cron.jobs import list_jobs
+
     if (report := _store_unwritable_report()) is not None:
         _print_store_unwritable(report, brief=brief)
     try:
@@ -472,15 +622,37 @@ def _probe_then_list_jobs(*, include_disabled: bool, brief: bool = False):
 
 def _print_store_unwritable(report: dict, *, brief: bool = False) -> None:
     if brief:  # `cron list`: one line
-        print(color(f"⚠ Cron store {report['store']} is NOT writable ({report['error']}) — scheduled jobs "
-                    f"are being skipped; {report['fix']}. See `hermes cron status`.", Colors.RED))
+        print(
+            color(
+                f"⚠ Cron store {report['store']} is NOT writable ({report['error']}) — scheduled jobs "
+                f"are being skipped; {report['fix']}. See `hermes cron status`.",
+                Colors.RED,
+            )
+        )
         return
-    print(color("⚠ Cron store is NOT writable — scheduled jobs are being skipped", Colors.RED))
-    print(color(f"  {report['store']}: {report['error']} (last successful write {report['since']})", Colors.RED))
-    print(color(f"  Fix: {report['fix']}. Each due job then fires once on the next tick.", Colors.YELLOW))
+    print(
+        color(
+            "⚠ Cron store is NOT writable — scheduled jobs are being skipped",
+            Colors.RED,
+        )
+    )
+    print(
+        color(
+            f"  {report['store']}: {report['error']} (last successful write {report['since']})",
+            Colors.RED,
+        )
+    )
+    print(
+        color(
+            f"  Fix: {report['fix']}. Each due job then fires once on the next tick.",
+            Colors.YELLOW,
+        )
+    )
 
 
-def _print_ticker_health(pids: list, restart_command: str = "hermes gateway restart") -> None:
+def _print_ticker_health(
+    pids: list, restart_command: str = "hermes gateway restart"
+) -> None:
     """Report builtin-ticker liveness for a gateway process known to be alive.
 
     The ticker THREAD can die silently or stay alive while every tick fails, so check both
@@ -488,9 +660,13 @@ def _print_ticker_health(pids: list, restart_command: str = "hermes gateway rest
     """
     # See #32612, #32895.
     from cron.jobs import (
-        get_ticker_heartbeat_age, get_ticker_last_error, get_ticker_success_age)
+        get_ticker_heartbeat_age,
+        get_ticker_last_error,
+        get_ticker_success_age,
+    )
     from cron.scheduler import _is_fd_exhaustion_text as _cron_is_fd_exhaustion_text
     from cron.scheduler import stale_code_yield_labels
+
     hb_age = get_ticker_heartbeat_age()
     ok_age = get_ticker_success_age()
     last_error = get_ticker_last_error()
@@ -504,26 +680,41 @@ def _print_ticker_health(pids: list, restart_command: str = "hermes gateway rest
     if hb_age is None:
         # Ticker never started (non-cron profile, gateway just started, or a config issue).
         _warn("⚠ Gateway is running but the cron ticker has not reported a heartbeat.")
-        print("  Cron jobs will NOT fire until the ticker writes its first heartbeat.\n"
-              "  If the gateway just started, wait ~60s and re-run `hermes cron status`.\n"
-              f"  If heartbeat never appears, restart: {restart_command}")
+        print(
+            "  Cron jobs will NOT fire until the ticker writes its first heartbeat.\n"
+            "  If the gateway just started, wait ~60s and re-run `hermes cron status`.\n"
+            f"  If heartbeat never appears, restart: {restart_command}"
+        )
     elif not _ticker_age_is_fresh(hb_age):  # ticker thread is gone
-        _warn("⚠ Gateway is running but the cron ticker looks STALLED — "
-              f"no heartbeat for {int(hb_age)}s (expected every ~60s).")
+        _warn(
+            "⚠ Gateway is running but the cron ticker looks STALLED — "
+            f"no heartbeat for {int(hb_age)}s (expected every ~60s)."
+        )
         print(f"  Cron jobs may NOT be firing. Restart: {restart_command}")
     elif (skew := stale_code_yield_labels(last_error)) is not None:
         # `hermes update` moved the checkout under a running gateway: its ticker yields every
         # tick (heartbeat stays fresh, nothing dispatches) until the process is restarted (#117275).
-        _warn("⚠ Gateway is running STALE code — its cron ticker yields every tick and "
-              "fires NOTHING.")
-        print(color(f"  Booted on {skew[0]}, checkout is now at {skew[1]} "
-                    "(the code was updated under the running gateway).", Colors.RED))
+        _warn(
+            "⚠ Gateway is running STALE code — its cron ticker yields every tick and "
+            "fires NOTHING."
+        )
+        print(
+            color(
+                f"  Booted on {skew[0]}, checkout is now at {skew[1]} "
+                "(the code was updated under the running gateway).",
+                Colors.RED,
+            )
+        )
         print(f"  Restart it onto the new code: {restart_command}")
-    elif (ok_age is not None and not _ticker_age_is_fresh(ok_age)) or (ok_age is None and last_error):
+    elif (ok_age is not None and not _ticker_age_is_fresh(ok_age)) or (
+        ok_age is None and last_error
+    ):
         # Loop alive but every tick fails (or has never succeeded since boot).
-        _warn("⚠ Gateway and cron ticker are running, but no tick has "
-              f"succeeded {'in ' + str(int(ok_age)) + 's' if ok_age is not None else 'yet'} "
-              "— ticks may be failing.")
+        _warn(
+            "⚠ Gateway and cron ticker are running, but no tick has "
+            f"succeeded {'in ' + str(int(ok_age)) + 's' if ok_age is not None else 'yet'} "
+            "— ticks may be failing."
+        )
         if last_error:
             # WHY ticks fail: root-rewritten jobs.json (PermissionError) or fd exhaustion.
             # Show WHY ticks fail — e.g. a root-rewritten jobs.json (PermissionError) that silently locked
@@ -536,7 +727,11 @@ def _print_ticker_health(pids: list, restart_command: str = "hermes gateway rest
                 print(color(_FD_EXHAUSTION_HINT, Colors.YELLOW))
         print("  Check the gateway log for 'Cron tick error'.")
     else:
-        print(color("✓ Gateway is running — cron jobs will fire automatically", Colors.GREEN))
+        print(
+            color(
+                "✓ Gateway is running — cron jobs will fire automatically", Colors.GREEN
+            )
+        )
         if pid_line:
             print(pid_line)
         if hb_age is not None:
@@ -545,15 +740,23 @@ def _print_ticker_health(pids: list, restart_command: str = "hermes gateway rest
 
 def cron_status():
     """Show cron execution status."""
-    from hermes_cli.gateway import find_gateway_pids, named_profile_served_by_running_multiplexer
+    from hermes_cli.gateway import (
+        find_gateway_pids,
+        named_profile_served_by_running_multiplexer,
+    )
     from hermes_cli.profiles import get_active_profile_name
+
     print()
 
     store_report, active_jobs = _probe_then_list_jobs(include_disabled=False)
     if active_jobs is None:
         print(color("  Jobs could not be read from the unwritable store.", Colors.RED))
     elif store_report is not None:
-        overdue = sum(1 for j in active_jobs if (_next_run_overdue_seconds(j.get("next_run_at")) or 0) > 0)
+        overdue = sum(
+            1
+            for j in active_jobs
+            if (_next_run_overdue_seconds(j.get("next_run_at")) or 0) > 0
+        )
         print(color(f"  {overdue} due run(s) not fired", Colors.RED))
     if store_report is not None:
         print()
@@ -561,12 +764,23 @@ def cron_status():
     if provider != "builtin":
         # External providers fire via webhook: no ticker thread / heartbeat file by design, so
         # the liveness heuristics would always say "stalled".
-        print(color(f"✓ Cron provider: {provider} — jobs fire via the managed scheduler, "
-                    "not the in-process ticker.", Colors.GREEN))
-        print(color("  (No ticker heartbeat is expected for an external provider; "
-                    "due jobs are delivered by an authenticated webhook.)", Colors.DIM))
+        print(
+            color(
+                f"✓ Cron provider: {provider} — jobs fire via the managed scheduler, "
+                "not the in-process ticker.",
+                Colors.GREEN,
+            )
+        )
+        print(
+            color(
+                "  (No ticker heartbeat is expected for an external provider; "
+                "due jobs are delivered by an authenticated webhook.)",
+                Colors.DIM,
+            )
+        )
     else:
         from gateway.host_topology import host_gateway_serving
+
         active = get_active_profile_name()
         # FIRST question under multiplex-only: is the HOST gateway alive and does it tick THIS
         # profile? Starting from find_gateway_pids() (argv `-p <name>`) made every served profile
@@ -585,7 +799,11 @@ def cron_status():
                 # Same false-alarm class the cronjob tool fixed (#95947): the pid scan can transiently miss
                 # a live gateway (just after a restart) while the runtime lock — held for exactly the
                 # gateway's lifetime — proves the ticker's process is alive.
-                from gateway.status import get_running_pid, is_gateway_runtime_lock_active
+                from gateway.status import (
+                    get_running_pid,
+                    is_gateway_runtime_lock_active,
+                )
+
                 gateway_alive_via_lock = is_gateway_runtime_lock_active()
                 lock_pid = get_running_pid() if gateway_alive_via_lock else None
                 pids = [lock_pid] if lock_pid else pids
@@ -596,9 +814,15 @@ def cron_status():
                 # `hermes serve` / the Desktop backend ticks every local profile in-process: no
                 # gateway argv, lock or host record — only the heartbeat it writes here (#121881).
                 with contextlib.suppress(Exception):
-                    from cron.jobs import get_ticker_heartbeat_age, ticker_heartbeat_writer_alive
-                    in_process_ticker = (_ticker_age_is_fresh(get_ticker_heartbeat_age())
-                                         and ticker_heartbeat_writer_alive())
+                    from cron.jobs import (
+                        get_ticker_heartbeat_age,
+                        ticker_heartbeat_writer_alive,
+                    )
+
+                    in_process_ticker = (
+                        _ticker_age_is_fresh(get_ticker_heartbeat_age())
+                        and ticker_heartbeat_writer_alive()
+                    )
         if host is not None:
             print(f"  Scheduler host: {host.describe()}")
             # `hermes gateway restart` exits 78 for a served NAMED profile
@@ -607,41 +831,69 @@ def cron_status():
             owner = None
             with contextlib.suppress(Exception):
                 from hermes_cli.gateway import host_multiplexer_serving
+
                 owner = host_multiplexer_serving(active)
             host_profile = owner.profile_label if owner is not None else "default"
-            _print_ticker_health([host.pid], restart_command=f"hermes --profile {host_profile} gateway restart")
-        elif pids or gateway_alive_via_lock or served_by_multiplexer or in_process_ticker:
+            _print_ticker_health(
+                [host.pid],
+                restart_command=f"hermes --profile {host_profile} gateway restart",
+            )
+        elif (
+            pids or gateway_alive_via_lock or served_by_multiplexer or in_process_ticker
+        ):
             if served_by_multiplexer:
                 print("  Scheduler host: the host gateway (multiplexing this profile)")
-                _print_ticker_health([], restart_command="hermes --profile default gateway restart")
+                _print_ticker_health(
+                    [], restart_command="hermes --profile default gateway restart"
+                )
             elif in_process_ticker:
-                print(f"  Scheduler host: an in-process ticker (hermes serve / Desktop backend) ticking profile '{active}'")
-                _print_ticker_health([], restart_command="restart the Hermes Desktop app (or its serve backend)")
+                print(
+                    f"  Scheduler host: an in-process ticker (hermes serve / Desktop backend) ticking profile '{active}'"
+                )
+                _print_ticker_health(
+                    [],
+                    restart_command="restart the Hermes Desktop app (or its serve backend)",
+                )
             else:
                 _print_ticker_health(pids)
         else:
             # Only THIS profile's scheduler is knowable from here: a gateway may be alive on the
             # host ticking other profiles, so never assert a host-wide negative (#99579).
-            print(color(f"✗ No scheduler is serving profile '{active}' — its cron jobs will NOT fire", Colors.RED))
+            print(
+                color(
+                    f"✗ No scheduler is serving profile '{active}' — its cron jobs will NOT fire",
+                    Colors.RED,
+                )
+            )
             # When scheduling last worked before the host went away: without this, a
             # 7h-overdue job still reads as a normal upcoming "Next run" (#114309).
             with contextlib.suppress(Exception):
                 from cron.jobs import TICKER_INTERVAL_SECONDS, get_ticker_heartbeat_age
+
                 hb_age = get_ticker_heartbeat_age()
                 if hb_age is not None and hb_age > TICKER_INTERVAL_SECONDS * 3 + 20:
-                    print(color("  Scheduler last ticked "
-                                f"{_format_lateness(hb_age)} ago — jobs that came due "
-                                "since then have not fired.", Colors.YELLOW))
-            print("\n  Start the ONE host gateway (it multiplexes every profile, this one included):\n"
-                  "    hermes --profile default gateway install   # user service\n"
-                  "    sudo hermes --profile default gateway install --system  # Linux servers: boot-time service\n"
-                  "    hermes --profile default gateway run       # Or run in foreground")
+                    print(
+                        color(
+                            "  Scheduler last ticked "
+                            f"{_format_lateness(hb_age)} ago — jobs that came due "
+                            "since then have not fired.",
+                            Colors.YELLOW,
+                        )
+                    )
+            print(
+                "\n  Start the ONE host gateway (it multiplexes every profile, this one included):\n"
+                "    hermes --profile default gateway install   # user service\n"
+                "    sudo hermes --profile default gateway install --system  # Linux servers: boot-time service\n"
+                "    hermes --profile default gateway run       # Or run in foreground"
+            )
             if active not in ("default", "custom"):
-                print("\n  It serves this profile automatically. If a per-profile service or gateway\n"
-                      "  from an older release is still installed, fold it in (preflight + dry run):\n"
-                      "      hermes --profile default gateway migrate --multiplex --dry-run\n"
-                      "      hermes --profile default gateway migrate --multiplex\n"
-                      "  Check: hermes cron status from this profile should show its ticker heartbeat.\n")
+                print(
+                    "\n  It serves this profile automatically. If a per-profile service or gateway\n"
+                    "  from an older release is still installed, fold it in (preflight + dry run):\n"
+                    "      hermes --profile default gateway migrate --multiplex --dry-run\n"
+                    "      hermes --profile default gateway migrate --multiplex\n"
+                    "  Check: hermes cron status from this profile should show its ticker heartbeat.\n"
+                )
 
     print()
     _print_active_jobs_summary(active_jobs)
@@ -659,8 +911,11 @@ def _print_active_jobs_summary(jobs) -> None:
     # job its configured zone), so order by instant, never by ISO text; display the stored stamp.
     # `_parse_aware` hands back one shared ZoneInfo, and Python compares same-tzinfo datetimes
     # by wall clock (wrong across a DST fold) — normalise to UTC before ordering.
-    next_runs = [(parsed.astimezone(UTC), j["next_run_at"]) for j in jobs
-                 if (parsed := _parse_aware(j.get("next_run_at"))) is not None]
+    next_runs = [
+        (parsed.astimezone(UTC), j["next_run_at"])
+        for j in jobs
+        if (parsed := _parse_aware(j.get("next_run_at"))) is not None
+    ]
     print(f"  {len(jobs)} active job(s)")
     if next_runs:
         earliest = min(next_runs, key=lambda run: run[0])[1]
@@ -670,28 +925,40 @@ def _print_active_jobs_summary(jobs) -> None:
             # as an upcoming "Next run" hides the outage. Same 15m grace as `cron doctor`
             # (_OVERDUE_GRACE_SECONDS) so a job a few minutes behind the ticker's own
             # cadence doesn't flash OVERDUE here while doctor still calls it healthy.
-            print(color(f"  ⚠ Next run {earliest} is OVERDUE — passed "
-                        f"{_format_lateness(overdue_by)} ago but the job has not fired "
-                        "(is the scheduler running?)", Colors.YELLOW))
+            print(
+                color(
+                    f"  ⚠ Next run {earliest} is OVERDUE — passed "
+                    f"{_format_lateness(overdue_by)} ago but the job has not fired "
+                    "(is the scheduler running?)",
+                    Colors.YELLOW,
+                )
+            )
         else:
             print(f"  Next run: {earliest}")
     # Post-downtime late fires show at status level, not just per-job in `cron list`.
-    late = [j for j in jobs if isinstance(j.get("last_dispatch"), dict)
-            and j["last_dispatch"].get("kind") in ("late", "catch_up")]
+    late = [
+        j
+        for j in jobs
+        if isinstance(j.get("last_dispatch"), dict)
+        and j["last_dispatch"].get("kind") in ("late", "catch_up")
+    ]
     if late:
         print()
         print(color(f"  ⚠ {len(late)} job(s) last fired late:", Colors.YELLOW))
         for j in late:
             d = j["last_dispatch"]
             late_by = _format_lateness(d.get("lateness_seconds", 0))
-            print(f"    {j.get('id', '?')}  {j.get('name', '(unnamed)')}: {_dispatch_kind_label(d.get('kind'))}, "
-                  f"scheduled {d.get('scheduled_at', '?')}, ran {d.get('dispatched_at', '?')} "
-                  + color(f"({late_by} late)", Colors.YELLOW))
+            print(
+                f"    {j.get('id', '?')}  {j.get('name', '(unnamed)')}: {_dispatch_kind_label(d.get('kind'))}, "
+                f"scheduled {d.get('scheduled_at', '?')}, ran {d.get('dispatched_at', '?')} "
+                + color(f"({late_by} late)", Colors.YELLOW)
+            )
 
 
 def _scripts_dir_for_cron() -> Path:
     """Scripts dir for cron jobs — via ``CRON_DIR`` so monkeypatched cron storage is honoured."""
     from cron.jobs import CRON_DIR
+
     return CRON_DIR.parent / "scripts"
 
 
@@ -725,7 +992,9 @@ def _next_run_overdue_issue(next_run: str) -> Optional[str]:
         return f"next_run_at is not a valid timestamp: {next_run!r}"
     if overdue_s <= _OVERDUE_GRACE_SECONDS:
         return None
-    amount = f"{overdue_s / 3600:.1f}h" if overdue_s >= 3600 else f"{overdue_s / 60:.0f}m"
+    amount = (
+        f"{overdue_s / 3600:.1f}h" if overdue_s >= 3600 else f"{overdue_s / 60:.0f}m"
+    )
     return f"next_run_at is {amount} overdue — job is not firing (is the scheduler running?)"
 
 
@@ -734,25 +1003,39 @@ def _cron_doctor_issues_for_job(job: dict[str, Any]) -> list[str]:
     last_status = str(job.get("last_status") or "").strip().lower()
     # "delivery_failed" = the agent run succeeded; the delivery issue below reports it.
     if last_status and last_status not in {"ok", "delivery_failed", "delivery_queued"}:
-        issues.append(f"last run failed: {str(job.get('last_error') or 'unknown error').strip()}")
+        issues.append(
+            f"last run failed: {str(job.get('last_error') or 'unknown error').strip()}"
+        )
     if delivery_err := str(job.get("last_delivery_error") or "").strip():
-        issues.append(f"last run finished but the result was not delivered ({_short_reason(delivery_err)}). "
-                      f"{_delivery_fix_hint(job)}")
+        issues.append(
+            f"last run finished but the result was not delivered ({_short_reason(delivery_err)}). "
+            f"{_delivery_fix_hint(job)}"
+        )
     if unverified := job.get("last_delivery_unverified"):
-        issues.append("last delivery unverified (adapter acked without evidence): "
-                      + _unverified_targets(unverified))
+        issues.append(
+            "last delivery unverified (adapter acked without evidence): "
+            + _unverified_targets(unverified)
+        )
     # Dispatch records measure lateness, not whether the scheduler process was running.
     if isinstance(dispatch := job.get("last_dispatch"), dict):
         if label := _dispatch_kind_label(dispatch.get("kind")):
-            issues.append(f"last fire was {label} (scheduled {dispatch.get('scheduled_at', '?')}, "
-                          f"{_format_lateness(dispatch.get('lateness_seconds', 0))} late). "
-                          "This warning clears at the next on-time fire.")
-    if isinstance(fire_err := job.get("last_fire_error"), dict) and fire_err.get("detail"):
+            issues.append(
+                f"last fire was {label} (scheduled {dispatch.get('scheduled_at', '?')}, "
+                f"{_format_lateness(dispatch.get('lateness_seconds', 0))} late). "
+                "This warning clears at the next on-time fire."
+            )
+    if isinstance(fire_err := job.get("last_fire_error"), dict) and fire_err.get(
+        "detail"
+    ):
         # The handoff error survives next_run_at advancing beyond the failed dispatch.
         issues.append(_missed_fire_issue(job, fire_err))
     if job.get("enabled", True) and job.get("state") not in {"paused", "completed"}:
         next_run = str(job.get("next_run_at") or "").strip()
-        issue = _next_run_overdue_issue(next_run) if next_run else "active job has no next_run_at"
+        issue = (
+            _next_run_overdue_issue(next_run)
+            if next_run
+            else "active job has no next_run_at"
+        )
         if issue:
             issues.append(issue)
     script = str(job.get("script") or "").strip()
@@ -765,11 +1048,15 @@ def _cron_doctor_issues_for_job(job: dict[str, Any]) -> list[str]:
         issues.append(f"workdir not found: {workdir}")
     if job.get("timezone"):
         from cron.jobs_time import zone_for_job
+
         if zone_for_job(job) is None:
-            issues.append(f"timezone {job['timezone']!r} is not a valid IANA zone; "
-                          "the job falls back to the profile timezone")
+            issues.append(
+                f"timezone {job['timezone']!r} is not a valid IANA zone; "
+                "the job falls back to the profile timezone"
+            )
     if job.get("grace_minutes") is not None:
         from cron.jobs_time import normalize_grace_minutes
+
         try:
             normalize_grace_minutes(job.get("grace_minutes"))
         except ValueError as exc:
@@ -783,33 +1070,64 @@ def _cron_doctor_issues_for_job(job: dict[str, Any]) -> list[str]:
 def cron_doctor() -> int:
     """Run read-only cron health checks and return a shell-friendly status."""
     from cron.jobs import list_jobs
+
     jobs = list_jobs(include_disabled=False)
-    findings = [(job, issues) for job in jobs if (issues := _cron_doctor_issues_for_job(job))]
+    findings = [
+        (job, issues) for job in jobs if (issues := _cron_doctor_issues_for_job(job))
+    ]
     if not findings:
         print(color("✓ Cron doctor found no issues", Colors.GREEN))
-        note = f"  Checked {len(jobs)} active job(s)." if jobs else "  No active jobs configured."
+        note = (
+            f"  Checked {len(jobs)} active job(s)."
+            if jobs
+            else "  No active jobs configured."
+        )
         print(color(note, Colors.DIM))
         return 0
     issue_count = sum(len(issues) for _, issues in findings)
-    print(color(f"Cron doctor found {issue_count} issue(s) across {len(findings)} job(s):", Colors.YELLOW))
+    print(
+        color(
+            f"Cron doctor found {issue_count} issue(s) across {len(findings)} job(s):",
+            Colors.YELLOW,
+        )
+    )
     print()
     for job, issues in findings:
-        print(f"  {color(job.get('id', '?'), Colors.YELLOW)} {job.get('name', '(unnamed)')}")
+        print(
+            f"  {color(job.get('id', '?'), Colors.YELLOW)} {job.get('name', '(unnamed)')}"
+        )
         for issue in issues:
             print(f"    - {issue}")
     print()
-    print(color("Review the findings above, then run `hermes cron doctor` again.", Colors.DIM))
+    print(
+        color(
+            "Review the findings above, then run `hermes cron doctor` again.",
+            Colors.DIM,
+        )
+    )
     return 1
 
 
-_JOB_ARG_FIELDS = (("name", "name"), ("deliver", "deliver"), ("failure_deliver", "failure_deliver"),
-                   ("repeat", "repeat"), ("script", "script"), ("workdir", "workdir"),
-                   ("model", "model"), ("provider", "model_provider"), ("pinned", "pinned"),
-                   ("monitor_script", "monitor_script"), ("monitor_url", "monitor_url"),
-                   ("continuity", "continuity"), ("reasoning_effort", "reasoning_effort"),
-                   ("interpreter", "interpreter"), ("timezone", "timezone"),
-                   ("grace_minutes", "grace_minutes"), ("catch_up", "catch_up"),
-                   ("wrap_response", "wrap_response"))
+_JOB_ARG_FIELDS = (
+    ("name", "name"),
+    ("deliver", "deliver"),
+    ("failure_deliver", "failure_deliver"),
+    ("repeat", "repeat"),
+    ("script", "script"),
+    ("workdir", "workdir"),
+    ("model", "model"),
+    ("provider", "model_provider"),
+    ("pinned", "pinned"),
+    ("monitor_script", "monitor_script"),
+    ("monitor_url", "monitor_url"),
+    ("continuity", "continuity"),
+    ("reasoning_effort", "reasoning_effort"),
+    ("interpreter", "interpreter"),
+    ("timezone", "timezone"),
+    ("grace_minutes", "grace_minutes"),
+    ("catch_up", "catch_up"),
+    ("wrap_response", "wrap_response"),
+)
 
 
 def _job_api_kwargs(args) -> dict[str, Any]:
@@ -825,7 +1143,8 @@ _JOB_DETAIL_LINES = (
     ("continuity", "  Continuity: on (each run sees the previous run's output)"),
     ("timezone", "  Timezone: {} (schedule runs on this zone's wall clock)"),
     ("workdir", "  Workdir: {}"),
-    ("interpreter", "  Python: {}"))
+    ("interpreter", "  Python: {}"),
+)
 
 
 def _print_job_details(job_data: dict[str, Any]) -> None:
@@ -839,15 +1158,32 @@ def cron_create(args):
     # The gateway-lifecycle guard lives in cron.jobs.create_job (every creation path); a block
     # surfaces as result["error"].
     result = _cron_api(
-        action="create", schedule=args.schedule, prompt=args.prompt,
+        action="create",
+        schedule=args.schedule,
+        prompt=args.prompt,
         skill=getattr(args, "skill", None),
-        skills=_normalize_skills(getattr(args, "skill", None), getattr(args, "skills", None)),
+        skills=_normalize_skills(
+            getattr(args, "skill", None), getattr(args, "skills", None)
+        ),
         no_agent=getattr(args, "no_agent", False) or None,
-        **({"paused": args.paused, "paused_reason": getattr(args, "paused_reason", None)}
-           if getattr(args, "paused", False) or getattr(args, "paused_reason", None) is not None else {}),
-        **_job_api_kwargs(args))
+        **(
+            {
+                "paused": args.paused,
+                "paused_reason": getattr(args, "paused_reason", None),
+            }
+            if getattr(args, "paused", False)
+            or getattr(args, "paused_reason", None) is not None
+            else {}
+        ),
+        **_job_api_kwargs(args),
+    )
     if not result.get("success"):
-        print(color(f"Failed to create job: {result.get('error', 'unknown error')}", Colors.RED))
+        print(
+            color(
+                f"Failed to create job: {result.get('error', 'unknown error')}",
+                Colors.RED,
+            )
+        )
         return 1
     print(color(f"Created job: {result['job_id']}", Colors.GREEN))
     print(f"  Name: {result['name']}\n  Schedule: {result['schedule']}")
@@ -864,6 +1200,7 @@ def cron_create(args):
 
 def cron_edit(args):
     from cron.jobs import AmbiguousJobReference, resolve_job_ref
+
     try:
         job = resolve_job_ref(args.job_id)
     except AmbiguousJobReference as exc:
@@ -874,10 +1211,16 @@ def cron_edit(args):
     if not job:
         print(color(f"Job not found: {args.job_id}", Colors.RED))
         return 1
-    existing_skills = list(job.get("skills") or ([job["skill"]] if job.get("skill") else []))
-    replacement_skills = _normalize_skills(getattr(args, "skill", None), getattr(args, "skills", None))
+    existing_skills = list(
+        job.get("skills") or ([job["skill"]] if job.get("skill") else [])
+    )
+    replacement_skills = _normalize_skills(
+        getattr(args, "skill", None), getattr(args, "skills", None)
+    )
     add_skills = _normalize_skills(None, getattr(args, "add_skills", None)) or []
-    remove_skills = set(_normalize_skills(None, getattr(args, "remove_skills", None)) or [])
+    remove_skills = set(
+        _normalize_skills(None, getattr(args, "remove_skills", None)) or []
+    )
 
     final_skills = None
     if getattr(args, "clear_skills", False):
@@ -885,20 +1228,35 @@ def cron_edit(args):
     elif replacement_skills is not None:
         final_skills = replacement_skills
     elif add_skills or remove_skills:
-        final_skills = [skill for skill in existing_skills if skill not in remove_skills]
+        final_skills = [
+            skill for skill in existing_skills if skill not in remove_skills
+        ]
         final_skills += [skill for skill in add_skills if skill not in final_skills]
-    result = _cron_api(action="update", job_id=args.job_id,
-                       schedule=getattr(args, "schedule", None),
-                       prompt=getattr(args, "prompt", None), skills=final_skills,
-                       no_agent=getattr(args, "no_agent", None), **_job_api_kwargs(args))
+    result = _cron_api(
+        action="update",
+        job_id=args.job_id,
+        schedule=getattr(args, "schedule", None),
+        prompt=getattr(args, "prompt", None),
+        skills=final_skills,
+        no_agent=getattr(args, "no_agent", None),
+        **_job_api_kwargs(args),
+    )
     if not result.get("success"):
-        print(color(f"Failed to update job: {result.get('error', 'unknown error')}", Colors.RED))
+        print(
+            color(
+                f"Failed to update job: {result.get('error', 'unknown error')}",
+                Colors.RED,
+            )
+        )
         return 1
     updated = result["job"]
     print(color(f"Updated job: {updated['job_id']}", Colors.GREEN))
     print(f"  Name: {updated['name']}\n  Schedule: {updated['schedule']}")
-    print(f"  Skills: {', '.join(updated['skills'])}" if updated.get("skills") else
-          "  Skills: none")
+    print(
+        f"  Skills: {', '.join(updated['skills'])}"
+        if updated.get("skills")
+        else "  Skills: none"
+    )
     _print_job_details(updated)
     return 0
 
@@ -916,6 +1274,7 @@ def _job_action(action: str, job_id: str, success_verb: str) -> int:
             # ``async_delivery_supported()`` gates it off and the run executes synchronously to completion
             # instead. See #86721.
             from gateway.session_context import _SESSION_ASYNC_DELIVERY
+
             _stateless_token = _SESSION_ASYNC_DELIVERY.set(False)
     try:
         result = _cron_api(action=action, job_id=job_id)
@@ -923,17 +1282,28 @@ def _job_action(action: str, job_id: str, success_verb: str) -> int:
         if _stateless_token is not None:
             _SESSION_ASYNC_DELIVERY.reset(_stateless_token)
     if not result.get("success"):
-        print(color(f"Failed to {action} job: {result.get('error', 'unknown error')}", Colors.RED))
+        print(
+            color(
+                f"Failed to {action} job: {result.get('error', 'unknown error')}",
+                Colors.RED,
+            )
+        )
         return 1
     job = result.get("job") or result.get("removed_job") or {}
-    print(color(f"{success_verb} job: {job.get('name', job_id)} ({job_id})", Colors.GREEN))
+    print(
+        color(f"{success_verb} job: {job.get('name', job_id)} ({job_id})", Colors.GREEN)
+    )
     if action in {"resume", "run"} and result.get("job", {}).get("next_run_at"):
         print(f"  Next run: {result['job']['next_run_at']}")
     if action == "run":
         print(f"  {_run_outcome(result.get('job', {}))}")
-        if (job.get('executed') and job.get('execution_success') is False
-                and job.get('last_status') != 'cancelled'
-                and not job.get('delegation_id') and job.get('execution_mode') != 'background'):
+        if (
+            job.get("executed")
+            and job.get("execution_success") is False
+            and job.get("last_status") != "cancelled"
+            and not job.get("delegation_id")
+            and job.get("execution_mode") != "background"
+        ):
             return 1
     return 0
 
@@ -965,16 +1335,24 @@ def cron_resume(args) -> int:
     if not run_at and not run_now:
         return _job_action("resume", args.job_id, "Resumed")
     from cron.jobs import AmbiguousJobReference, _hermes_now, rearm_oneshot
+
     try:
-        job = rearm_oneshot(args.job_id, _hermes_now().isoformat() if run_now else run_at)
+        job = rearm_oneshot(
+            args.job_id, _hermes_now().isoformat() if run_now else run_at
+        )
     except (AmbiguousJobReference, ValueError) as exc:
         print(color(f"Failed to re-arm job: {exc}", Colors.RED))
         return 1
     if not job:
         print(color(f"Job not found: {args.job_id}", Colors.RED))
         return 1
-    print(color(f"Re-armed job: {job.get('name', args.job_id)} ({args.job_id})", Colors.GREEN)
-          + f"\n  Next run: {job.get('next_run_at')}")
+    print(
+        color(
+            f"Re-armed job: {job.get('name', args.job_id)} ({args.job_id})",
+            Colors.GREEN,
+        )
+        + f"\n  Next run: {job.get('next_run_at')}"
+    )
     return 0
 
 
@@ -985,6 +1363,7 @@ def cron_notepad(args) -> int:
     non-empty notepads into the job prompt on each run.
     """
     from cron import notepad
+
     job_id = str(getattr(args, "job_id", "") or "")
     action = getattr(args, "notepad_action", None) or "list"
     key = getattr(args, "key", None)
@@ -998,12 +1377,16 @@ def cron_notepad(args) -> int:
             if not notes:
                 print(color(f"Notepad for job {job_id} is empty.", Colors.DIM))
             for note in notes:
-                print(f"  {color(note['key'], Colors.YELLOW)} = {note['value']}\n"
-                      f"    {color('updated: ' + str(note['updated_at']), Colors.DIM)}")
+                print(
+                    f"  {color(note['key'], Colors.YELLOW)} = {note['value']}\n"
+                    f"    {color('updated: ' + str(note['updated_at']), Colors.DIM)}"
+                )
             return 0
         usage_args = "set <key> <value>" if action == "set" else f"{action} <key>"
         if key is None or (action == "set" and value is None):
-            print(color(f"Usage: hermes cron notepad <job_id> {usage_args}", Colors.RED))
+            print(
+                color(f"Usage: hermes cron notepad <job_id> {usage_args}", Colors.RED)
+            )
             return 1
         if action == "set":
             notepad.set_note(job_id, key, value)
@@ -1026,10 +1409,16 @@ def cron_notepad(args) -> int:
 
 def cron_cancel(args) -> int:
     """Stop a job's live run. The schedule is untouched — the next fire still happens."""
-    result = _cron_api(action="cancel", job_id=args.job_id,
-                       reason=getattr(args, "reason", None))
+    result = _cron_api(
+        action="cancel", job_id=args.job_id, reason=getattr(args, "reason", None)
+    )
     if not result.get("success"):
-        print(color(f"Failed to cancel run: {result.get('error', 'unknown error')}", Colors.RED))
+        print(
+            color(
+                f"Failed to cancel run: {result.get('error', 'unknown error')}",
+                Colors.RED,
+            )
+        )
         return 1
     job = result.get("job") or {}
     label = f"{job.get('name', args.job_id)} ({args.job_id})"
@@ -1048,7 +1437,9 @@ _CRON_SUBCOMMANDS = {
     "status": lambda a: cron_status() or 0,
     "doctor": lambda a: cron_doctor(),
     "tick": lambda a: cron_tick(),
-    "runs": lambda a: cron_runs(getattr(a, "job_id", None), getattr(a, "limit", 20)) or 0,
+    "runs": lambda a: (
+        cron_runs(getattr(a, "job_id", None), getattr(a, "limit", 20)) or 0
+    ),
     "incidents": lambda a: cron_incidents(a),
     "notepad": lambda a: cron_notepad(a),
     "create": lambda a: cron_create(a),
@@ -1066,10 +1457,12 @@ _CRON_SUBCOMMANDS["rm"] = _CRON_SUBCOMMANDS["delete"] = _CRON_SUBCOMMANDS["remov
 
 def cron_command(args):
     """Handle cron subcommands."""
-    subcmd = getattr(args, 'cron_command', None)
+    subcmd = getattr(args, "cron_command", None)
     handler = _CRON_SUBCOMMANDS.get("list" if subcmd is None else subcmd)
     if handler is not None:
         return handler(args)
-    print(f"Unknown cron command: {subcmd}\n"
-          "Usage: hermes cron [list|create|edit|pause|resume|run|cancel|remove|status|runs|doctor|tick]")
+    print(
+        f"Unknown cron command: {subcmd}\n"
+        "Usage: hermes cron [list|create|edit|pause|resume|run|cancel|remove|status|runs|doctor|tick]"
+    )
     sys.exit(1)

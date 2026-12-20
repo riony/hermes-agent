@@ -77,7 +77,9 @@ def _pinned_cuda_driver_reason() -> str | None:
     # card, so only an older driver is asked.
     if version is None or driver is None or driver >= package.toolkit(version):
         return None
-    return package.driver_reason(version, driver, cuda_driver.cuda_compute_capabilities())
+    return package.driver_reason(
+        version, driver, cuda_driver.cuda_compute_capabilities()
+    )
 
 
 # The status pane resolves the backend every few seconds; each reason is logged once per process.
@@ -89,7 +91,9 @@ def _candidates(requested: str, gpu_vendor: str | None, target: str) -> tuple[st
         if requested not in BACKEND_PACKAGES:
             raise BinaryResolutionError(f"unknown backend {requested}")
         return (requested,)
-    preferred = select_backend(gpu_vendor, "macos" if target.startswith("darwin-") else "other")
+    preferred = select_backend(
+        gpu_vendor, "macos" if target.startswith("darwin-") else "other"
+    )
     fallback = ("vulkan", "cpu") if gpu_vendor else ("cpu",)
     order = tuple(dict.fromkeys((preferred, *fallback)))
     if preferred == "cuda" and target == pm.current_target():
@@ -97,7 +101,9 @@ def _candidates(requested: str, gpu_vendor: str | None, target: str) -> tuple[st
         if reason is not None:
             if reason not in _CUDA_REASONS_LOGGED:
                 _CUDA_REASONS_LOGGED.add(reason)
-                logger.warning("local runtime: %s; auto prefers the %s build", reason, order[1])
+                logger.warning(
+                    "local runtime: %s; auto prefers the %s build", reason, order[1]
+                )
             # Last, not gone: an older CUDA engine that already runs on this driver keeps serving
             # until a build that loads here is installed.
             return (*order[1:], preferred)
@@ -119,8 +125,9 @@ def unavailable_reason(backend: str, target: str | None = None) -> str | None:
     return None
 
 
-def resolve_backend(requested: str = "auto", *, gpu_vendor: str | None = None,
-                    target: str | None = None) -> str:
+def resolve_backend(
+    requested: str = "auto", *, gpu_vendor: str | None = None, target: str | None = None
+) -> str:
     """Explicit choices are strict. Auto only falls back to compatible pinned builds."""
     if requested == "auto" and target is None and gpu_vendor is None:
         from hermes_cli.local_runtime.bootstrap import _detect_gpu_vendor
@@ -138,13 +145,17 @@ def resolve_backend(requested: str = "auto", *, gpu_vendor: str | None = None,
 
 def _installed(candidates: tuple[str, ...], allow_outdated: bool) -> Engine | None:
     for candidate in candidates:
-        found = pm.installed_package(BACKEND_PACKAGES[candidate], allow_outdated=allow_outdated)
+        found = pm.installed_package(
+            BACKEND_PACKAGES[candidate], allow_outdated=allow_outdated
+        )
         if found is not None and found.binary is not None:
             return Engine(candidate, f"b{found.version}", found.binary)
     return None
 
 
-def installed_engine(backend: str = "auto", *, allow_outdated: bool = True) -> Engine | None:
+def installed_engine(
+    backend: str = "auto", *, allow_outdated: bool = True
+) -> Engine | None:
     """Boot may retain a prior PM pin and moves a pre-PM engine into PM's store once; it never downloads."""
     vendor = None
     if backend == "auto":
@@ -153,7 +164,9 @@ def installed_engine(backend: str = "auto", *, allow_outdated: bool = True) -> E
         vendor = _detect_gpu_vendor()
     candidates = _candidates(backend, vendor, pm.current_target())
     engine = _installed(candidates, allow_outdated)
-    if engine is None and any(adopt_legacy_engine(candidate) for candidate in candidates):
+    if engine is None and any(
+        adopt_legacy_engine(candidate) for candidate in candidates
+    ):
         engine = _installed(candidates, allow_outdated)
     return engine
 
@@ -176,14 +189,24 @@ def _legacy_installs(backend: str) -> list[tuple[str, Path, dict]]:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
-        if (isinstance(manifest, dict) and manifest.get("tag") == tag and manifest.get("backend") == backend
-                and manifest.get("verified_version") and isinstance(manifest.get("assets"), dict)
-                and manifest_path.parent not in _LEFT_IN_PLACE):
+        if (
+            isinstance(manifest, dict)
+            and manifest.get("tag") == tag
+            and manifest.get("backend") == backend
+            and manifest.get("verified_version")
+            and isinstance(manifest.get("assets"), dict)
+            and manifest_path.parent not in _LEFT_IN_PLACE
+        ):
             found.append((number, str(number), manifest_path.parent, manifest))
-    return [(version, path, manifest) for _, version, path, manifest in sorted(found, reverse=True)]
+    return [
+        (version, path, manifest)
+        for _, version, path, manifest in sorted(found, reverse=True)
+    ]
 
 
-def _legacy_artifacts(package, version: str, target: str, assets: dict) -> list[str] | None:
+def _legacy_artifacts(
+    package, version: str, target: str, assets: dict
+) -> list[str] | None:
     """The manifest's archive digests in PM's archive order, or None when one is missing.
 
     The pre-PM installer fetched only llama.cpp's own release assets. On Linux PM also pins the
@@ -228,7 +251,11 @@ def adopt_legacy_engine(backend: str) -> bool:
         package = pm.get_package(name)
         target = pm.current_target()
         root = pm_paths.writable_store_root()
-        facts_path = pm_paths.facts_path() if root == pm_paths.store_root() else root / "facts.json"
+        facts_path = (
+            pm_paths.facts_path()
+            if root == pm_paths.store_root()
+            else root / "facts.json"
+        )
         with _ADOPTION_LOCK, _store_lock(root) as held:
             if not held or pm.installed_package(name, allow_outdated=True) is not None:
                 return False
@@ -237,12 +264,23 @@ def adopt_legacy_engine(backend: str) -> bool:
                     return True
                 _LEFT_IN_PLACE.add(source)
     except Exception as exc:
-        logger.warning("could not move the pre-PM llama.cpp %s engine into the PM store: %s", backend, exc)
+        logger.warning(
+            "could not move the pre-PM llama.cpp %s engine into the PM store: %s",
+            backend,
+            exc,
+        )
     return False
 
 
-def _adopt(package, version: str, target: str, source: Path, manifest: dict, root: Path,
-           facts_path: Path) -> bool:
+def _adopt(
+    package,
+    version: str,
+    target: str,
+    source: Path,
+    manifest: dict,
+    root: Path,
+    facts_path: Path,
+) -> bool:
     from pm.store import tree_digest
 
     artifacts = _legacy_artifacts(package, version, target, manifest["assets"])
@@ -260,26 +298,50 @@ def _adopt(package, version: str, target: str, source: Path, manifest: dict, roo
         logger.warning("pre-PM llama.cpp at %s left in place: %s", source, exc)
         return False
     try:
-        pm.Facts(facts_path).record(package.name, version, entry_name, package.env(entry, target), root,
-                                    target=target, artifacts=artifacts, digest=tree_digest(entry))
+        pm.Facts(facts_path).record(
+            package.name,
+            version,
+            entry_name,
+            package.env(entry, target),
+            root,
+            target=target,
+            artifacts=artifacts,
+            digest=tree_digest(entry),
+        )
     except BaseException:
         with suppress(OSError):
             os.rename(entry, source)
         raise
     with suppress(OSError):
         source.parent.rmdir()
-    logger.info("moved llama.cpp b%s (%s) from %s into the PM store", version, package.name, source)
+    logger.info(
+        "moved llama.cpp b%s (%s) from %s into the PM store",
+        version,
+        package.name,
+        source,
+    )
     return True
 
 
-def ensure_engine(backend: str, *, progress: Callable[[str, int, int, str], None] | None = None,
-                  pause_event: threading.Event | None = None,
-                  download_progress: ProgressFn | None = None) -> Engine:
+def ensure_engine(
+    backend: str,
+    *,
+    progress: Callable[[str, int, int, str], None] | None = None,
+    pause_event: threading.Event | None = None,
+    download_progress: ProgressFn | None = None,
+) -> Engine:
     """Only deliberate install/update jobs call this. PM verifies every archive and publishes."""
     resolved = resolve_backend(backend)
-    pm.ensure(BACKEND_PACKAGES[resolved], explicit=True, progress=progress,
-              pause_event=pause_event, download_progress=download_progress)
+    pm.ensure(
+        BACKEND_PACKAGES[resolved],
+        explicit=True,
+        progress=progress,
+        pause_event=pause_event,
+        download_progress=download_progress,
+    )
     engine = installed_engine(resolved, allow_outdated=False)
     if engine is None:
-        raise BinaryResolutionError(f"llama.cpp {resolved} install has no usable pinned binary")
+        raise BinaryResolutionError(
+            f"llama.cpp {resolved} install has no usable pinned binary"
+        )
     return engine

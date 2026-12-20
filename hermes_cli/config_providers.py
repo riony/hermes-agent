@@ -25,7 +25,9 @@ logger = logging.getLogger("hermes_cli.config")
 _PROVIDER_NORMALIZE_WARNED: set = set()
 
 
-def _warn_once_per_provider(provider_key: str, signature: str, msg: str, *args: Any) -> None:
+def _warn_once_per_provider(
+    provider_key: str, signature: str, msg: str, *args: Any
+) -> None:
     """Emit ``logger.warning(msg, *args)`` at most once per (provider, signature)."""
     dedup_key = (provider_key or "?", signature)
     if dedup_key in _PROVIDER_NORMALIZE_WARNED:
@@ -52,7 +54,8 @@ _API_MODE_ALIASES = {
     "anthropic-messages": "anthropic_messages",
     "messages": "anthropic_messages",
     "bedrock": "bedrock_converse",
-    "bedrock-converse": "bedrock_converse"}
+    "bedrock-converse": "bedrock_converse",
+}
 
 _FALSE_WORDS = frozenset({"false", "0", "no", "off"})
 _TRUE_WORDS = frozenset({"true", "1", "yes", "on"})
@@ -83,7 +86,9 @@ def stringify_provider_map(providers: Any) -> dict:
     return out
 
 
-def find_provider_entry(providers: Any, key: Any) -> tuple[Any, Optional[dict[str, Any]]]:
+def find_provider_entry(
+    providers: Any, key: Any
+) -> tuple[Any, Optional[dict[str, Any]]]:
     """Return ``(stored_key, entry)`` matching *key* by string identity (exact hit, then scan)."""
     if not isinstance(providers, dict):
         return None, None
@@ -109,23 +114,50 @@ _CAMEL_ALIASES: dict[str, str] = {
     "defaultModel": "default_model",
     "contextLength": "context_length",
     "rateLimitDelay": "rate_limit_delay",
-    "sessionAffinityHeader": "session_affinity_header"}
+    "sessionAffinityHeader": "session_affinity_header",
+}
 
 # Every field a provider entry may store its address under (v12 migrations write ``api``).
-ENDPOINT_ADDRESS_FIELDS = ("base_url", "url", "api",
-                           *(camel for camel, snake in _CAMEL_ALIASES.items() if snake == "base_url"))
+ENDPOINT_ADDRESS_FIELDS = (
+    "base_url",
+    "url",
+    "api",
+    *(camel for camel, snake in _CAMEL_ALIASES.items() if snake == "base_url"),
+)
 
 
 _KNOWN_PROVIDER_KEYS = {
     # ``provider`` duplicates the ``providers.<name>`` mapping key and is unused here, but Hermes'
     # own config writer has historically emitted it. Accept it so self-written configs don't warn.
     "provider",
-    "name", "api", "url", "base_url", "api_key", "key_env", "api_key_env", "key_cmd",
-    "api_mode", "transport", "model", "default_model", "models", "models_discovered",
-    "context_length", "rate_limit_delay", "request_timeout_seconds", "stale_timeout_seconds",
-    "discover_models", "extra_body", "extra_headers", "capabilities", "ssl_ca_cert", "ssl_verify",
-    "catalog_provider", "session_affinity_header",
-    "gemini_api"}  # read by the gemini provider plugin (which Gemini API a model's calls use)
+    "name",
+    "api",
+    "url",
+    "base_url",
+    "api_key",
+    "key_env",
+    "api_key_env",
+    "key_cmd",
+    "api_mode",
+    "transport",
+    "model",
+    "default_model",
+    "models",
+    "models_discovered",
+    "context_length",
+    "rate_limit_delay",
+    "request_timeout_seconds",
+    "stale_timeout_seconds",
+    "discover_models",
+    "extra_body",
+    "extra_headers",
+    "capabilities",
+    "ssl_ca_cert",
+    "ssl_verify",
+    "catalog_provider",
+    "session_affinity_header",
+    "gemini_api",
+}  # read by the gemini provider plugin (which Gemini API a model's calls use)
 
 
 def _pick_provider_base_url(entry: dict[str, Any], provider_key: str) -> str:
@@ -147,14 +179,19 @@ def _pick_provider_base_url(entry: dict[str, Any], provider_key: str) -> str:
             return candidate
         try:
             parsed = urlparse(candidate)
-        except ValueError:  # e.g. "http://[::1/v1" — one bad entry must not break every caller
+        except (
+            ValueError
+        ):  # e.g. "http://[::1/v1" — one bad entry must not break every caller
             parsed = None
         if parsed and parsed.scheme and parsed.netloc:
             return candidate
         logger.warning(
             "providers.%s: '%s' value '%s' is not a valid URL "
             "(no scheme or host) — skipped",
-            provider_key or "?", url_key, candidate)
+            provider_key or "?",
+            url_key,
+            candidate,
+        )
     return ""
 
 
@@ -187,13 +224,15 @@ def _normalize_provider_models(models: Any) -> tuple[dict[str, Any], bool]:
             if not isinstance(model_id, str) or not model_id.strip():
                 continue
             normalized_models[model_id.strip()] = {
-                k: v for k, v in item.items() if k not in {"id", "name"}}
+                k: v for k, v in item.items() if k not in {"id", "name"}
+            }
         return normalized_models, discovered
     return {}, discovered
 
 
 def _normalize_custom_provider_entry(
-    entry: Any, *, provider_key: str = "") -> Optional[dict[str, Any]]:
+    entry: Any, *, provider_key: str = ""
+) -> Optional[dict[str, Any]]:
     """Return a runtime-compatible custom provider entry or ``None``."""
     if not isinstance(entry, dict):
         return None
@@ -208,17 +247,24 @@ def _normalize_custom_provider_entry(
     for camel, snake in _CAMEL_ALIASES.items():
         if camel in entry and snake not in entry:
             _warn_once_per_provider(
-                provider_key, f"camel:{camel}",
+                provider_key,
+                f"camel:{camel}",
                 "providers.%s: camelCase key '%s' auto-mapped to '%s' "
                 "(use snake_case to avoid this warning)",
-                provider_key or "?", camel, snake)
+                provider_key or "?",
+                camel,
+                snake,
+            )
             entry[snake] = entry[camel]
     unknown = set(entry.keys()) - _KNOWN_PROVIDER_KEYS - set(_CAMEL_ALIASES.keys())
     if unknown:
         _warn_once_per_provider(
-            provider_key, "unknown:" + ",".join(sorted(unknown)),
+            provider_key,
+            "unknown:" + ",".join(sorted(unknown)),
             "providers.%s: unknown config keys ignored: %s",
-            provider_key or "?", ", ".join(sorted(unknown)))
+            provider_key or "?",
+            ", ".join(sorted(unknown)),
+        )
 
     base_url = _pick_provider_base_url(entry, provider_key)
     name = coerce_provider_id(entry.get("name")) or provider_key
@@ -260,9 +306,14 @@ def _normalize_custom_provider_entry(
 
     capabilities = entry.get("capabilities")
     if isinstance(capabilities, dict):
-        _put("capabilities", {
-            key: value for key, value in capabilities.items()
-            if isinstance(key, str) and isinstance(value, bool)})
+        _put(
+            "capabilities",
+            {
+                key: value
+                for key, value in capabilities.items()
+                if isinstance(key, str) and isinstance(value, bool)
+            },
+        )
 
     for field, ok in (
         ("context_length", lambda v: isinstance(v, int) and v > 0),
@@ -289,7 +340,8 @@ def _normalize_custom_provider_entry(
 
 
 def _custom_provider_entry_to_provider_config(
-    entry: Any, *, provider_key: str = "") -> Optional[dict[str, Any]]:
+    entry: Any, *, provider_key: str = ""
+) -> Optional[dict[str, Any]]:
     """Translate a legacy custom provider entry to the v12 providers shape."""
     normalized = _normalize_custom_provider_entry(entry, provider_key=provider_key)
     if normalized is None:
@@ -297,9 +349,22 @@ def _custom_provider_entry_to_provider_config(
 
     provider_entry: dict[str, Any] = {"api": normalized["base_url"]}
     for field in (
-        "name", "api_key", "key_env", "key_cmd", "models", "models_discovered", "context_length",
-        "rate_limit_delay", "discover_models", "extra_body", "extra_headers",
-        "session_affinity_header", "ssl_ca_cert", "ssl_verify", "catalog_provider"):
+        "name",
+        "api_key",
+        "key_env",
+        "key_cmd",
+        "models",
+        "models_discovered",
+        "context_length",
+        "rate_limit_delay",
+        "discover_models",
+        "extra_body",
+        "extra_headers",
+        "session_affinity_header",
+        "ssl_ca_cert",
+        "ssl_verify",
+        "catalog_provider",
+    ):
         if field in normalized:
             provider_entry[field] = normalized[field]
     if "model" in normalized:
@@ -317,19 +382,23 @@ def providers_dict_to_custom_providers(providers_dict: Any) -> list[dict[str, An
     for key, entry in providers_dict.items():
         if isinstance(entry, dict) and not is_provider_enabled(entry):
             continue
-        normalized = _normalize_custom_provider_entry(entry, provider_key=coerce_provider_id(key))
+        normalized = _normalize_custom_provider_entry(
+            entry, provider_key=coerce_provider_id(key)
+        )
         if normalized is not None:
             custom_providers.append(normalized)
     return custom_providers
 
 
 def get_compatible_custom_providers(
-    config: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
+    config: Optional[dict[str, Any]] = None,
+) -> list[dict[str, Any]]:
     """Deduplicated list view over legacy ``custom_providers`` and v12+ ``providers``.
 
     Never materialised back into config.yaml (it would duplicate entries in UIs).
     """
     from hermes_cli.config import load_config
+
     if config is None:
         config = load_config()
 
@@ -341,7 +410,8 @@ def get_compatible_custom_providers(
         logger.warning(
             "custom_providers is a %s, expected a list — skipping legacy entries; "
             "'providers:' entries are still used. Move provider configs to the 'providers:' section.",
-            type(custom_providers).__name__)
+            type(custom_providers).__name__,
+        )
         custom_providers = []
     candidates = [_normalize_custom_provider_entry(e) for e in (custom_providers or [])]
     candidates += providers_dict_to_custom_providers(config.get("providers"))
@@ -374,12 +444,14 @@ def get_compatible_custom_providers(
 def _entries_for_route(
     base_url: str,
     custom_providers: Optional[list[dict[str, Any]]],
-    config: Optional[dict[str, Any]]):
+    config: Optional[dict[str, Any]],
+):
     """Yield entries whose normalized route identity equals *base_url*.
 
     None *custom_providers* → ``get_compatible_custom_providers(config)`` (failure → none).
     """
     from hermes_cli.config import get_compatible_custom_providers
+
     if custom_providers is None:
         try:
             custom_providers = get_compatible_custom_providers(config)
@@ -430,7 +502,8 @@ def _route_model_cfgs(
     model: str,
     base_url: str,
     custom_providers: Optional[list[dict[str, Any]]],
-    config: Optional[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    config: Optional[dict[str, Any]],
+) -> Iterator[dict[str, Any]]:
     """Yield the ``models.<model>`` mapping of every entry matching *base_url*."""
     for entry in _entries_for_route(base_url, custom_providers, config):
         model_cfg = _route_model_cfg(entry, model)
@@ -445,14 +518,21 @@ def _coerce_ssl_verify(value: Any) -> Optional[bool]:
         return value
     if isinstance(value, str):
         lowered = value.strip().lower()
-        return False if lowered in _FALSE_WORDS else True if lowered in _TRUE_WORDS else None
+        return (
+            False
+            if lowered in _FALSE_WORDS
+            else True
+            if lowered in _TRUE_WORDS
+            else None
+        )
     return None
 
 
 def get_custom_provider_tls_settings(
     base_url: str,
     custom_providers: Optional[list[dict[str, Any]]] = None,
-    config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    config: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
     """Return TLS settings from a matching ``custom_providers`` / ``providers`` entry."""
     for entry in _entries_for_route(base_url, custom_providers, config):
         out: dict[str, Any] = {}
@@ -470,7 +550,8 @@ def apply_custom_provider_tls_to_client_kwargs(
     client_kwargs: dict[str, Any],
     base_url: str,
     custom_providers: Optional[list[dict[str, Any]]] = None,
-    config: Optional[dict[str, Any]] = None) -> None:
+    config: Optional[dict[str, Any]] = None,
+) -> None:
     """Attach per-provider TLS knobs to OpenAI client kwargs when matched."""
     tls = get_custom_provider_tls_settings(base_url, custom_providers, config)
     if tls.get("ssl_ca_cert"):
@@ -490,31 +571,49 @@ def normalize_extra_headers(extra_headers: Any) -> dict[str, str]:
     return {str(k): str(v) for k, v in extra_headers.items() if v is not None}
 
 
-def _named_route_entry(entries: list[dict[str, Any]], provider_name: Optional[str]) -> Optional[dict[str, Any]]:
+def _named_route_entry(
+    entries: list[dict[str, Any]], provider_name: Optional[str]
+) -> Optional[dict[str, Any]]:
     """The entry among *entries* (one URL's) that the route named *provider_name* runs on, else None."""
     from hermes_cli.providers import custom_provider_aliases
+
     wanted = str(provider_name or "").strip().lower().replace(" ", "-")
     if not wanted:
         return None
-    return next((e for e in entries if wanted in custom_provider_aliases(
-        str(e.get("name") or ""), str(e.get("provider_key") or ""))), None)
+    return next(
+        (
+            e
+            for e in entries
+            if wanted
+            in custom_provider_aliases(
+                str(e.get("name") or ""), str(e.get("provider_key") or "")
+            )
+        ),
+        None,
+    )
 
 
 def get_custom_provider_extra_headers(
     base_url: str,
     custom_providers: Optional[list[dict[str, Any]]] = None,
     config: Optional[dict[str, Any]] = None,
-    provider_name: Optional[str] = None) -> dict[str, str]:
+    provider_name: Optional[str] = None,
+) -> dict[str, str]:
     """``extra_headers`` of the route's entry: the one *provider_name* names when it serves
     *base_url* (its own block or none: two named routes on one URL are two accounts, and one's
     header never rides with the other's key), else the first route-matching entry declaring any.
     SECURITY: values may carry credentials — callers must never log them."""
     entries = list(_entries_for_route(base_url, custom_providers, config))
-    if str(provider_name or "").strip().lower() == "custom":  # a bare custom runtime (custom_header_name)
+    if (
+        str(provider_name or "").strip().lower() == "custom"
+    ):  # a bare custom runtime (custom_header_name)
         from agent.custom_entry_pool import bare_custom_key_owner
+
         decided, keyed = bare_custom_key_owner(base_url, config)
         if decided:  # its own key picked its entry, or none: another account's header never rides along
-            return normalize_extra_headers(keyed[1].get("extra_headers")) if keyed else {}
+            return (
+                normalize_extra_headers(keyed[1].get("extra_headers")) if keyed else {}
+            )
         provider_name = None
     owner = _named_route_entry(entries, provider_name)
     if owner is not None:
@@ -531,19 +630,25 @@ def apply_custom_provider_extra_headers_to_client_kwargs(
     base_url: str,
     custom_providers: Optional[list[dict[str, Any]]] = None,
     config: Optional[dict[str, Any]] = None,
-    provider_name: Optional[str] = None) -> None:
+    provider_name: Optional[str] = None,
+) -> None:
     """Merge per-provider ``extra_headers`` onto OpenAI client ``default_headers`` (provider wins
     over SDK defaults, most specific level). SECURITY: values may carry credentials; never log."""
-    extra_headers = get_custom_provider_extra_headers(base_url, custom_providers, config, provider_name)
+    extra_headers = get_custom_provider_extra_headers(
+        base_url, custom_providers, config, provider_name
+    )
     if not extra_headers:
         return
-    client_kwargs["default_headers"] = merge_headers_ci(client_kwargs.get("default_headers"), extra_headers)
+    client_kwargs["default_headers"] = merge_headers_ci(
+        client_kwargs.get("default_headers"), extra_headers
+    )
 
 
 def get_custom_provider_session_affinity_header(
     base_url: str,
     custom_providers: Optional[list[dict[str, Any]]] = None,
-    config: Optional[dict[str, Any]] = None) -> str:
+    config: Optional[dict[str, Any]] = None,
+) -> str:
     """Header NAME declared as ``session_affinity_header`` on the route-matching entry, else "".
 
     Opt-in per provider (default off): Hermes never ships a session identifier to an endpoint
@@ -553,6 +658,7 @@ def get_custom_provider_session_affinity_header(
         # Asked on every request build: the read-only loader skips the whole-config deepcopy
         # load_config() pays (same pattern as get_custom_provider_context_length).
         from hermes_cli.config import load_config_readonly
+
         config = load_config_readonly()
     for entry in _entries_for_route(base_url, custom_providers, config):
         header = entry.get("session_affinity_header")
@@ -565,20 +671,24 @@ def get_custom_provider_context_length(
     model: str,
     base_url: str,
     custom_providers: Optional[list[dict[str, Any]]] = None,
-    config: Optional[dict[str, Any]] = None) -> Optional[int]:
+    config: Optional[dict[str, Any]] = None,
+) -> Optional[int]:
     """Per-model ``context_length`` override from a route-matching entry, or ``None``.
 
     Before this helper existed, the lookup was duplicated in ``run_agent.py``'s startup path only; every
     other path (notably ``/model`` switch) fell back to the 128K default. See #15779.
     """
     from hermes_cli.config import get_compatible_custom_providers, load_config_readonly
+
     if not model or not base_url:
         return None
     if custom_providers is None:
         try:
             # Step 0c now runs for every route with a base_url; the read-only loader skips the
             # per-call deepcopy load_config() pays (same pattern as get_custom_provider_model_capability).
-            custom_providers = get_compatible_custom_providers(load_config_readonly() if config is None else config)
+            custom_providers = get_compatible_custom_providers(
+                load_config_readonly() if config is None else config
+            )
         except Exception:
             if config is None:
                 return None
@@ -611,10 +721,12 @@ def get_custom_provider_model_capability(
     base_url: str,
     capability: str,
     custom_providers: Optional[list[dict[str, Any]]] = None,
-    config: Optional[dict[str, Any]] = None) -> Optional[bool]:
+    config: Optional[dict[str, Any]] = None,
+) -> Optional[bool]:
     """Explicit boolean capability for one custom-provider model, or ``None``. Scoped to the
     normalized route + exact runtime model id so aliases can declare capabilities."""
     from hermes_cli.config import get_compatible_custom_providers, load_config_readonly
+
     if not model or not base_url or not capability:
         return None
     if custom_providers is None:
@@ -648,11 +760,16 @@ def is_provider_enabled(provider_cfg: Optional[dict[str, Any]]) -> bool:
     return bool(flag)
 
 
-def _matches_declaration(source: dict[str, Any], entry: dict[str, Any], fields: Iterable[str]) -> bool:
+def _matches_declaration(
+    source: dict[str, Any], entry: dict[str, Any], fields: Iterable[str]
+) -> bool:
     from hermes_cli.config import _expand_env_vars
 
-    return all(str(_expand_env_vars(source.get(k)) or "").strip() == str(entry.get(k) or "").strip()
-               for k in fields)
+    return all(
+        str(_expand_env_vars(source.get(k)) or "").strip()
+        == str(entry.get(k) or "").strip()
+        for k in fields
+    )
 
 
 def provider_declaration_source(entry: dict[str, Any]) -> dict[str, Any] | None:
@@ -664,20 +781,31 @@ def provider_declaration_source(entry: dict[str, Any]) -> dict[str, Any] | None:
     # A worker's already-expanded snapshot cannot prove the original source.
     if config._worker_config_snapshot() is not None:
         return None
-    user = {} if user_config_ignored() else ConfigStore.active().read("raw", on_error="raise", backup=False)
+    user = (
+        {}
+        if user_config_ignored()
+        else ConfigStore.active().read("raw", on_error="raise", backup=False)
+    )
     # Managed leaves override user leaves. Keep their templates intact until
     # the same provider normalizer has handled both maps and legacy lists.
     raw = managed_scope.apply_managed_overlay(user, strict=True, expand=False)
     # Match on route identity only: neither a reused key nor a coincidentally
     # equal expansion can disambiguate competing sources.
     fields = ("provider_key", "name", "base_url")
-    matches = [source for source in get_compatible_custom_providers(raw)
-               if _matches_declaration(source, entry, fields)]
+    matches = [
+        source
+        for source in get_compatible_custom_providers(raw)
+        if _matches_declaration(source, entry, fields)
+    ]
     return matches[0] if len(matches) == 1 else None
 
 
 def provider_declaration_current(
-    source: dict[str, Any], entry: dict[str, Any], *, inline: bool, binding_current: Callable[[str, str], bool],
+    source: dict[str, Any],
+    entry: dict[str, Any],
+    *,
+    inline: bool,
+    binding_current: Callable[[str, str], bool],
 ) -> bool:
     """Re-attest the route and selected grant, never an unused fallback variable."""
     from hermes_cli.config import _env_ref_snapshot

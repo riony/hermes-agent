@@ -27,18 +27,29 @@ def checkout_contains(sha: str) -> bool:
     """
     from hermes_cli.version_info import _stamp_or_none
     from hermes_cli.update_cmd import _m
+
     stamp = _stamp_or_none()
-    if stamp is not None and stamp.commit and (
-        stamp.source != "git" or not (Path(_m().PROJECT_ROOT) / ".git").exists()
+    if (
+        stamp is not None
+        and stamp.commit
+        and (stamp.source != "git" or not (Path(_m().PROJECT_ROOT) / ".git").exists())
     ):
         stamped = str(stamp.commit)
-        return bool(sha) and (stamped == sha or stamped.startswith(sha) or sha.startswith(stamped))
+        return bool(sha) and (
+            stamped == sha or stamped.startswith(sha) or sha.startswith(stamped)
+        )
     try:
         from hermes_cli.update_custody import run_git
 
         result = run_git(
-            ["git"], ["merge-base", "--is-ancestor", sha, "HEAD"],
-            cwd=_m().PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+            ["git"],
+            ["merge-base", "--is-ancestor", sha, "HEAD"],
+            cwd=_m().PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
             # A SHA this checkout lacks is not contained; asking the promisor remote for it would
             # download that commit's entire history (on-demand fetches send no "have" lines).
             env={**noninteractive_git_env(), **NO_LAZY_FETCH_ENV},

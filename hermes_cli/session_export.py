@@ -22,7 +22,11 @@ from storage_limits import resolved_max_export_messages
 ExportFormat = Literal["jsonl", "markdown"]
 ExportOnly = Literal["user-prompts"]
 
-_EXPORT_FORMATS: dict[str, ExportFormat] = {"jsonl": "jsonl", "markdown": "markdown", "md": "markdown"}
+_EXPORT_FORMATS: dict[str, ExportFormat] = {
+    "jsonl": "jsonl",
+    "markdown": "markdown",
+    "md": "markdown",
+}
 _ONLY_ALIASES = {"user", "prompts", "user-prompts", "user_prompts"}
 
 
@@ -43,7 +47,12 @@ def normalize_export_only(only: Optional[str]) -> Optional[ExportOnly]:
     raise ValueError(f"Unsupported session export filter: {only}")
 
 
-def render_sessions_export(sessions: Iterable[dict[str, Any]], *, fmt: str = "jsonl", only: Optional[str] = None) -> str:
+def render_sessions_export(
+    sessions: Iterable[dict[str, Any]],
+    *,
+    fmt: str = "jsonl",
+    only: Optional[str] = None,
+) -> str:
     """Render exported sessions in a stable, reusable format.
 
     ``fmt=jsonl`` with no filter keeps the legacy shape (one full session object per line);
@@ -60,8 +69,10 @@ def render_sessions_export(sessions: Iterable[dict[str, Any]], *, fmt: str = "js
     # One session → its own H1 with body at H2; several → a shared H1, each session H2/H3.
     if prompts_only:
         multi_title, append_body = "User prompts export", _append_prompt_records
-        headings = (lambda s: f"User prompts for session {_heading_text(_session_id(s))}",
-                    lambda s: f"Session {_heading_text(_session_id(s))}")
+        headings = (
+            lambda s: f"User prompts for session {_heading_text(_session_id(s))}",
+            lambda s: f"Session {_heading_text(_session_id(s))}",
+        )
     else:
         multi_title, append_body = "Hermes sessions export", _append_session_messages
         headings = (lambda s: f"Session: {_heading_text(_session_title_or_id(s))}",) * 2
@@ -71,7 +82,11 @@ def render_sessions_export(sessions: Iterable[dict[str, Any]], *, fmt: str = "js
         lines += [f"# {multi_title}", ""]
     for session in session_list:
         level = 1 if single else 2
-        lines += [f"{'#' * level} {headings[level - 1](session)}", *_session_metadata_lines(session), ""]
+        lines += [
+            f"{'#' * level} {headings[level - 1](session)}",
+            *_session_metadata_lines(session),
+            "",
+        ]
         append_body(lines, session, heading_level=level + 1)
     if prompts_only and not session_list:
         lines += ["_No user prompts found._", ""]
@@ -80,7 +95,9 @@ def render_sessions_export(sessions: Iterable[dict[str, Any]], *, fmt: str = "js
     return "\n".join(lines) + "\n"
 
 
-def export_record_count(sessions: Iterable[dict[str, Any]], *, only: Optional[str] = None) -> tuple[int, str]:
+def export_record_count(
+    sessions: Iterable[dict[str, Any]], *, only: Optional[str] = None
+) -> tuple[int, str]:
     """Return ``(count, noun)`` for status messages after an export."""
     session_list = list(sessions)
     if normalize_export_only(only) == "user-prompts":
@@ -88,7 +105,9 @@ def export_record_count(sessions: Iterable[dict[str, Any]], *, only: Optional[st
     return len(session_list), "session"
 
 
-def iter_user_prompt_records(sessions: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+def iter_user_prompt_records(
+    sessions: Iterable[dict[str, Any]],
+) -> Iterator[dict[str, Any]]:
     """Yield one normalized record for each user-authored prompt."""
     for session in sessions:
         session_id = str(session.get("id") or session.get("session_id") or "")
@@ -103,27 +122,37 @@ def iter_user_prompt_records(sessions: Iterable[dict[str, Any]]) -> Iterator[dic
             }
             if (message_id := message.get("id")) is not None:
                 record["message_id"] = message_id
-            if event_id := message.get("platform_message_id") or message.get("event_id"):
+            if event_id := message.get("platform_message_id") or message.get(
+                "event_id"
+            ):
                 record["event_id"] = event_id
             yield record
 
 
-def _append_prompt_records(lines: list[str], session: dict[str, Any], *, heading_level: int) -> None:
+def _append_prompt_records(
+    lines: list[str], session: dict[str, Any], *, heading_level: int
+) -> None:
     prompts = list(iter_user_prompt_records([session]))
     if not prompts:
         lines += ["_No user prompts found._", ""]
         return
     marker = "#" * heading_level
     for prompt in prompts:
-        lines.append(f"{marker} {prompt['index']}. {prompt.get('created_at') or 'timestamp unavailable'}")
+        lines.append(
+            f"{marker} {prompt['index']}. {prompt.get('created_at') or 'timestamp unavailable'}"
+        )
         if (message_id := prompt.get("message_id")) is not None:
             lines += [f"Message ID: `{message_id}`", ""]
         lines += [str(prompt.get("text") or ""), ""]
 
 
-def _append_session_messages(lines: list[str], session: dict[str, Any], *, heading_level: int) -> None:
+def _append_session_messages(
+    lines: list[str], session: dict[str, Any], *, heading_level: int
+) -> None:
     marker = "#" * heading_level
-    visible_messages = [message for message in _messages(session) if message.get("role") != "system"]
+    visible_messages = [
+        message for message in _messages(session) if message.get("role") != "system"
+    ]
     if not visible_messages:
         lines += ["_No messages found._", ""]
         return
@@ -135,9 +164,14 @@ def _append_session_messages(lines: list[str], session: dict[str, Any], *, headi
         if role == "tool":
             tool_name = str(message.get("tool_name") or message.get("name") or "tool")
             lines += [
-                f"{marker} Tool: {_heading_text(tool_name)}{suffix}", "",
-                f"<details><summary>{html_escape(tool_name)}</summary>", "",
-                _fenced_text(text), "", "</details>", "",
+                f"{marker} Tool: {_heading_text(tool_name)}{suffix}",
+                "",
+                f"<details><summary>{html_escape(tool_name)}</summary>",
+                "",
+                _fenced_text(text),
+                "",
+                "</details>",
+                "",
             ]
         else:
             label = {"user": "User", "assistant": "Assistant"}.get(role, role.title())
@@ -145,7 +179,11 @@ def _append_session_messages(lines: list[str], session: dict[str, Any], *, headi
 
 
 def _messages(session: dict[str, Any]) -> list[dict[str, Any]]:
-    return [message for message in session.get("messages") or [] if isinstance(message, dict)]
+    return [
+        message
+        for message in session.get("messages") or []
+        if isinstance(message, dict)
+    ]
 
 
 def _message_text(content: Any) -> str:
@@ -222,7 +260,9 @@ def export_projection(transcript: bool) -> dict[str, bool]:
     return {"include_compacted": True} if transcript else {"include_inactive": True}
 
 
-def export_timings(messages: list[dict[str, Any]], session_id: Optional[str] = None) -> dict[str, Any]:
+def export_timings(
+    messages: list[dict[str, Any]], session_id: Optional[str] = None
+) -> dict[str, Any]:
     """Text-free timing evidence for a session export.
 
     Exports get attached to bug reports; a reader should not have to infer from raw
@@ -233,27 +273,45 @@ def export_timings(messages: list[dict[str, Any]], session_id: Optional[str] = N
     Corrupt timestamp cells go through ``coerce_epoch`` like every other reader: they
     count as ``missing`` and never abort the export.
     """
-    timestamped = [(msg, ts) for msg in messages
-                   if (ts := coerce_epoch(msg.get("timestamp"), session_id=session_id)) is not None]
+    timestamped = [
+        (msg, ts)
+        for msg in messages
+        if (ts := coerce_epoch(msg.get("timestamp"), session_id=session_id)) is not None
+    ]
     role_counts = Counter(str(msg.get("role") or "unknown") for msg in messages)
     tool_calls_emitted = sum(
-        len(tc) if isinstance(tc, list) else 1 for tc in (msg.get("tool_calls") for msg in messages) if tc)
-    intervals = [{
-        "from_message_id": prev.get("id"), "to_message_id": nxt.get("id"),
-        "from_role": prev.get("role"), "to_role": nxt.get("role"),
-        "gap_ms": max(0, round((nxt_ts - prev_ts) * 1000)),
-    } for (prev, prev_ts), (nxt, nxt_ts) in itertools.pairwise(timestamped)]
+        len(tc) if isinstance(tc, list) else 1
+        for tc in (msg.get("tool_calls") for msg in messages)
+        if tc
+    )
+    intervals = [
+        {
+            "from_message_id": prev.get("id"),
+            "to_message_id": nxt.get("id"),
+            "from_role": prev.get("role"),
+            "to_role": nxt.get("role"),
+            "gap_ms": max(0, round((nxt_ts - prev_ts) * 1000)),
+        }
+        for (prev, prev_ts), (nxt, nxt_ts) in itertools.pairwise(timestamped)
+    ]
     iso = lambda ts: datetime.fromtimestamp(ts, tz=UTC).isoformat()
-    first_ts, last_ts = (timestamped[0][1], timestamped[-1][1]) if timestamped else (None, None)
+    first_ts, last_ts = (
+        (timestamped[0][1], timestamped[-1][1]) if timestamped else (None, None)
+    )
     return {
         "source": "message_timestamps",
         "available": bool(timestamped),
         "complete": False,
         "unavailable_reason": None if timestamped else "no_timestamped_messages",
-        "message_timestamps": {"available": len(timestamped), "missing": len(messages) - len(timestamped)},
+        "message_timestamps": {
+            "available": len(timestamped),
+            "missing": len(messages) - len(timestamped),
+        },
         "first_message_at": iso(first_ts) if first_ts is not None else None,
         "last_message_at": iso(last_ts) if last_ts is not None else None,
-        "wall_clock_ms": max(0, round((last_ts - first_ts) * 1000)) if first_ts is not None and last_ts is not None else None,
+        "wall_clock_ms": max(0, round((last_ts - first_ts) * 1000))
+        if first_ts is not None and last_ts is not None
+        else None,
         "largest_gap_ms": max(i["gap_ms"] for i in intervals) if intervals else None,
         "role_counts": dict(role_counts),
         "tool_result_count": role_counts.get("tool", 0),
@@ -262,24 +320,35 @@ def export_timings(messages: list[dict[str, Any]], session_id: Optional[str] = N
     }
 
 
-def to_legacy_export_dict(export: SessionExport | SessionLineageExport, *, session_id: Optional[str] = None) -> dict[str, Any]:
+def to_legacy_export_dict(
+    export: SessionExport | SessionLineageExport, *, session_id: Optional[str] = None
+) -> dict[str, Any]:
     """The export dict the CLI, TUI and gateway write: the session row with ``messages`` (stored row dicts) and
     ``timings``. A lineage is its tip's dict with ``segments``, ``lineage_session_ids``, ``message_count``,
     ``messages`` and ``timings`` replaced; *session_id* is the id the lineage was exported for, which its timings
     name in a corrupt-timestamp warning."""
     if isinstance(export, SessionExport):
         messages = [message.as_wire_row() for message in export.messages]
-        return {**export.session.as_dict(), "messages": messages, "timings": export_timings(messages, export.session.id)}
+        return {
+            **export.session.as_dict(),
+            "messages": messages,
+            "timings": export_timings(messages, export.session.id),
+        }
     segments = [to_legacy_export_dict(segment) for segment in export.segments]
     messages = [message.as_wire_row() for message in export.messages]
     return {
-        **segments[-1], "segments": segments,
-        "lineage_session_ids": list(export.lineage_session_ids), "message_count": export.message_count,
-        "messages": messages, "timings": export_timings(messages, session_id),
+        **segments[-1],
+        "segments": segments,
+        "lineage_session_ids": list(export.lineage_session_ids),
+        "message_count": export.message_count,
+        "messages": messages,
+        "timings": export_timings(messages, session_id),
     }
 
 
-def assert_exports_safe(store: Any, session_ids: Iterable[str], max_messages: Optional[int] = None) -> None:
+def assert_exports_safe(
+    store: Any, session_ids: Iterable[str], max_messages: Optional[int] = None
+) -> None:
     """``assert_export_safe`` for each id on *store* with the limit resolved once (``None`` reads
     ``sessions.max_export_messages``); 0 disables the guard without a read. The first session over the limit
     raises ``ExportTooLarge``; a negative limit raises ``ValueError`` once there is an id to check."""
@@ -294,12 +363,16 @@ def assert_exports_safe(store: Any, session_ids: Iterable[str], max_messages: Op
 def drop_undone_rows(export: dict[str, Any]) -> dict[str, Any]:
     """Keep live and compaction-archived rows in a ``/save`` JSON snapshot; rows removed by /undo, rewind
     or edit stay out. ``timings`` is rebuilt from the kept rows so it names no dropped row."""
-    export["messages"] = [m for m in export["messages"] if m["active"] or m["compacted"]]
+    export["messages"] = [
+        m for m in export["messages"] if m["active"] or m["compacted"]
+    ]
     export["timings"] = export_timings(export["messages"], export.get("id"))
     return export
 
 
-def load_save_snapshot(db: Any, session_id: str, fmt: str, *, persistence: Any = None) -> Optional[dict[str, Any]]:
+def load_save_snapshot(
+    db: Any, session_id: str, fmt: str, *, persistence: Any = None
+) -> Optional[dict[str, Any]]:
     """The stored session a ``/save <fmt>`` writes, or None when it has no row. A JSON snapshot loads every
     stored row in memory, so it is refused past ``sessions.max_export_messages``, like ``hermes sessions export``:
     read through *persistence* when given (raises ``ExportTooLarge``), else through *db* (raises
@@ -308,7 +381,9 @@ def load_save_snapshot(db: Any, session_id: str, fmt: str, *, persistence: Any =
     if persistence is not None:
         if not transcript:
             assert_exports_safe(persistence, [session_id])
-        record = persistence.maintenance.export_session(session_id, **export_projection(transcript))
+        record = persistence.maintenance.export_session(
+            session_id, **export_projection(transcript)
+        )
         export = to_legacy_export_dict(record) if record is not None else None
     else:
         if not transcript:
@@ -338,7 +413,13 @@ Examples:
   /save md notes.md
   /save html session.html redact"""
 
-_SAVE_FORMAT_ALIASES = {"json": "json", "snapshot": "json", "md": "md", "markdown": "md", "html": "html"}
+_SAVE_FORMAT_ALIASES = {
+    "json": "json",
+    "snapshot": "json",
+    "md": "md",
+    "markdown": "md",
+    "html": "html",
+}
 
 
 def normalize_save_format(fmt: Optional[str]) -> str:
@@ -356,7 +437,9 @@ def _render_html_for_save(session: dict[str, Any]) -> str:
 
 
 _SAVE_RENDERERS = {
-    "json": lambda session: json.dumps(session, indent=2, ensure_ascii=False, default=str),
+    "json": lambda session: json.dumps(
+        session, indent=2, ensure_ascii=False, default=str
+    ),
     "md": lambda session: render_sessions_export([session], fmt="markdown"),
     "html": _render_html_for_save,
 }
@@ -372,5 +455,8 @@ def render_session_for_save(session: dict[str, Any], fmt: str) -> str:
 
 def default_save_filename(session_id: str, fmt: str) -> str:
     """Default filename for a /save export of the given session."""
-    safe_id = "".join(ch for ch in str(session_id) if ch.isalnum() or ch in ("-", "_")) or "session"
+    safe_id = (
+        "".join(ch for ch in str(session_id) if ch.isalnum() or ch in ("-", "_"))
+        or "session"
+    )
     return f"hermes_session_{safe_id}.{fmt}"

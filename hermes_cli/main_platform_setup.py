@@ -30,16 +30,26 @@ def _whatsapp_choose_mode(get_env_value, save_env_value):
     """Step 1 of ``hermes whatsapp``: ``"bot"`` / ``"self-chat"``, or None when cancelled."""
     current_mode = get_env_value("WHATSAPP_MODE") or ""
     if current_mode:
-        mode_label = "separate bot number" if current_mode == "bot" else "personal number (self-chat)"
+        mode_label = (
+            "separate bot number"
+            if current_mode == "bot"
+            else "personal number (self-chat)"
+        )
         print(f"\n✓ Mode: {mode_label}")
         return current_mode
-    _say("", "How will you use WhatsApp with Hermes?", "",
-         "  1. Separate bot number (recommended)",
-         "     People message the bot's number directly — cleanest experience.",
-         "     Requires a second phone number with WhatsApp installed on a device.", "",
-         "  2. Personal number (self-chat)",
-         "     You message yourself to talk to the agent.",
-         "     Quick to set up, but the UX is less intuitive.", "")
+    _say(
+        "",
+        "How will you use WhatsApp with Hermes?",
+        "",
+        "  1. Separate bot number (recommended)",
+        "     People message the bot's number directly — cleanest experience.",
+        "     Requires a second phone number with WhatsApp installed on a device.",
+        "",
+        "  2. Personal number (self-chat)",
+        "     You message yourself to talk to the agent.",
+        "     Quick to set up, but the UX is less intuitive.",
+        "",
+    )
     try:
         choice = input("  Choose [1/2]: ").strip()
     except (EOFError, KeyboardInterrupt):
@@ -47,19 +57,22 @@ def _whatsapp_choose_mode(get_env_value, save_env_value):
         return None
     if choice == "1":
         save_env_value("WHATSAPP_MODE", "bot")
-        _say("  ✓ Mode: separate bot number", "",
-             "  ┌─────────────────────────────────────────────────┐",
-             "  │  Getting a second number for the bot:           │",
-             "  │                                                 │",
-             "  │  Easiest: Install WhatsApp Business (free app)  │",
-             "  │  on your phone with a second number:            │",
-             "  │    • Dual-SIM: use your 2nd SIM slot            │",
-             "  │    • Google Voice: free US number (voice.google) │",
-             "  │    • Prepaid SIM: $3-10, verify once            │",
-             "  │                                                 │",
-             "  │  WhatsApp Business runs alongside your personal │",
-             "  │  WhatsApp — no second phone needed.             │",
-             "  └─────────────────────────────────────────────────┘")
+        _say(
+            "  ✓ Mode: separate bot number",
+            "",
+            "  ┌─────────────────────────────────────────────────┐",
+            "  │  Getting a second number for the bot:           │",
+            "  │                                                 │",
+            "  │  Easiest: Install WhatsApp Business (free app)  │",
+            "  │  on your phone with a second number:            │",
+            "  │    • Dual-SIM: use your 2nd SIM slot            │",
+            "  │    • Google Voice: free US number (voice.google) │",
+            "  │    • Prepaid SIM: $3-10, verify once            │",
+            "  │                                                 │",
+            "  │  WhatsApp Business runs alongside your personal │",
+            "  │  WhatsApp — no second phone needed.             │",
+            "  └─────────────────────────────────────────────────┘",
+        )
         return "bot"
     save_env_value("WHATSAPP_MODE", "self-chat")
     print("  ✓ Mode: personal number (self-chat)")
@@ -74,7 +87,9 @@ def _whatsapp_allowed_users(wa_mode: str, get_env_value, save_env_value) -> None
         if not _yes_no("\n  Update allowed users? [y/N] "):
             return
         if wa_mode == "bot":
-            phone = line_input("  Phone numbers that can message the bot (comma-separated): ").strip()
+            phone = line_input(
+                "  Phone numbers that can message the bot (comma-separated): "
+            ).strip()
         else:
             phone = line_input("  Your phone number (e.g. 15551234567): ").strip()
         if phone:
@@ -84,7 +99,9 @@ def _whatsapp_allowed_users(wa_mode: str, get_env_value, save_env_value) -> None
     print()
     if wa_mode == "bot":
         print("  Who should be allowed to message the bot?")
-        phone = line_input("  Phone numbers (comma-separated, or * for anyone): ").strip()
+        phone = line_input(
+            "  Phone numbers (comma-separated, or * for anyone): "
+        ).strip()
     else:
         phone = line_input("  Your phone number (e.g. 15551234567): ").strip()
     if phone:
@@ -106,20 +123,35 @@ def _whatsapp_warn_customer_facing(wa_mode: str, get_env_value) -> None:
     config = load_gateway_config()
     extra = getattr(config.platforms.get(Platform.WHATSAPP), "extra", None) or {}
     # The adapter's own precedence: a config.yaml allow_from beats WHATSAPP_ALLOWED_USERS.
-    _, raw = _wa._select_allowlist(extra, ("allow_from", "allowFrom"), ("WHATSAPP_ALLOWED_USERS",), get_env_value)
-    if "*" not in _wa._coerce_allow_list(raw) and not is_truthy_value(get_env_value("WHATSAPP_ALLOW_ALL_USERS")):
+    _, raw = _wa._select_allowlist(
+        extra, ("allow_from", "allowFrom"), ("WHATSAPP_ALLOWED_USERS",), get_env_value
+    )
+    if "*" not in _wa._coerce_allow_list(raw) and not is_truthy_value(
+        get_env_value("WHATSAPP_ALLOW_ALL_USERS")
+    ):
         return
-    if (get_env_value("WHATSAPP_HOME_CHANNEL") or "").strip() or config.get_home_channel(Platform.WHATSAPP):
+    if (
+        get_env_value("WHATSAPP_HOME_CHANNEL") or ""
+    ).strip() or config.get_home_channel(Platform.WHATSAPP):
         return
-    _say("", "  ⚠ This bot answers anyone and has no home channel. Before opening it to customers, see",
-         "    https://hermes-agent.nousresearch.com/docs/user-guide/messaging/whatsapp/#customer-facing-bot")
+    _say(
+        "",
+        "  ⚠ This bot answers anyone and has no home channel. Before opening it to customers, see",
+        "    https://hermes-agent.nousresearch.com/docs/user-guide/messaging/whatsapp/#customer-facing-bot",
+    )
 
 
 def _whatsapp_bridge_dependencies_current(bridge_dir) -> bool:
     """An existing node_modules directory can still contain the previous bridge build."""
     try:
-        desired = json.loads((bridge_dir / "package-lock.json").read_text(encoding="utf-8-sig"))
-        installed = json.loads((bridge_dir / "node_modules" / ".package-lock.json").read_text(encoding="utf-8-sig"))
+        desired = json.loads(
+            (bridge_dir / "package-lock.json").read_text(encoding="utf-8-sig")
+        )
+        installed = json.loads(
+            (bridge_dir / "node_modules" / ".package-lock.json").read_text(
+                encoding="utf-8-sig"
+            )
+        )
         packages = desired["packages"]
         actual = installed["packages"]
         dependencies = packages[""]["dependencies"]
@@ -127,7 +159,10 @@ def _whatsapp_bridge_dependencies_current(bridge_dir) -> bool:
             key = "node_modules/" + name
             expected = packages[key]
             present = actual.get(key, {})
-            if any(present.get(field) != expected.get(field) for field in ("version", "integrity")):
+            if any(
+                present.get(field) != expected.get(field)
+                for field in ("version", "integrity")
+            ):
                 return False
             if not (bridge_dir / key / "package.json").is_file():
                 return False
@@ -139,19 +174,29 @@ def _whatsapp_bridge_dependencies_current(bridge_dir) -> bool:
 def _whatsapp_install_bridge(bridge_dir) -> bool:
     """Step 4 of ``hermes whatsapp``: ``npm install`` the bridge when needed. False = stop."""
     from utils import env_int
+
     if _whatsapp_bridge_dependencies_current(bridge_dir):
         print("✓ Bridge dependencies already installed")
         return True
-    print("\n→ Installing WhatsApp bridge dependencies (this can take a few minutes)...")
+    print(
+        "\n→ Installing WhatsApp bridge dependencies (this can take a few minutes)..."
+    )
     import pm
 
     try:
         npm, env = pm.npm_command(explicit=True)
         result = subprocess.run(
             [npm, "install", "--no-fund", "--no-audit", "--progress=false"],
-            cwd=str(bridge_dir), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            cwd=str(bridge_dir),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
             timeout=env_int("WHATSAPP_NPM_INSTALL_TIMEOUT", 300),
-            encoding="utf-8", errors="replace", env=env, check=False)
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            check=False,
+        )
     except (pm.InstallError, OSError, subprocess.TimeoutExpired) as exc:
         print(f"  ✗ Bridge dependency preparation failed: {exc}")
         return False
@@ -181,9 +226,15 @@ def _whatsapp_has_paired_identity(session_dir):
 def cmd_whatsapp(args):
     """Set up WhatsApp: choose mode, configure, install bridge, pair via QR."""
     from hermes_cli.main import _require_tty, get_hermes_home
+
     _require_tty("whatsapp")
     from hermes_cli.config import get_env_value, save_env_value
-    from hermes_constants import ensure_private_store, find_node_executable, with_hermes_node_path
+    from hermes_constants import (
+        ensure_private_store,
+        find_node_executable,
+        with_hermes_node_path,
+    )
+
     _say("", "☤ WhatsApp Setup", "=" * 50)
 
     wa_mode = _whatsapp_choose_mode(get_env_value, save_env_value)
@@ -201,7 +252,11 @@ def cmd_whatsapp(args):
     _whatsapp_allowed_users(wa_mode, get_env_value, save_env_value)
     _whatsapp_warn_customer_facing(wa_mode, get_env_value)
 
-    from gateway.platforms.whatsapp_common import WhatsAppBridgeUnavailable, resolve_whatsapp_bridge_dir
+    from gateway.platforms.whatsapp_common import (
+        WhatsAppBridgeUnavailable,
+        resolve_whatsapp_bridge_dir,
+    )
+
     try:
         bridge_dir = resolve_whatsapp_bridge_dir()
     except WhatsAppBridgeUnavailable as exc:
@@ -213,7 +268,12 @@ def cmd_whatsapp(args):
         return
     if not _whatsapp_install_bridge(bridge_dir):
         return
-    from gateway.platforms.whatsapp_common import apply_web_version_env, web_version_from_config, whatsapp_web_version
+    from gateway.platforms.whatsapp_common import (
+        apply_web_version_env,
+        web_version_from_config,
+        whatsapp_web_version,
+    )
+
     try:  # once, before the re-pair prompt can clear a session that a malformed pin would then fail to replace
         version_pin = whatsapp_web_version(web_version_from_config(get_hermes_home()))
     except ValueError as exc:
@@ -232,18 +292,26 @@ def cmd_whatsapp(args):
             print("  ✓ Session cleared")
         else:
             if not _whatsapp_has_paired_identity(session_dir):
-                print("Pairing is incomplete. Run 'hermes whatsapp' again and choose to re-pair.")
+                print(
+                    "Pairing is incomplete. Run 'hermes whatsapp' again and choose to re-pair."
+                )
                 return
             # Older installs may have lost WHATSAPP_ENABLED; a kept pairing re-asserts it.
             if (get_env_value("WHATSAPP_ENABLED") or "").lower() != "true":
                 save_env_value("WHATSAPP_ENABLED", "true")
-            _say("\n✓ WhatsApp is configured and paired!", "  Start the gateway with: hermes gateway")
+            _say(
+                "\n✓ WhatsApp is configured and paired!",
+                "  Start the gateway with: hermes gateway",
+            )
             return
 
     # QR code pairing
     _say("", "─" * 50)
     if wa_mode == "bot":
-        _say("📱 Open WhatsApp (or WhatsApp Business) on the", "   phone with the BOT's number, then scan:")
+        _say(
+            "📱 Open WhatsApp (or WhatsApp Business) on the",
+            "   phone with the BOT's number, then scan:",
+        )
     else:
         print("📱 Open WhatsApp on your phone, then scan:")
     _say("", "   Settings → Linked Devices → Link a Device", "─" * 50, "")
@@ -255,41 +323,69 @@ def cmd_whatsapp(args):
             pm.ensure("node", explicit=True)
             installed = pm.installed_package("node")
             if installed is None or installed.binary is None:
-                raise pm.InstallError("node", "Node.js binary is missing after preparation")
+                raise pm.InstallError(
+                    "node", "Node.js binary is missing after preparation"
+                )
             node = str(installed.binary)
         except pm.InstallError as exc:
             print(f"  ✗ Node.js preparation failed: {exc}")
             return
-    pair_command = [node, str(bridge_script), "--pair-only", "--session", str(session_dir)]
+    pair_command = [
+        node,
+        str(bridge_script),
+        "--pair-only",
+        "--session",
+        str(session_dir),
+    ]
     if getattr(args, "passkey_browser", None):
         pair_command.extend(["--passkey-browser", args.passkey_browser])
     from terminal_backends.local import hermes_subprocess_env
+
     # Pair-only bridge.js reads only the version pin below; its npm deps must not see Hermes' credentials.
-    pair_env = apply_web_version_env(with_hermes_node_path(hermes_subprocess_env()), version_pin)
+    pair_env = apply_web_version_env(
+        with_hermes_node_path(hermes_subprocess_env()), version_pin
+    )
     pair_result = None
     with contextlib.suppress(KeyboardInterrupt):
         # health: allow HX006 -- interactive child: ends on success, failure or Ctrl+C; a fixed bound kills it mid-prompt
-        pair_result = subprocess.run(pair_command, cwd=str(bridge_dir), env=pair_env, check=False,
-                                     umask=store_umask)
+        pair_result = subprocess.run(
+            pair_command,
+            cwd=str(bridge_dir),
+            env=pair_env,
+            check=False,
+            umask=store_umask,
+        )
 
     print()
-    if pair_result is None or pair_result.returncode != 0 or not _whatsapp_has_paired_identity(session_dir):
+    if (
+        pair_result is None
+        or pair_result.returncode != 0
+        or not _whatsapp_has_paired_identity(session_dir)
+    ):
         print("⚠ Pairing may not have completed. Run 'hermes whatsapp' to try again.")
         return
     # Only enable WhatsApp now that pairing actually succeeded (see above).
     save_env_value("WHATSAPP_ENABLED", "true")
     _say("✓ WhatsApp paired successfully!", "")
     if wa_mode == "bot":
-        _say("  Next steps:", "    1. Start the gateway:  hermes gateway",
-             "    2. Send a message to the bot's WhatsApp number",
-             "    3. The agent will reply automatically", "",
-             "  Tip: Agent responses are prefixed with '☤ Hermes Agent'")
+        _say(
+            "  Next steps:",
+            "    1. Start the gateway:  hermes gateway",
+            "    2. Send a message to the bot's WhatsApp number",
+            "    3. The agent will reply automatically",
+            "",
+            "  Tip: Agent responses are prefixed with '☤ Hermes Agent'",
+        )
     else:
-        _say("  Next steps:", "    1. Start the gateway:  hermes gateway",
-             "    2. Open WhatsApp → Message Yourself",
-             "    3. Type a message — the agent will reply", "",
-             "  Tip: Agent responses are prefixed with '☤ Hermes Agent'",
-             "  so you can tell them apart from your own messages.")
+        _say(
+            "  Next steps:",
+            "    1. Start the gateway:  hermes gateway",
+            "    2. Open WhatsApp → Message Yourself",
+            "    3. Type a message — the agent will reply",
+            "",
+            "  Tip: Agent responses are prefixed with '☤ Hermes Agent'",
+            "  so you can tell them apart from your own messages.",
+        )
     _say("", "  Or install as a service: hermes gateway install")
 
 
@@ -297,8 +393,10 @@ def cmd_whatsapp_cloud(args):
     """Set up WhatsApp Business Cloud API (official Meta integration) — complementary to the
     ``hermes whatsapp`` Baileys bridge wizard. See ``plugins/platforms/whatsapp_cloud/setup_wizard.py``."""
     from hermes_cli.main import _require_tty
+
     _require_tty("whatsapp-cloud")
     from plugins.platforms.whatsapp_cloud.setup_wizard import run_whatsapp_cloud_setup
+
     return run_whatsapp_cloud_setup()
 
 
@@ -307,17 +405,20 @@ def cmd_slack(args):
     every gateway command registered as a first-class slash."""
     sub = getattr(args, "slack_command", None)
     if sub in {None, ""}:
-        _err("usage: hermes slack <subcommand>\n"
-             "\n"
-             "subcommands:\n"
-             "  manifest   Generate a Slack app manifest with every gateway\n"
-             "             command registered as a native slash\n"
-             "\n"
-             "Run `hermes slack manifest -h` for details.")
+        _err(
+            "usage: hermes slack <subcommand>\n"
+            "\n"
+            "subcommands:\n"
+            "  manifest   Generate a Slack app manifest with every gateway\n"
+            "             command registered as a native slash\n"
+            "\n"
+            "Run `hermes slack manifest -h` for details."
+        )
         return 1
 
     if sub == "manifest":
         from hermes_cli.slack_cli import slack_manifest_command
+
         status = slack_manifest_command(args)
         if status:
             raise SystemExit(status)

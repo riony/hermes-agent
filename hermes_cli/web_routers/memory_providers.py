@@ -19,22 +19,42 @@ from fastapi import APIRouter, HTTPException
 from hermes_cli.web_deps import late
 from hermes_cli.web_server_dashboard import _invalidate_plugins_hub_cache
 from hermes_cli.web_server_memory import (
-    _coerce_bool, _field_default, _field_is_set, _field_value, _field_visible, _load_memory_provider, _memory_provider_manifest, _memory_provider_setup_info, _memory_provider_setup_manifest, _normalize_memory_provider_schema, _read_memory_provider_existing_values, _require_memory_provider_ready, _run_setup_command,
+    _coerce_bool,
+    _field_default,
+    _field_is_set,
+    _field_value,
+    _field_visible,
+    _load_memory_provider,
+    _memory_provider_manifest,
+    _memory_provider_setup_info,
+    _memory_provider_setup_manifest,
+    _normalize_memory_provider_schema,
+    _read_memory_provider_existing_values,
+    _require_memory_provider_ready,
+    _run_setup_command,
 )
 from hermes_cli.web_models import MemoryProviderConfigUpdate, MemoryProviderSetupRequest
 from hermes_cli.config_backend import CONFIG_MUTATION_LOCK
 from hermes_cli.web_routers._common import (
-    config_write_allowed_or_409, env_write_allowed_or_409, scoped_to_thread,
+    config_write_allowed_or_409,
+    env_write_allowed_or_409,
+    scoped_to_thread,
 )
 from plugins.memory.config_schema import (
-    STORAGE_FLAT_JSON, STORAGE_PROVIDER, ProviderConfigSchema, ProviderField, get_provider_config_schema,
+    STORAGE_FLAT_JSON,
+    STORAGE_PROVIDER,
+    ProviderConfigSchema,
+    ProviderField,
+    get_provider_config_schema,
 )
 
 _log = logging.getLogger("hermes_cli.web_server")
 router = APIRouter()
 
 # Late-bound so a test's monkeypatch on the owning module wins at call time.
-_discover_memory_provider_statuses = late("_discover_memory_provider_statuses", "hermes_cli.web_server_memory")
+_discover_memory_provider_statuses = late(
+    "_discover_memory_provider_statuses", "hermes_cli.web_server_memory"
+)
 get_hermes_home = late("get_hermes_home", "hermes_cli.config")
 load_config = late("load_config", "hermes_cli.config")
 save_config = late("save_config", "hermes_cli.config")
@@ -72,6 +92,7 @@ def _value_errors_as_http(log_msg: str, name: str, *, passthrough_http: bool = T
 
 # ── Declared-schema surface (plugins.memory.config_schema) ────────────────────
 
+
 def _coerce_field_value(field: ProviderField, raw: str) -> Any:
     """Coerce a submitted non-secret string to its native JSON type.
 
@@ -87,6 +108,7 @@ def _coerce_field_value(field: ProviderField, raw: str) -> Any:
         return value
     if kind == "bool":
         from utils import is_truthy_value
+
         return is_truthy_value(value)
     if not value:
         return _UNSET
@@ -129,17 +151,29 @@ def _read_flat_json(provider: ProviderConfigSchema) -> dict[str, Any]:
 
 def _provider_instance(provider: ProviderConfigSchema):
     """The loaded provider behind a ``STORAGE_PROVIDER`` schema (it owns its config layout)."""
-    instance = _load_memory_provider(provider.name, register_skills=False)  # the panel never registers skills
-    if instance is None:  # it declares a panel, so it is known: it is parked or failed to load
+    instance = _load_memory_provider(
+        provider.name, register_skills=False
+    )  # the panel never registers skills
+    if (
+        instance is None
+    ):  # it declares a panel, so it is known: it is parked or failed to load
         from plugins.memory import parked_provider_notice
-        detail = parked_provider_notice(provider.name) or f"Memory provider {provider.name} could not be loaded; see the logs"
+
+        detail = (
+            parked_provider_notice(provider.name)
+            or f"Memory provider {provider.name} could not be loaded; see the logs"
+        )
         raise HTTPException(status_code=503, detail=detail)
     return instance
 
 
 def _submitted_secrets(provider: ProviderConfigSchema, values: dict[str, str]) -> list:
     """The ``(field, submitted)`` pairs of each non-blank secret submission."""
-    pairs = ((field, (values.get(field.key) or "").strip()) for field in provider.fields if field.is_secret)
+    pairs = (
+        (field, (values.get(field.key) or "").strip())
+        for field in provider.fields
+        if field.is_secret
+    )
     return [(field, submitted) for field, submitted in pairs if submitted]
 
 
@@ -151,7 +185,9 @@ def _require_secret_envs_writable(secrets: list) -> None:
             env_write_allowed_or_409(field.env_key, "set")
 
 
-def _save_submitted_secrets(provider: ProviderConfigSchema, values: dict[str, str]) -> list:
+def _save_submitted_secrets(
+    provider: ProviderConfigSchema, values: dict[str, str]
+) -> list:
     """Persist each non-blank secret submission to the env store (when the field has an
     ``env_key``); return the ``(field, submitted)`` pairs for backend-specific handling."""
     saved = _submitted_secrets(provider, values)
@@ -161,7 +197,9 @@ def _save_submitted_secrets(provider: ProviderConfigSchema, values: dict[str, st
     return saved
 
 
-def _apply_field_values(provider: ProviderConfigSchema, values: dict[str, str], target: dict[str, Any]) -> None:
+def _apply_field_values(
+    provider: ProviderConfigSchema, values: dict[str, str], target: dict[str, Any]
+) -> None:
     """Apply :func:`_submitted_natives` to ``target`` in place; ``_UNSET`` clears the key and its aliases."""
     natives = _submitted_natives(provider, values)
     for field in provider.fields:
@@ -178,32 +216,50 @@ def _apply_field_values(provider: ProviderConfigSchema, values: dict[str, str], 
 def _write_json_0600(path: Path, data: dict[str, Any]) -> None:
     from utils import atomic_json_write
     from hermes_constants import mkdir_under_hermes_home
+
     mkdir_under_hermes_home(path.parent)
     atomic_json_write(path, data, mode=0o600)
 
 
-def _write_provider_flat(provider: ProviderConfigSchema, values: dict[str, str]) -> None:
+def _write_provider_flat(
+    provider: ProviderConfigSchema, values: dict[str, str]
+) -> None:
     existing = _read_flat_json(provider)
     _save_submitted_secrets(provider, values)
     _apply_field_values(provider, values, existing)
     _write_json_0600(_flat_json_path(provider), existing)
 
 
-def _submitted_natives(provider: ProviderConfigSchema, values: dict[str, str]) -> dict[str, Any]:
+def _submitted_natives(
+    provider: ProviderConfigSchema, values: dict[str, str]
+) -> dict[str, Any]:
     """The submitted non-secret fields as natives, ``_UNSET`` for a cleared one (only keys present in
     ``values``, so a partial save never clobbers fields owned by another surface)."""
-    return {field.key: _coerce_field_value(field, values[field.key])
-            for field in provider.fields if not field.is_secret and field.key in values}
+    return {
+        field.key: _coerce_field_value(field, values[field.key])
+        for field in provider.fields
+        if not field.is_secret and field.key in values
+    }
 
 
 def _write_provider_own(provider: ProviderConfigSchema, values: dict[str, str]) -> None:
     """Hand the submitted fields to the provider's ``write_config_fields`` (natives, ``None`` = clear,
     non-blank secrets included); secrets reach ``.env`` only once the provider accepted the write."""
-    fields: dict[str, Any] = {field.key: submitted for field, submitted in _submitted_secrets(provider, values)}
-    fields.update({k: None if v is _UNSET else v for k, v in _submitted_natives(provider, values).items()})
+    fields: dict[str, Any] = {
+        field.key: submitted
+        for field, submitted in _submitted_secrets(provider, values)
+    }
+    fields.update(
+        {
+            k: None if v is _UNSET else v
+            for k, v in _submitted_natives(provider, values).items()
+        }
+    )
     try:
         _provider_instance(provider).write_config_fields(fields, str(get_hermes_home()))
-    except NotImplementedError as exc:  # declares storage=provider without the writer: a plugin bug
+    except (
+        NotImplementedError
+    ) as exc:  # declares storage=provider without the writer: a plugin bug
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     _save_submitted_secrets(provider, values)
 
@@ -215,6 +271,7 @@ def _serialize_field_value(field: ProviderField, value: Any) -> str:
         return field.default
     if field.kind == "bool":
         from utils import is_truthy_value
+
         return "true" if is_truthy_value(value) else "false"
     if field.kind == "json" and isinstance(value, (dict, list)):
         return json.dumps(value)
@@ -237,8 +294,13 @@ def _read_field(field: ProviderField, sources: tuple, env: dict[str, str]) -> An
     return None
 
 
-def _declared_field_is_set(field: ProviderField, sources: tuple, env: dict[str, str]) -> bool:
-    if any(env_key and env.get(env_key) for env_key in (field.env_key, *field.env_fallbacks)):
+def _declared_field_is_set(
+    field: ProviderField, sources: tuple, env: dict[str, str]
+) -> bool:
+    if any(
+        env_key and env.get(env_key)
+        for env_key in (field.env_key, *field.env_fallbacks)
+    ):
         return True
     return any(source.get(k) for source in sources for k in (field.key, *field.aliases))
 
@@ -250,22 +312,52 @@ def _declared_provider_payload(provider: ProviderConfigSchema) -> dict[str, Any]
     if provider.storage not in _STORAGE_WRITERS:
         if (provider.name, provider.storage) not in _WARNED_STORAGE:
             _WARNED_STORAGE.add((provider.name, provider.storage))
-            _log.warning("memory provider %s declares unsupported config storage %r; no panel", provider.name, provider.storage)
-        return {"name": provider.name, "label": provider.label, "docs_url": provider.docs_url, "fields": []}
+            _log.warning(
+                "memory provider %s declares unsupported config storage %r; no panel",
+                provider.name,
+                provider.storage,
+            )
+        return {
+            "name": provider.name,
+            "label": provider.label,
+            "docs_url": provider.docs_url,
+            "fields": [],
+        }
     env = load_env()
     # A provider-owned layout reports presence (a stored False/0 is set); a flat file, truthiness.
     own = provider.storage == STORAGE_PROVIDER
     if own:
-        stored = _provider_instance(provider).read_config_fields(str(get_hermes_home())) or {}
-        data, placeholders = dict(stored.get("values") or {}), dict(stored.get("placeholders") or {})
+        stored = (
+            _provider_instance(provider).read_config_fields(str(get_hermes_home()))
+            or {}
+        )
+        data, placeholders = (
+            dict(stored.get("values") or {}),
+            dict(stored.get("placeholders") or {}),
+        )
     else:
         data, placeholders = _read_flat_json(provider), {}
     sources = (data,)
 
     fields: list[dict[str, Any]] = []
     for field in provider.fields:
-        entry = {k: getattr(field, k) for k in ("key", "label", "kind", "description", "info", "placeholder", "inline", "group")}
-        entry["options"] = [{"value": o.value, "label": o.label, "description": o.description} for o in field.options]
+        entry = {
+            k: getattr(field, k)
+            for k in (
+                "key",
+                "label",
+                "kind",
+                "description",
+                "info",
+                "placeholder",
+                "inline",
+                "group",
+            )
+        }
+        entry["options"] = [
+            {"value": o.value, "label": o.label, "description": o.description}
+            for o in field.options
+        ]
         if not field.placeholder and placeholders.get(field.key):
             entry["placeholder"] = str(placeholders[field.key])
         if field.is_secret:
@@ -281,7 +373,12 @@ def _declared_provider_payload(provider: ProviderConfigSchema) -> dict[str, Any]
         # Presence, not truthiness — a stored False/0 is still "set".
         entry["is_set"] = native is not None if own else bool(value)
         fields.append(entry)
-    return {"name": provider.name, "label": provider.label, "docs_url": provider.docs_url, "fields": fields}
+    return {
+        "name": provider.name,
+        "label": provider.label,
+        "docs_url": provider.docs_url,
+        "fields": fields,
+    }
 
 
 def _stringify_submitted(value: Any) -> str:
@@ -303,13 +400,22 @@ def _memory_section(config: dict[str, Any]) -> dict[str, Any]:
     return memory_config
 
 
-_STORAGE_WRITERS = {STORAGE_FLAT_JSON: _write_provider_flat, STORAGE_PROVIDER: _write_provider_own}
+_STORAGE_WRITERS = {
+    STORAGE_FLAT_JSON: _write_provider_flat,
+    STORAGE_PROVIDER: _write_provider_own,
+}
 
 
-def _update_memory_provider_config(provider: ProviderConfigSchema, values: dict[str, str]) -> None:
+def _update_memory_provider_config(
+    provider: ProviderConfigSchema, values: dict[str, str]
+) -> None:
     writer = _STORAGE_WRITERS.get(provider.storage)
-    if writer is None:  # an unknown kind must not fall back to writing a stray flat file
-        raise ValueError(f"Memory provider {provider.name} declares unsupported config storage {provider.storage!r}")
+    if (
+        writer is None
+    ):  # an unknown kind must not fall back to writing a stray flat file
+        raise ValueError(
+            f"Memory provider {provider.name} declares unsupported config storage {provider.storage!r}"
+        )
     _require_secret_envs_writable(_submitted_secrets(provider, values))
     writer(provider, values)
     with CONFIG_MUTATION_LOCK:  # RMW span vs. the dashboard's config autosave
@@ -322,20 +428,31 @@ def _update_memory_provider_config(provider: ProviderConfigSchema, values: dict[
 
 # ── Setup: dependency installation ────────────────────────────────────────────
 
+
 def _trim_setup_output(value: Optional[str], limit: int = 4000) -> str:
     text = str(value or "")
     return text if len(text) <= limit else f"{text[:limit]}\n... truncated ..."
 
 
 def _command_result(
-    *, kind: str, name: str, status: str, command: str = "",
-    completed: Optional[subprocess.CompletedProcess] = None, error: Optional[str] = None,
+    *,
+    kind: str,
+    name: str,
+    status: str,
+    command: str = "",
+    completed: Optional[subprocess.CompletedProcess] = None,
+    error: Optional[str] = None,
 ) -> dict[str, Any]:
     return {
-        "kind": kind, "name": name, "status": status, "command": command,
+        "kind": kind,
+        "name": name,
+        "status": status,
+        "command": command,
         "returncode": None if completed is None else completed.returncode,
         "stdout": "" if completed is None else _trim_setup_output(completed.stdout),
-        "stderr": _trim_setup_output(error or ("" if completed is None else completed.stderr)),
+        "stderr": _trim_setup_output(
+            error or ("" if completed is None else completed.stderr)
+        ),
     }
 
 
@@ -346,22 +463,54 @@ def _install_memory_provider_python_dependencies(name: str) -> list[dict[str, An
     try:
         _manifest, status = prepare_memory_provider_dependencies(name)
     except Exception as exc:
-        return [_command_result(kind="pip", name=name, status="failed", command=command, error=str(exc))]
-    return [_command_result(kind="pip", name=name, status=status, command=command)] if status else []
+        return [
+            _command_result(
+                kind="pip", name=name, status="failed", command=command, error=str(exc)
+            )
+        ]
+    return (
+        [_command_result(kind="pip", name=name, status=status, command=command)]
+        if status
+        else []
+    )
 
 
-def _run_setup_step(results: list, kind: str, name: str, command: str, status_of, **kwargs) -> Optional[int]:
+def _run_setup_step(
+    results: list, kind: str, name: str, command: str, status_of, **kwargs
+) -> Optional[int]:
     """Run a setup command, append its result row; returncode or None on spawn failure."""
     try:
-        completed = _run_setup_command(command if kwargs.get("shell") else shlex.split(command), display=command, **kwargs)
+        completed = _run_setup_command(
+            command if kwargs.get("shell") else shlex.split(command),
+            display=command,
+            **kwargs,
+        )
     except Exception as exc:
-        results.append(_command_result(kind=kind, name=name, status=status_of(None), command=command, error=str(exc)))
+        results.append(
+            _command_result(
+                kind=kind,
+                name=name,
+                status=status_of(None),
+                command=command,
+                error=str(exc),
+            )
+        )
         return None
-    results.append(_command_result(kind=kind, name=name, status=status_of(completed.returncode == 0), command=command, completed=completed))
+    results.append(
+        _command_result(
+            kind=kind,
+            name=name,
+            status=status_of(completed.returncode == 0),
+            command=command,
+            completed=completed,
+        )
+    )
     return completed.returncode
 
 
-def _install_memory_provider_external_dependencies(dependencies: list[dict[str, str]]) -> list[dict[str, Any]]:
+def _install_memory_provider_external_dependencies(
+    dependencies: list[dict[str, str]],
+) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for dep in dependencies:
         name = dep.get("name") or "dependency"
@@ -369,19 +518,43 @@ def _install_memory_provider_external_dependencies(dependencies: list[dict[str, 
         install_cmd = dep.get("install") or ""
         # Check first: "already_installed" short-circuits; a failed check is
         # "missing" when an install step can fix it, "failed" otherwise.
-        if check_cmd and _run_setup_step(
-            results, "external_check", name, check_cmd,
-            lambda ok: "already_installed" if ok else ("missing" if install_cmd else "failed"), timeout=20,
-        ) == 0:
+        if (
+            check_cmd
+            and _run_setup_step(
+                results,
+                "external_check",
+                name,
+                check_cmd,
+                lambda ok: (
+                    "already_installed"
+                    if ok
+                    else ("missing" if install_cmd else "failed")
+                ),
+                timeout=20,
+            )
+            == 0
+        ):
             continue
         if not install_cmd:
             continue
         rc = _run_setup_step(  # noqa: S604 -- install step the provider's setup manifest declares, run on the user's setup request
-            results, "external_install", name, install_cmd, lambda ok: "installed" if ok else "failed",
-            shell=True, timeout=300,
+            results,
+            "external_install",
+            name,
+            install_cmd,
+            lambda ok: "installed" if ok else "failed",
+            shell=True,
+            timeout=300,
         )
         if check_cmd and rc == 0:
-            _run_setup_step(results, "external_check", name, check_cmd, lambda ok: "verified" if ok else "failed", timeout=20)
+            _run_setup_step(
+                results,
+                "external_check",
+                name,
+                check_cmd,
+                lambda ok: "verified" if ok else "failed",
+                timeout=20,
+            )
     return results
 
 
@@ -394,31 +567,57 @@ def _install_memory_provider_setup(name: str) -> dict[str, Any]:
     try:
         setup, _inputs = _memory_provider_setup_manifest(name)
     except Exception as exc:
-        results.append(_command_result(kind="setup", name=name, status="failed", error=str(exc)))
+        results.append(
+            _command_result(kind="setup", name=name, status="failed", error=str(exc))
+        )
         setup = {"external_dependencies": []}
-    results.extend(_install_memory_provider_external_dependencies(setup["external_dependencies"]))
+    results.extend(
+        _install_memory_provider_external_dependencies(setup["external_dependencies"])
+    )
     if not results:
-        results.append(_command_result(kind="setup", name=name, status="no_declared_steps"))
+        results.append(
+            _command_result(kind="setup", name=name, status="no_declared_steps")
+        )
     ok = all(result["status"] != "failed" for result in results)
     statuses = {row["name"]: row for row in _discover_memory_provider_statuses()}
-    return {"ok": ok, "provider": name, "results": results, "status": statuses.get(name)}
+    return {
+        "ok": ok,
+        "provider": name,
+        "results": results,
+        "status": statuses.get(name),
+    }
 
 
 # ── Legacy provider surface (provider.config_schema()) ────────────────────────
+
 
 def _memory_provider_payload(name: str, provider: Any) -> dict[str, Any]:
     data = _read_memory_provider_existing_values(name)
     fields = [
         {
-            **{k: field[k] for k in ("key", "label", "kind", "description", "placeholder", "required")},
+            **{
+                k: field[k]
+                for k in (
+                    "key",
+                    "label",
+                    "kind",
+                    "description",
+                    "placeholder",
+                    "required",
+                )
+            },
             "value": "" if field["kind"] == "secret" else _field_value(field, data),
-            "is_set": _field_is_set(field, data), "options": field.get("options", []), "url": field.get("url", ""),
+            "is_set": _field_is_set(field, data),
+            "options": field.get("options", []),
+            "url": field.get("url", ""),
             **{k: field.get(k) for k in ("when", "minimum", "maximum", "step")},
         }
         for field in _normalize_memory_provider_schema(name, provider)
     ]
     return {
-        "name": name, "label": name.replace("_", " ").replace("-", " ").title(), "fields": fields,
+        "name": name,
+        "label": name.replace("_", " ").replace("-", " ").title(),
+        "fields": fields,
         "setup": _memory_provider_setup_info(name),
     }
 
@@ -445,7 +644,9 @@ def _coerce_schema_number(field: dict[str, Any], raw: Any) -> int | float:
 def _coerce_schema_field(field: dict[str, Any], raw: Any) -> Any:
     kind = field["kind"]
     if kind == "boolean":
-        return _coerce_bool(raw, default=_coerce_bool(_field_default(field), default=False))
+        return _coerce_bool(
+            raw, default=_coerce_bool(_field_default(field), default=False)
+        )
     if kind in {"integer", "number"}:
         return _coerce_schema_number(field, raw)
     value = str(raw if raw is not None else "").strip()
@@ -457,13 +658,18 @@ def _coerce_schema_field(field: dict[str, Any], raw: Any) -> Any:
     return value or _field_default(field)
 
 
-def _save_memory_provider_native_config(name: str, provider: Any, values: dict[str, Any]) -> None:
+def _save_memory_provider_native_config(
+    name: str, provider: Any, values: dict[str, Any]
+) -> None:
     if provider is not None and hasattr(provider, "save_config"):
         try:
             from agent.memory_provider import MemoryProvider as _BaseMemoryProvider
         except Exception:
             _BaseMemoryProvider = None
-        if _BaseMemoryProvider is None or type(provider).save_config is not _BaseMemoryProvider.save_config:
+        if (
+            _BaseMemoryProvider is None
+            or type(provider).save_config is not _BaseMemoryProvider.save_config
+        ):
             provider.save_config(values, str(get_hermes_home()))
             return
     with CONFIG_MUTATION_LOCK:  # RMW span vs. the dashboard's config autosave
@@ -474,7 +680,9 @@ def _save_memory_provider_native_config(name: str, provider: Any, values: dict[s
         save_config(cfg)
 
 
-def _write_memory_provider_config_values(name: str, provider: Any, values: dict[str, Any]) -> None:
+def _write_memory_provider_config_values(
+    name: str, provider: Any, values: dict[str, Any]
+) -> None:
     existing = _read_memory_provider_existing_values(name)
     fields = _normalize_memory_provider_schema(name, provider)
     fields_by_key = {field["key"]: field for field in fields}
@@ -500,6 +708,7 @@ def _write_memory_provider_config_values(name: str, provider: Any, values: dict[
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 
+
 def _require_valid_memory_provider_name(name: str) -> None:
     """Reject provider names that could traverse outside the plugin dirs.
 
@@ -512,7 +721,9 @@ def _require_valid_memory_provider_name(name: str) -> None:
 
 
 @router.get("/api/memory/providers/{name}/config")
-async def get_memory_provider_config(name: str, surface: Optional[str] = None, profile: Optional[str] = None):
+async def get_memory_provider_config(
+    name: str, surface: Optional[str] = None, profile: Optional[str] = None
+):
     _require_valid_memory_provider_name(name)
 
     def _run():
@@ -525,7 +736,12 @@ async def get_memory_provider_config(name: str, surface: Optional[str] = None, p
             return _declared_provider_payload(declared)
         provider = _load_memory_provider(name)
         if provider is None:
-            return {"name": name, "label": name, "fields": [], "setup": _memory_provider_setup_info(name)}
+            return {
+                "name": name,
+                "label": name,
+                "fields": [],
+                "setup": _memory_provider_setup_info(name),
+            }
         return _memory_provider_payload(name, provider)
 
     with _value_errors_as_http("GET /api/memory/providers/%s/config failed", name):
@@ -533,8 +749,9 @@ async def get_memory_provider_config(name: str, surface: Optional[str] = None, p
 
 
 @router.post("/api/memory/providers/{name}/setup")
-async def setup_memory_provider(name: str, body: MemoryProviderSetupRequest,
-                                profile: Optional[str] = None):
+async def setup_memory_provider(
+    name: str, body: MemoryProviderSetupRequest, profile: Optional[str] = None
+):
     _require_valid_memory_provider_name(name)
 
     def _run():
@@ -548,8 +765,11 @@ async def setup_memory_provider(name: str, body: MemoryProviderSetupRequest,
             # installed yet — that's the setup use case.)
             raise _unknown_provider(name)
         if provider is not None and body.values:
-            with _value_errors_as_http("Failed to persist memory provider setup values for %s", name,
-                                       passthrough_http=False):
+            with _value_errors_as_http(
+                "Failed to persist memory provider setup values for %s",
+                name,
+                passthrough_http=False,
+            ):
                 _write_memory_provider_config_values(name, provider, body.values)
         _invalidate_plugins_hub_cache()
         return _install_memory_provider_setup(name)
@@ -559,7 +779,10 @@ async def setup_memory_provider(name: str, body: MemoryProviderSetupRequest,
 
 @router.put("/api/memory/providers/{name}/config")
 async def update_memory_provider_config(
-    name: str, body: MemoryProviderConfigUpdate, surface: Optional[str] = None, profile: Optional[str] = None
+    name: str,
+    body: MemoryProviderConfigUpdate,
+    surface: Optional[str] = None,
+    profile: Optional[str] = None,
 ):
     _require_valid_memory_provider_name(name)
     values = body.values or {}
@@ -570,7 +793,9 @@ async def update_memory_provider_config(
             declared = get_provider_config_schema(name)
             if declared is None:
                 raise _unknown_provider(name)
-            _update_memory_provider_config(declared, {k: _stringify_submitted(v) for k, v in values.items()})
+            _update_memory_provider_config(
+                declared, {k: _stringify_submitted(v) for k, v in values.items()}
+            )
             _invalidate_plugins_hub_cache()
             return {"ok": True}
         provider = _load_memory_provider(name)

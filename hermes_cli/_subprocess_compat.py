@@ -94,8 +94,12 @@ def harden_git_argv(args: Sequence[str]) -> list[str]:
             i += 1
             continue
         if tok in _DIFF_RENDERING_SUBCOMMANDS:
-            no_signature = ["--no-show-signature"] if tok in _SIGNATURE_SHOWING_SUBCOMMANDS else []
-            return out[: i + 1] + list(NO_DRIVER_DIFF_FLAGS) + no_signature + out[i + 1 :]
+            no_signature = (
+                ["--no-show-signature"] if tok in _SIGNATURE_SHOWING_SUBCOMMANDS else []
+            )
+            return (
+                out[: i + 1] + list(NO_DRIVER_DIFF_FLAGS) + no_signature + out[i + 1 :]
+            )
         return out  # first non-option token is a non-diff subcommand
     return out
 
@@ -152,9 +156,7 @@ def restore_ambient_pythonpath(env: Mapping[str, str]) -> dict:
     ambient = os.environ.get("PYTHONPATH")
     if ambient:
         existing = merged.get("PYTHONPATH", "")
-        merged["PYTHONPATH"] = (
-            ambient + os.pathsep + existing if existing else ambient
-        )
+        merged["PYTHONPATH"] = ambient + os.pathsep + existing if existing else ambient
     return merged
 
 
@@ -234,7 +236,6 @@ def windows_hide_flags() -> int:
     return _CREATE_NO_WINDOW if IS_WINDOWS else 0
 
 
-
 def no_prompt_git_kwargs() -> dict:
     """``subprocess.run`` kwargs for the updater's network git calls.
 
@@ -252,7 +253,12 @@ def no_prompt_git_kwargs() -> dict:
     env["GCM_INTERACTIVE"] = "Never"
     # Every network git spawn (fetch/pull/shallow heal) runs under a console-less
     # desktop backend on Windows; hide the per-spawn console (#117781).
-    return {"stdin": subprocess.DEVNULL, "env": env, "creationflags": windows_hide_flags()}
+    return {
+        "stdin": subprocess.DEVNULL,
+        "env": env,
+        "creationflags": windows_hide_flags(),
+    }
+
 
 def suppress_platform_ver_console() -> None:
     """Stub ``platform._syscmd_ver`` on Windows so it never flashes a console. No-op elsewhere.
@@ -268,8 +274,13 @@ def suppress_platform_ver_console() -> None:
         import platform
 
         if hasattr(platform, "_syscmd_ver"):
-            def _quiet_syscmd_ver(system="", release="", version="",
-                                  supported_platforms=("win32", "win16", "dos")):
+
+            def _quiet_syscmd_ver(
+                system="",
+                release="",
+                version="",
+                supported_platforms=("win32", "win16", "dos"),
+            ):
                 return system, release, version
 
             platform._syscmd_ver = _quiet_syscmd_ver
@@ -304,11 +315,15 @@ def popen_detached(argv, **popen_kwargs) -> subprocess.Popen:
     A child that must die WITH this process uses ``process_identity.spawn_owned`` instead.
     """
     try:
-        return subprocess.Popen(argv, **popen_kwargs, **windows_detach_popen_kwargs())  # detached-spawn: ok — the detach helper itself
+        return subprocess.Popen(
+            argv, **popen_kwargs, **windows_detach_popen_kwargs()
+        )  # detached-spawn: ok — the detach helper itself
     except OSError as exc:
         if not IS_WINDOWS or getattr(exc, "winerror", None) != _ERROR_ACCESS_DENIED:
             raise
-        return subprocess.Popen(argv, **popen_kwargs, creationflags=windows_detach_flags_without_breakaway())
+        return subprocess.Popen(
+            argv, **popen_kwargs, creationflags=windows_detach_flags_without_breakaway()
+        )
 
 
 def reap_in_background(proc: subprocess.Popen) -> None:
@@ -322,8 +337,12 @@ def reap_in_background(proc: subprocess.Popen) -> None:
     """
     try:
         # health: allow HX012 -- the thread only wait()s on one child; it reads no profile scope
-        threading.Thread(target=proc.wait, name=f"reap-child-{proc.pid}", daemon=True).start()
-    except RuntimeError:  # "can't start new thread": the child stays unreaped until its parent exits
+        threading.Thread(
+            target=proc.wait, name=f"reap-child-{proc.pid}", daemon=True
+        ).start()
+    except (
+        RuntimeError
+    ):  # "can't start new thread": the child stays unreaped until its parent exits
         pass
 
 
@@ -351,8 +370,15 @@ _INTERNAL_GIT_PROTOCOLS = "file:git:ssh:http:https"
 # repo-configured fsmonitor/hooks/pager/editor/external-diff programs.
 _GIT_CONFIG_INJECT_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
 # Variables that point git at a repository other than its cwd (credential/ssh variables stay).
-_GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
+_GIT_LOCATION_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+)
 _GIT_CONFIG_OVERRIDES = {
     "credential.helper": "",
     "core.askPass": "",
@@ -394,6 +420,7 @@ def _safe_directory_cache_key(env: Mapping[str, str]) -> tuple:
         os.path.join(xdg, "git", "config"),
     )
     from utils import file_cache_version
+
     stamps = []
     for path in candidates:
         try:
@@ -401,8 +428,13 @@ def _safe_directory_cache_key(env: Mapping[str, str]) -> tuple:
         except OSError:
             stamps.append(None)
     return (
-        env.get("GIT_CONFIG_GLOBAL"), env.get("GIT_CONFIG_SYSTEM"), env.get("GIT_CONFIG_NOSYSTEM"),
-        home, env.get("XDG_CONFIG_HOME"), env.get("PATH"), *stamps,
+        env.get("GIT_CONFIG_GLOBAL"),
+        env.get("GIT_CONFIG_SYSTEM"),
+        env.get("GIT_CONFIG_NOSYSTEM"),
+        home,
+        env.get("XDG_CONFIG_HOME"),
+        env.get("PATH"),
+        *stamps,
     )
 
 
@@ -414,6 +446,7 @@ def _git_resolver():
     when ``hermes_platform`` is not yet on ``sys.path``."""
     try:
         from hermes_platform.resolver import git as git_resolver
+
         return git_resolver
     except ModuleNotFoundError as exc:
         if exc.name and exc.name.split(".", 1)[0] == "hermes_platform":
@@ -437,7 +470,9 @@ def _git_argv0_unusable(
     resolver = _git_resolver()
     if resolver is None:
         return False
-    return resolver.is_git_command(argv[0], cwd=cwd) and not resolver.is_usable_git_command(argv[0], env, cwd=cwd)
+    return resolver.is_git_command(
+        argv[0], cwd=cwd
+    ) and not resolver.is_usable_git_command(argv[0], env, cwd=cwd)
 
 
 def _user_safe_directories(base_env: Mapping[str, str]) -> list[str]:
@@ -468,7 +503,9 @@ def _user_safe_directories(base_env: Mapping[str, str]) -> list[str]:
     env = dict(base_env)
     # --get-all itself must not be derailed by ambient injection or an interactive prompt.
     for key in list(env):
-        if key == "GIT_CONFIG_PARAMETERS" or key.startswith(_GIT_CONFIG_INJECT_PREFIXES):
+        if key == "GIT_CONFIG_PARAMETERS" or key.startswith(
+            _GIT_CONFIG_INJECT_PREFIXES
+        ):
             env.pop(key, None)
     env.pop("GIT_CONFIG_COUNT", None)
     env["GIT_TERMINAL_PROMPT"] = "0"
@@ -477,8 +514,14 @@ def _user_safe_directories(base_env: Mapping[str, str]) -> list[str]:
         try:
             proc = subprocess.run(
                 ["git", "config", scope, "-z", "--get-all", "safe.directory"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=5, stdin=subprocess.DEVNULL, env=env, check=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+                stdin=subprocess.DEVNULL,
+                env=env,
+                check=False,
                 creationflags=windows_hide_flags(),
             )
         except (OSError, subprocess.SubprocessError):
@@ -574,7 +617,9 @@ def noninteractive_git_env(base: Mapping[str, str] | None = None) -> dict[str, s
     # Drop caller-supplied config injection; the GIT_CONFIG_COUNT block is rebuilt below so
     # ambient -c values cannot re-enable pagers, hooks, fsmonitor, editors or credential prompts.
     for key in list(env):
-        if key == "GIT_CONFIG_PARAMETERS" or key.startswith(_GIT_CONFIG_INJECT_PREFIXES):
+        if key == "GIT_CONFIG_PARAMETERS" or key.startswith(
+            _GIT_CONFIG_INJECT_PREFIXES
+        ):
             env.pop(key, None)
     env.pop("GIT_CONFIG_COUNT", None)
     # An inherited GIT_DIR/GIT_WORK_TREE (a dotfiles alias, a git hook) retargets the call at the
@@ -608,11 +653,15 @@ def noninteractive_git_env(base: Mapping[str, str] | None = None) -> dict[str, s
     return env
 
 
-_FILTER_COMMAND_KEY = re.compile(r"^filter\..*\.(?:clean|smudge|process)$", re.IGNORECASE | re.DOTALL)
+_FILTER_COMMAND_KEY = re.compile(
+    r"^filter\..*\.(?:clean|smudge|process)$", re.IGNORECASE | re.DOTALL
+)
 # git 2.54+ runs ``hook.<name>.command`` for every event ``hook.<name>.event`` lists, whatever
 # core.hooksPath says. The event-level ``hook.<event>.enabled`` switch is void once a repository also
 # sets ``hook.<event>.command``, so each discovered name is disabled on its own.
-_HOOK_EVENT_KEY = re.compile(r"^hook\.(.*)\.event$", re.IGNORECASE | re.DOTALL)  # an empty name runs too
+_HOOK_EVENT_KEY = re.compile(
+    r"^hook\.(.*)\.event$", re.IGNORECASE | re.DOTALL
+)  # an empty name runs too
 # ``includeIf`` is evaluated against the CURRENT checkout: ``onbranch:`` against the current branch,
 # ``gitdir:`` against the current git dir (``.git/worktrees/<name>`` during ``worktree add``), so
 # the spawned git can load an include this discovery's ``--includes`` skipped. Every include target
@@ -622,8 +671,10 @@ _INCLUDE_IF_KEY = re.compile(r"^includeif\..*\.path$", re.IGNORECASE)
 # Any include (conditional or not) inside an include target: discovery does not walk it twice.
 _INCLUDE_KEY = re.compile(r"^include(?:if\..*)?\.path$", re.IGNORECASE)
 # `git config --get-regexp` pattern for the keys discovery reads (filter commands and includes).
-_DISCOVERY_KEYS_REGEXP = (r"^(filter\..*\.(clean|smudge|process)|hook\..*\.event|include\.path|includeif\..*\.path"
-                          r"|extensions\.partialclone|remote\..*\.promisor)$")
+_DISCOVERY_KEYS_REGEXP = (
+    r"^(filter\..*\.(clean|smudge|process)|hook\..*\.event|include\.path|includeif\..*\.path"
+    r"|extensions\.partialclone|remote\..*\.promisor)$"
+)
 # Each include target costs one bounded spawn on every hardened git call; refuse past this many.
 _MAX_INCLUDE_TARGETS = 16
 # Each discovered key costs two env entries; a repo with tens of thousands of filters would make
@@ -644,19 +695,25 @@ _MIN_WORKSPACE_GIT = (2, 31, 0)
 _NO_LAZY_FETCH_SINCE = (2, 45, 1)
 _NO_LAZY_FETCH_BACKPORTS = {39: 4, 40: 2, 41: 1, 42: 2, 43: 4, 44: 1}
 # A key that makes the repository a partial clone, whose missing objects git fetches on demand.
-_PARTIAL_CLONE_KEY = re.compile(r"^(?:extensions\.partialclone|remote\..*\.promisor)$", re.IGNORECASE | re.DOTALL)
+_PARTIAL_CLONE_KEY = re.compile(
+    r"^(?:extensions\.partialclone|remote\..*\.promisor)$", re.IGNORECASE | re.DOTALL
+)
 
 
 def _honours_no_lazy_fetch(version: tuple[int, int, int]) -> bool:
     major, minor, patch = version
-    return version >= _NO_LAZY_FETCH_SINCE or (major == 2 and patch >= _NO_LAZY_FETCH_BACKPORTS.get(minor, 1 << 30))
+    return version >= _NO_LAZY_FETCH_SINCE or (
+        major == 2 and patch >= _NO_LAZY_FETCH_BACKPORTS.get(minor, 1 << 30)
+    )
 
 
 # (git path, version) -> measured by _probe_no_lazy_fetch, once per process.
 _LAZY_FETCH_PROBED: dict[tuple[str, tuple[int, int, int]], bool] = {}
 
 
-def _lazy_fetch_honoured(git: str, version: tuple[int, int, int], env: Mapping[str, str]) -> bool:
+def _lazy_fetch_honoured(
+    git: str, version: tuple[int, int, int], env: Mapping[str, str]
+) -> bool:
     """Whether *git* honours GIT_NO_LAZY_FETCH. An upstream release with the fix is trusted by its
     version; any other git is measured, because distributions backport the fix without changing
     ``git --version`` (Ubuntu 24.04's 2.43.0 carries it)."""
@@ -672,8 +729,14 @@ def _probe_no_lazy_fetch(git: str, env: Mapping[str, str]) -> bool:
     """Clone a one-file local repository with ``--filter=blob:none`` and read the missing blob with
     GIT_NO_LAZY_FETCH set: a git that honours it fails the read and the blob stays missing. Any
     other outcome (a step failing, the blob fetched) reads as not honoured."""
-    env = {**env, "GIT_NO_LAZY_FETCH": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
-           "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+    env = {
+        **env,
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
     try:
         with tempfile.TemporaryDirectory(prefix="hermes-lazy-fetch-") as tmp:
             src, dst = Path(tmp, "src"), Path(tmp, "dst")
@@ -686,19 +749,53 @@ def _probe_no_lazy_fetch(git: str, env: Mapping[str, str]) -> bool:
                 return False
             (src / "f").write_text("probe\n", encoding="utf-8")
             blob = None
-            if (git_ok("-C", str(src), "add", "f")
-                    and git_ok("-C", str(src), "-c", "user.name=hermes", "-c", "user.email=hermes@localhost",
-                               "-c", "commit.gpgsign=false", "commit", "-q", "-m", "probe")
-                    and git_ok("-C", str(src), "config", "uploadpack.allowFilter", "true")):
+            if (
+                git_ok("-C", str(src), "add", "f")
+                and git_ok(
+                    "-C",
+                    str(src),
+                    "-c",
+                    "user.name=hermes",
+                    "-c",
+                    "user.email=hermes@localhost",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "probe",
+                )
+                and git_ok("-C", str(src), "config", "uploadpack.allowFilter", "true")
+            ):
                 blob = git_ok("-C", str(src), "rev-parse", "HEAD:f")
-            if blob is None or git_ok("-c", "protocol.file.allow=always", "clone", "-q", "--bare",
-                                      "--filter=blob:none", src.as_uri(), str(dst)) is None:
+            if (
+                blob is None
+                or git_ok(
+                    "-c",
+                    "protocol.file.allow=always",
+                    "clone",
+                    "-q",
+                    "--bare",
+                    "--filter=blob:none",
+                    src.as_uri(),
+                    str(dst),
+                )
+                is None
+            ):
                 return False
             sha = blob.stdout.strip()
-            read = bounded_probe_run([git, "-C", str(dst), "cat-file", "-p", sha], timeout=10, env=env)
-            listed = git_ok("-C", str(dst), "rev-list", "--objects", "--missing=print", "--all")
-            return (read is not None and read.returncode != 0 and listed is not None
-                    and f"?{sha}" in listed.stdout.split())
+            read = bounded_probe_run(
+                [git, "-C", str(dst), "cat-file", "-p", sha], timeout=10, env=env
+            )
+            listed = git_ok(
+                "-C", str(dst), "rev-list", "--objects", "--missing=print", "--all"
+            )
+            return (
+                read is not None
+                and read.returncode != 0
+                and listed is not None
+                and f"?{sha}" in listed.stdout.split()
+            )
     except OSError:  # a full or unwritable temp dir: unmeasured, so not honoured
         return False
 
@@ -709,7 +806,9 @@ def supports_no_lazy_fetch(git: str, env: Mapping[str, str]) -> bool:
     return version is not None and _lazy_fetch_honoured(git, version, env)
 
 
-def workspace_git_requirement(cwd: str | os.PathLike[str], base: Mapping[str, str] | None = None) -> str | None:
+def workspace_git_requirement(
+    cwd: str | os.PathLike[str], base: Mapping[str, str] | None = None
+) -> str | None:
     """The git upgrade :func:`noninteractive_repo_git_env` needs for *cwd*, as user-facing text, or
     None when the git version is not why it refuses."""
     env = noninteractive_git_env(_workspace_base(base))
@@ -719,20 +818,35 @@ def workspace_git_requirement(cwd: str | os.PathLike[str], base: Mapping[str, st
     git, version = resolved
     if _lazy_fetch_honoured(git, version, env):
         return None
-    probe = _discovery_probe(git, ["-C", str(cwd), "config", "--get-regexp",
-                              r"^(extensions\.partialclone|remote\..*\.promisor)$"], env)
+    probe = _discovery_probe(
+        git,
+        [
+            "-C",
+            str(cwd),
+            "config",
+            "--get-regexp",
+            r"^(extensions\.partialclone|remote\..*\.promisor)$",
+        ],
+        env,
+    )
     if probe is not None and probe.returncode == 1:
         return None
     return "git 2.45.1 or newer (or 2.39.4, 2.40.2, 2.41.1, 2.42.2, 2.43.4, 2.44.1) for a partial clone"
 
 
-def _discovery_probe(git: str, args: Sequence[str], env: Mapping[str, str], timeout: float = 2):
+def _discovery_probe(
+    git: str, args: Sequence[str], env: Mapping[str, str], timeout: float = 2
+):
     """:func:`bounded_probe_run` of ``git *args`` for discovery: byte locale, and stdout read as bytes
     and decoded here, because text mode translates a carriage return inside a config name or path."""
-    proc = bounded_probe_run([git, *args], timeout=timeout, env={**env, **_DISCOVERY_LOCALE}, text=False)
+    proc = bounded_probe_run(
+        [git, *args], timeout=timeout, env={**env, **_DISCOVERY_LOCALE}, text=False
+    )
     if proc is None:
         return None
-    return subprocess.CompletedProcess(proc.args, proc.returncode, proc.stdout.decode("utf-8", _DISCOVERY_DECODE), "")
+    return subprocess.CompletedProcess(
+        proc.args, proc.returncode, proc.stdout.decode("utf-8", _DISCOVERY_DECODE), ""
+    )
 
 
 def _round_trips(text: str) -> bool:
@@ -752,7 +866,9 @@ def _child_expanduser(value: str, env: Mapping[str, str]) -> str | None:
     return home + value[1:] if home else None
 
 
-def _repo_filter_names(git: str, cwd: str | os.PathLike[str], env: Mapping[str, str]) -> list[str] | None:
+def _repo_filter_names(
+    git: str, cwd: str | os.PathLike[str], env: Mapping[str, str]
+) -> list[str] | None:
     """Filter-command and include keys git would load for the repository at *cwd*, or None when
     discovery cannot be trusted (see :func:`noninteractive_repo_git_env`)."""
     # bounded_probe_run, not subprocess.run: Windows' post-timeout communicate() can deadlock and
@@ -760,8 +876,17 @@ def _repo_filter_names(git: str, cwd: str | os.PathLike[str], env: Mapping[str, 
     # One probe lists the filter keys and the include paths with their origin file: -z --show-origin
     # yields "file:<origin>", "<key>\n<value>" pairs.
     proc = _discovery_probe(
-        git, ["-C", str(cwd), "config", "--includes", "--show-origin", "-z", "--get-regexp",
-         _DISCOVERY_KEYS_REGEXP],
+        git,
+        [
+            "-C",
+            str(cwd),
+            "config",
+            "--includes",
+            "--show-origin",
+            "-z",
+            "--get-regexp",
+            _DISCOVERY_KEYS_REGEXP,
+        ],
         env,
     )
     if proc is None or proc.returncode not in (0, 1):
@@ -776,16 +901,24 @@ def _repo_filter_names(git: str, cwd: str | os.PathLike[str], env: Mapping[str, 
             names.append(key)
             continue
         # ``%(prefix)/`` names git's install prefix, which this walk does not resolve.
-        if not origin.startswith("file:") or value.startswith("%(prefix)/") or not _round_trips(value):
+        if (
+            not origin.startswith("file:")
+            or value.startswith("%(prefix)/")
+            or not _round_trips(value)
+        ):
             return None
-        origin_path = Path(origin[len("file:"):])
+        origin_path = Path(origin[len("file:") :])
         if not origin_path.is_absolute():
             # git prints repo-local origins relative to the worktree top level, not to *cwd*.
             if toplevel is None:
-                top = _discovery_probe(git, ["-C", str(cwd), "rev-parse", "--show-toplevel"], env)
+                top = _discovery_probe(
+                    git, ["-C", str(cwd), "rev-parse", "--show-toplevel"], env
+                )
                 if top is None or top.returncode != 0:
                     return None
-                toplevel = Path(top.stdout.removesuffix("\n"))  # a checkout path may end in a space
+                toplevel = Path(
+                    top.stdout.removesuffix("\n")
+                )  # a checkout path may end in a space
             origin_path = toplevel / origin_path
         # A relative include path resolves against the directory of the config file naming it.
         expanded = _child_expanduser(value, env)
@@ -798,7 +931,16 @@ def _repo_filter_names(git: str, cwd: str | os.PathLike[str], env: Mapping[str, 
             return None  # a FIFO/device/directory, or too many targets to read on every call
         targets.add(target)
         probe = _discovery_probe(
-            git, ["config", "--file", str(target), "--name-only", "-z", "--get-regexp", _DISCOVERY_KEYS_REGEXP],
+            git,
+            [
+                "config",
+                "--file",
+                str(target),
+                "--name-only",
+                "-z",
+                "--get-regexp",
+                _DISCOVERY_KEYS_REGEXP,
+            ],
             env,
         )
         if probe is None or probe.returncode not in (0, 1):
@@ -812,12 +954,16 @@ def _repo_filter_names(git: str, cwd: str | os.PathLike[str], env: Mapping[str, 
     return names
 
 
-def _initialized_submodules(git: str, cwd: str | os.PathLike[str], env: Mapping[str, str]) -> list[Path] | None:
+def _initialized_submodules(
+    git: str, cwd: str | os.PathLike[str], env: Mapping[str, str]
+) -> list[Path] | None:
     """Checked-out submodule roots (gitlinks with a ``.git`` entry) of the repository at *cwd*."""
     # ``:/`` lists the whole index from any subdirectory; paths stay relative to *cwd*. A non-zero
     # exit (not a repository, unreadable index) is "no submodules": status would die on the same
     # index read. Only a timeout is untrusted.
-    proc = _discovery_probe(git, ["-C", str(cwd), "ls-files", "--stage", "-z", ":/"], env, timeout=5)
+    proc = _discovery_probe(
+        git, ["-C", str(cwd), "ls-files", "--stage", "-z", ":/"], env, timeout=5
+    )
     if proc is None:
         return None
     if proc.returncode != 0:
@@ -832,7 +978,11 @@ def _initialized_submodules(git: str, cwd: str | os.PathLike[str], env: Mapping[
 
 def _read_git_version(git: str, env: Mapping[str, str]) -> tuple[int, int, int] | None:
     proc = bounded_probe_run([git, "--version"], timeout=5, env=env)
-    match = re.match(r"git version (\d+)\.(\d+)(?:\.(\d+))?", proc.stdout) if proc and proc.returncode == 0 else None
+    match = (
+        re.match(r"git version (\d+)\.(\d+)(?:\.(\d+))?", proc.stdout)
+        if proc and proc.returncode == 0
+        else None
+    )
     return (int(match[1]), int(match[2]), int(match[3] or 0)) if match else None
 
 
@@ -855,7 +1005,11 @@ def _workspace_git(env: Mapping[str, str]) -> tuple[str, tuple[int, int, int]] |
         return None
     developer_dir = env.get("DEVELOPER_DIR", "")
     # macOS's /usr/bin/git shim follows xcode-select, which can change without touching the shim.
-    if resolver and not developer_dir and os.path.realpath(git) == os.path.realpath(resolver.APPLE_GIT_STUB):
+    if (
+        resolver
+        and not developer_dir
+        and os.path.realpath(git) == os.path.realpath(resolver.APPLE_GIT_STUB)
+    ):
         version = _read_git_version(git, env)
         return (git, version) if version else None
     key = (git, stat.st_mtime_ns, stat.st_ino, developer_dir)
@@ -880,13 +1034,20 @@ def _workspace_base(base: Mapping[str, str] | None) -> dict[str, str]:
     env.pop("GIT_EXEC_PATH", None)
     # Pathspec modes change what discovery's ``:/`` lists (GIT_LITERAL_PATHSPECS makes it a filename,
     # hiding submodules that status still enters); git's default reading is used for both.
-    for name in ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"):
+    for name in (
+        "GIT_LITERAL_PATHSPECS",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+    ):
         env.pop(name, None)
     # POSIX resolves a bare ``git`` from this PATH after chdir to the call's own cwd, so a relative
     # entry could select a repository's own ``git`` and a different binary per call site. Only
     # absolute entries are kept: the version gate then checks the binary every automatic call runs.
     if os.name != "nt" and "PATH" in env:
-        env["PATH"] = os.pathsep.join(entry for entry in env["PATH"].split(os.pathsep) if os.path.isabs(entry))
+        env["PATH"] = os.pathsep.join(
+            entry for entry in env["PATH"].split(os.pathsep) if os.path.isabs(entry)
+        )
     return env
 
 
@@ -938,7 +1099,11 @@ def _guarded_workspace(
     while pending:
         repo = pending.pop()
         visited += 1
-        found = _repo_filter_names(git, repo, env) if visited <= _MAX_SUBMODULE_REPOS else None
+        found = (
+            _repo_filter_names(git, repo, env)
+            if visited <= _MAX_SUBMODULE_REPOS
+            else None
+        )
         subs = _initialized_submodules(git, repo, env) if found is not None else None
         if found is None or subs is None:
             return None
@@ -978,7 +1143,9 @@ def _guarded_workspace(
         return None
 
     start = int(env["GIT_CONFIG_COUNT"])  # always set by noninteractive_git_env
-    overrides = [(key, "") for key in keys] + [(key, "false") for key in required + hooks]
+    overrides = [(key, "") for key in keys] + [
+        (key, "false") for key in required + hooks
+    ]
     if keys:
         # With the filters emptied a stat refresh hashes raw bytes: `status` and `diff` must not write
         # it back to the index, or a file that only the clean filter changes reads clean to the user.
@@ -1019,21 +1186,45 @@ def workspace_git(
     git, env = guarded
     if not worktree_add:
         return WorkspaceGit(git, env)
-    path = _discovery_probe(git, ["-C", str(cwd), "rev-parse", "--path-format=absolute", "--git-path",
-                                  "config.worktree"], env)
+    path = _discovery_probe(
+        git,
+        [
+            "-C",
+            str(cwd),
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "config.worktree",
+        ],
+        env,
+    )
     if path is None or path.returncode != 0:
         return None
     copied = Path(path.stdout.removesuffix("\n"))
     if not copied.exists():
         return WorkspaceGit(git, env)
     proc = _discovery_probe(
-        git, ["config", "--file", str(copied), "-z", "--get-regexp", r"^include(if\..*)?\.path$"], env)
+        git,
+        [
+            "config",
+            "--file",
+            str(copied),
+            "-z",
+            "--get-regexp",
+            r"^include(if\..*)?\.path$",
+        ],
+        env,
+    )
     if proc is None or proc.returncode not in (0, 1):
         return None
     for entry in filter(None, proc.stdout.split("\0")):
         value = entry.partition("\n")[2]
         expanded = _child_expanduser(value, env)
-        if value.startswith("%(prefix)/") or expanded is None or not os.path.isabs(expanded):
+        if (
+            value.startswith("%(prefix)/")
+            or expanded is None
+            or not os.path.isabs(expanded)
+        ):
             return None
     return WorkspaceGit(git, env)
 
@@ -1048,7 +1239,11 @@ def posix_is_zombie(pid: int) -> bool:
         try:
             r = subprocess.run(
                 ["ps", "-o", "state=", "-p", str(pid)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
                 check=False,
             )
             return r.returncode == 0 and r.stdout.strip().startswith("Z")
@@ -1063,14 +1258,20 @@ def win32_pid_exists(pid: int) -> bool:
     """psutil-free Windows liveness probe via OpenProcess/WaitForSingleObject."""
     try:
         import ctypes
+
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
         # Pin restypes: default c_int mangles WAIT_* DWORDs into negatives.
         kernel32.OpenProcess.restype = ctypes.c_void_p
         kernel32.WaitForSingleObject.restype = ctypes.c_uint
         kernel32.GetLastError.restype = ctypes.c_uint
-        PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE = 0x1000, 0x100000  # SYNCHRONIZE: for Wait*
+        PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE = (
+            0x1000,
+            0x100000,
+        )  # SYNCHRONIZE: for Wait*
         WAIT_TIMEOUT, ERROR_ACCESS_DENIED = 0x00000102, 5
-        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid)
+        handle = kernel32.OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid
+        )
         if not handle:
             # ERROR_INVALID_PARAMETER (87): PID definitely gone. ACCESS_DENIED: exists
             # but owned by another user/session. Any other error: conservative False.
@@ -1096,7 +1297,9 @@ def pid_exists_stdlib(pid: int) -> bool:
     if IS_WINDOWS:
         return win32_pid_exists(pid)
     try:
-        os.kill(pid, 0)  # windows-footgun: ok — POSIX-only branch (Windows returned above)
+        os.kill(
+            pid, 0
+        )  # windows-footgun: ok — POSIX-only branch (Windows returned above)
     except PermissionError:
         return not posix_is_zombie(pid)  # Exists but we can't signal it.
     except (OSError, OverflowError):  # Gone or outside the native PID range.
@@ -1110,7 +1313,9 @@ def process_start_time_stdlib(pid: int) -> int | None:
     fingerprint reads the same field first, so the two agree on Linux."""
     try:
         # Field 22 counted after comm's last ")": comm may hold spaces or non-UTF-8 bytes.
-        return int(Path(f"/proc/{int(pid)}/stat").read_bytes().rsplit(b")", 1)[1].split()[19])
+        return int(
+            Path(f"/proc/{int(pid)}/stat").read_bytes().rsplit(b")", 1)[1].split()[19]
+        )
     except (IndexError, ValueError, OSError):
         return None
 
@@ -1131,8 +1336,10 @@ def _text_names_hermes(text: str) -> bool:
     A bare ``"hermes" in text`` substring test would also match unrelated processes whose paths
     merely contain the letters (``...\shermesa\...``) — the false-positive class this prevents.
     """
-    return any(token.startswith(("hermes", ".hermes"))
-               for token in re.split(r"[\\/\s=,;\"']+", text.lower()))
+    return any(
+        token.startswith(("hermes", ".hermes"))
+        for token in re.split(r"[\\/\s=,;\"']+", text.lower())
+    )
 
 
 def _process_command_is_hermes(pid: int) -> bool:
@@ -1220,7 +1427,9 @@ def kill_process_tree(proc: subprocess.Popen, *, grace: float = 0.0) -> None:
                 # pgid stays reserved while any member lives, so this reaches only that group.
                 if leads_group:
                     try:
-                        os.killpg(proc.pid, _signal.SIGKILL)  # windows-footgun: ok — POSIX-only branch
+                        os.killpg(
+                            proc.pid, _signal.SIGKILL
+                        )  # windows-footgun: ok — POSIX-only branch
                     except ProcessLookupError:
                         pass
                 return
@@ -1244,7 +1453,9 @@ def _legacy_kill_process_tree(proc: subprocess.Popen) -> None:
 
             pgid = os.getpgid(proc.pid)
             if pgid == proc.pid:
-                os.killpg(pgid, _signal.SIGKILL)  # windows-footgun: ok — inside `if not IS_WINDOWS` gate
+                os.killpg(
+                    pgid, _signal.SIGKILL
+                )  # windows-footgun: ok — inside `if not IS_WINDOWS` gate
         except Exception:
             pass
     try:
@@ -1255,18 +1466,30 @@ def _legacy_kill_process_tree(proc: subprocess.Popen) -> None:
         # No identity guard on purpose: *proc* is our own retained Popen handle, so the PID cannot
         # be recycled while we hold it. The fail-closed ``pid_is_hermes`` guard is for BARE pids.
         try:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           stdin=subprocess.DEVNULL, timeout=2, check=False,
-                           creationflags=windows_hide_flags())
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                timeout=2,
+                check=False,
+                creationflags=windows_hide_flags(),
+            )
         except Exception:
             pass
 
 
 def bounded_probe_run(
-    argv: Sequence[str], *, timeout: float, errors: str = "replace",
-    env: Mapping[str, str] | None = None, cwd: str | os.PathLike[str] | None = None,
-    raise_on_spawn_failure: bool = False, input: str | None = None, owned: bool = False, text: bool = True,
+    argv: Sequence[str],
+    *,
+    timeout: float,
+    errors: str = "replace",
+    env: Mapping[str, str] | None = None,
+    cwd: str | os.PathLike[str] | None = None,
+    raise_on_spawn_failure: bool = False,
+    input: str | None = None,
+    owned: bool = False,
+    text: bool = True,
 ) -> subprocess.CompletedProcess | None:
     """Deadlock-safe ``subprocess.run(argv, capture_output=True, timeout=…)`` for fail-open probes.
 
@@ -1291,10 +1514,14 @@ def bounded_probe_run(
     """
     if _git_argv0_unusable(argv, env, cwd=cwd):
         if raise_on_spawn_failure:
-            raise FileNotFoundError(errno.ENOENT, "git is unavailable", os.fspath(argv[0]))
+            raise FileNotFoundError(
+                errno.ENOENT, "git is unavailable", os.fspath(argv[0])
+            )
         return None
     # detached-spawn: ok — awaited probe; a timeout or failure tree-kills its group (kill_and_drain)
-    _popen_kwargs: dict = {"creationflags": windows_hide_flags()} if IS_WINDOWS else {"process_group": 0}
+    _popen_kwargs: dict = (
+        {"creationflags": windows_hide_flags()} if IS_WINDOWS else {"process_group": 0}
+    )
     job = None
     try:
         # Windows: contain the probe in a Job Object. `taskkill /T` walks LIVE parent pids, and a
@@ -1304,17 +1531,27 @@ def bounded_probe_run(
         from hermes_cli.local_runtime.processes import spawn_server
 
         proc, job = spawn_server(
-            list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            list(argv),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
-            text=text, encoding="utf-8" if text else None, errors=errors if text else None,
-            env=dict(env) if env is not None else None, cwd=cwd, **_popen_kwargs)
+            text=text,
+            encoding="utf-8" if text else None,
+            errors=errors if text else None,
+            env=dict(env) if env is not None else None,
+            cwd=cwd,
+            **_popen_kwargs,
+        )
     except Exception:
         if raise_on_spawn_failure:
             raise
         return None
     owned = owned and not IS_WINDOWS
     if owned:
-        from hermes_cli.process_identity import own_process_groups, release_process_group_once_empty
+        from hermes_cli.process_identity import (
+            own_process_groups,
+            release_process_group_once_empty,
+        )
 
         own_process_groups([proc.pid])
     try:
@@ -1357,7 +1594,9 @@ def _close_job(job) -> None:
         pass
 
 
-def bounded_git_probe(argv: Sequence[str], *, timeout: float, env: Mapping[str, str] | None = None) -> str:
+def bounded_git_probe(
+    argv: Sequence[str], *, timeout: float, env: Mapping[str, str] | None = None
+) -> str:
     """Run a short ``git`` probe and return stripped stdout, or ``""`` on ANY failure.
 
     On Windows ``run()``'s post-timeout cleanup calls an unbounded ``communicate()``; a suspended
@@ -1385,7 +1624,11 @@ def bounded_git_probe(argv: Sequence[str], *, timeout: float, env: Mapping[str, 
     """
     if _git_argv0_unusable(argv, env):
         return ""
-    result = bounded_probe_run(argv, timeout=timeout, env={**(env or noninteractive_git_env()), **NO_LAZY_FETCH_ENV})
+    result = bounded_probe_run(
+        argv,
+        timeout=timeout,
+        env={**(env or noninteractive_git_env()), **NO_LAZY_FETCH_ENV},
+    )
     if result is None or result.returncode != 0:
         return ""
     return (result.stdout or "").strip()

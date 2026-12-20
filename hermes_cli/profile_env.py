@@ -22,50 +22,77 @@ from hermes_cli import profiles_run_elsewhere
 # They keep reading os.environ even in multiplex mode (routing them through the
 # fail-closed path would wrongly crash). Keep this tight — when in doubt a
 # value is a profile secret. Membership is exact name OR prefix.
-_GLOBAL_ENV_EXACT = frozenset({
-    # Hermes runtime / deployment
-    "HERMES_HOME", "HERMES_PROFILE", "HERMES_GATEWAY_LOCK_DIR",
-    "HERMES_MAX_ITERATIONS", "HERMES_API_TIMEOUT",
-    "HERMES_REDACT_SECRETS", "HERMES_NOUS_TIMEOUT_SECONDS",
-    "_HERMES_GATEWAY",
-    # Managed-scope bootstrap: launch-only (see hermes_constants.LAUNCH_ONLY_ENV_KEYS) —
-    # every process must resolve the SAME directory or a routed child silently loses
-    # administrator policy, so it is never residue and never profile-scoped (#135200).
-    "HERMES_MANAGED_DIR",
-    # OS / interpreter
-    "PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "PWD", "SHELL", "TMPDIR",
-    "VIRTUAL_ENV", "PYTHONPATH", "SSL_CERT_FILE",
-    # Kanban paths (per-board, not per-profile-secret)
-    "HERMES_KANBAN_DB", "HERMES_KANBAN_WORKSPACES_ROOT", "HERMES_KANBAN_BOARD",
-    # API-server LISTENER settings — deployment config (compose/systemd env),
-    # which the scoped runner reload must keep seeing or containers silently
-    # lose the api_server platform. API_SERVER_KEY is a credential: NOT here.
-    # See #64674, #69379.
-    "API_SERVER_ENABLED", "API_SERVER_HOST", "API_SERVER_PORT",
-    "API_SERVER_CORS_ORIGINS",
-    # Relay-connector ROUTING stamps injected by managed deploys. Every reader
-    # (gateway.config, relay_url()/registration/self-provision) must resolve
-    # the SAME value or the adapter registers while the platform is absent
-    # from config. GATEWAY_RELAY_SECRET/_ID/_DELIVERY_KEY and IDP_* are auth
-    # material and deliberately stay profile-scoped.
-    "GATEWAY_RELAY_URL", "GATEWAY_RELAY_ENDPOINT",
-    "GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS",
-    "GATEWAY_RELAY_PLATFORMS", "GATEWAY_RELAY_BOT_IDS",
-    "GATEWAY_RELAY_ROUTE_KEYS", "GATEWAY_RELAY_INSTANCE_ID",
-    "GATEWAY_RELAY_WAKE_URL", "GATEWAY_RELAY_DISPLAY_NAME",
-})
+_GLOBAL_ENV_EXACT = frozenset(
+    {
+        # Hermes runtime / deployment
+        "HERMES_HOME",
+        "HERMES_PROFILE",
+        "HERMES_GATEWAY_LOCK_DIR",
+        "HERMES_MAX_ITERATIONS",
+        "HERMES_API_TIMEOUT",
+        "HERMES_REDACT_SECRETS",
+        "HERMES_NOUS_TIMEOUT_SECONDS",
+        "_HERMES_GATEWAY",
+        # Managed-scope bootstrap: launch-only (see hermes_constants.LAUNCH_ONLY_ENV_KEYS) —
+        # every process must resolve the SAME directory or a routed child silently loses
+        # administrator policy, so it is never residue and never profile-scoped (#135200).
+        "HERMES_MANAGED_DIR",
+        # OS / interpreter
+        "PATH",
+        "HOME",
+        "USER",
+        "LANG",
+        "LC_ALL",
+        "TZ",
+        "PWD",
+        "SHELL",
+        "TMPDIR",
+        "VIRTUAL_ENV",
+        "PYTHONPATH",
+        "SSL_CERT_FILE",
+        # Kanban paths (per-board, not per-profile-secret)
+        "HERMES_KANBAN_DB",
+        "HERMES_KANBAN_WORKSPACES_ROOT",
+        "HERMES_KANBAN_BOARD",
+        # API-server LISTENER settings — deployment config (compose/systemd env),
+        # which the scoped runner reload must keep seeing or containers silently
+        # lose the api_server platform. API_SERVER_KEY is a credential: NOT here.
+        # See #64674, #69379.
+        "API_SERVER_ENABLED",
+        "API_SERVER_HOST",
+        "API_SERVER_PORT",
+        "API_SERVER_CORS_ORIGINS",
+        # Relay-connector ROUTING stamps injected by managed deploys. Every reader
+        # (gateway.config, relay_url()/registration/self-provision) must resolve
+        # the SAME value or the adapter registers while the platform is absent
+        # from config. GATEWAY_RELAY_SECRET/_ID/_DELIVERY_KEY and IDP_* are auth
+        # material and deliberately stay profile-scoped.
+        "GATEWAY_RELAY_URL",
+        "GATEWAY_RELAY_ENDPOINT",
+        "GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS",
+        "GATEWAY_RELAY_PLATFORMS",
+        "GATEWAY_RELAY_BOT_IDS",
+        "GATEWAY_RELAY_ROUTE_KEYS",
+        "GATEWAY_RELAY_INSTANCE_ID",
+        "GATEWAY_RELAY_WAKE_URL",
+        "GATEWAY_RELAY_DISPLAY_NAME",
+    }
+)
 _GLOBAL_ENV_PREFIXES = (
     "HERMES_KANBAN_",
-    "HERMES_TELEGRAM_",   # tuning knobs (batch delays, fallback toggles) — NOT the token
-    "TERMINAL_",          # terminal/sandbox backend settings
+    "HERMES_TELEGRAM_",  # tuning knobs (batch delays, fallback toggles) — NOT the token
+    "TERMINAL_",  # terminal/sandbox backend settings
 )
 
 
 def is_global_env(name: str) -> bool:
     """True for genuinely process-global (non-profile-secret) env vars."""
     # is_launch_only_env_key case-folds: Windows env names (#135200).
-    return (name in _GLOBAL_ENV_EXACT or name.startswith(_GLOBAL_ENV_PREFIXES)
-            or hermes_constants.is_launch_only_env_key(name))
+    return (
+        name in _GLOBAL_ENV_EXACT
+        or name.startswith(_GLOBAL_ENV_PREFIXES)
+        or hermes_constants.is_launch_only_env_key(name)
+    )
 
 
 def is_process_home(hermes_home: Path) -> bool:
@@ -78,7 +105,9 @@ def is_process_home(hermes_home: Path) -> bool:
     (#145022). A moved home goes through ``reset_hermes_home_key_cache()``."""
     try:
         own = hermes_constants.get_routing_process_hermes_home()
-        return hermes_constants.hermes_home_key(hermes_home) == hermes_constants.hermes_home_key(own)
+        return hermes_constants.hermes_home_key(
+            hermes_home
+        ) == hermes_constants.hermes_home_key(own)
     except OSError:
         return False
 
@@ -130,10 +159,16 @@ def invalidate_env_file_cache(env_path: Optional[Path] = None) -> None:
 
 def _parse_env_text(text: str) -> dict[str, str]:
     """Tokenize already-read ``.env`` text with the loader's own tokenizer. See :func:`load_env_file`."""
-    return {name: value for name, value in _dotenv_parser.parse_dotenv_text(text) if value is not None}
+    return {
+        name: value
+        for name, value in _dotenv_parser.parse_dotenv_text(text)
+        if value is not None
+    }
 
 
-def load_env_file(env_path: Path, *, for_overwrite_check: bool = False) -> dict[str, str]:
+def load_env_file(
+    env_path: Path, *, for_overwrite_check: bool = False
+) -> dict[str, str]:
     """THE ``.env`` tokenizer: every reader (profile scope, ``hermes_cli.config.load_env``, the dashboard
     scrub, skill secret capture, managed .env, setup prompts) parses through here so no two boundaries
     disagree on which keys/values a file defines. Dict only — never touches ``os.environ``. The text is
@@ -153,7 +188,9 @@ def load_env_file(env_path: Path, *, for_overwrite_check: bool = False) -> dict[
     returns a fresh dict, so a caller may change what it gets back.
     """
     key = str(env_path)
-    if not for_overwrite_check and profiles_run_elsewhere.home_runs_elsewhere(Path(env_path).parent):
+    if not for_overwrite_check and profiles_run_elsewhere.home_runs_elsewhere(
+        Path(env_path).parent
+    ):
         return {}
     try:
         with open(env_path, "rb") as handle:

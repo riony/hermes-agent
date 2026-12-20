@@ -41,7 +41,9 @@ def active_memory_provider(config: Optional[dict]) -> Optional[str]:
     return name
 
 
-def clone_memory_provider_config(source_dir: Path, profile_dir: Path, provider: Optional[str]) -> bool:
+def clone_memory_provider_config(
+    source_dir: Path, profile_dir: Path, provider: Optional[str]
+) -> bool:
     """Copy ``<provider>/`` and/or ``<provider>.json`` from *source_dir* into *profile_dir* when
     present. Files land owner-only like ``.env``: they can hold an API key. Returns True when
     anything was copied."""
@@ -70,6 +72,7 @@ def _load_config_dict(profile_dir: Path) -> Optional[dict]:
     """A profile's config.yaml mapping read through the config backend; None when absent or unreadable."""
     from hermes_yaml import YAMLError
     from hermes_cli.config_backend import read_config_doc
+
     try:
         data = read_config_doc(profile_dir / "config.yaml") or {}
     # FileNotFoundError included (no config). ValueError: the YAML constructors raise it bare for
@@ -94,7 +97,9 @@ def _names_external_provider(profile_dir: Path) -> bool:
     return False
 
 
-def notify_memory_provider(profile_dir: Path, call: Callable[[MemoryProvider], None]) -> None:
+def notify_memory_provider(
+    profile_dir: Path, call: Callable[[MemoryProvider], None]
+) -> None:
     """Run ``call`` on the memory provider *profile_dir*'s config selects, with that profile's home AND
     its own secrets bound (a profile lifecycle hook): ``get_secret`` reads the target profile's
     ``.env`` and never falls back to the caller's environment for a key it lacks. No
@@ -113,24 +118,40 @@ def notify_memory_provider(profile_dir: Path, call: Callable[[MemoryProvider], N
         from agent.secret_scope import build_profile_secret_scope, set_secret_scope
         from hermes_cli.plugin_isolation import transient_plugin_host
         from plugins.memory import load_memory_provider
+
         # Secrets first: the effective config (managed scope, ``${VAR}`` refs) expands through them.
         # Its configured secret sources too (1Password etc.); a brand-new profile was never hydrated.
         from hermes_cli.env_loader import hydrate_profile_secret_sources
+
         hydrate_profile_secret_sources(profile_dir)
-        secret_token = set_secret_scope(build_profile_secret_scope(profile_dir), profile_home=str(profile_dir))
+        secret_token = set_secret_scope(
+            build_profile_secret_scope(profile_dir), profile_home=str(profile_dir)
+        )
         from hermes_cli.config import load_config_readonly
+
         name = active_memory_provider(load_config_readonly())
         if not name:
             return
         with transient_plugin_host() as manager:
-            provider = load_memory_provider(name, register_skills=False, manager=manager)
+            provider = load_memory_provider(
+                name, register_skills=False, manager=manager
+            )
             if provider is not None:
                 call(provider)
-    except (Exception, SystemExit):  # ConfigBackendUnavailable is a SystemExit; a plugin may sys.exit
-        logger.warning("memory provider %r: profile hook failed for %s", name, profile_dir, exc_info=True)
+    except (
+        Exception,
+        SystemExit,
+    ):  # ConfigBackendUnavailable is a SystemExit; a plugin may sys.exit
+        logger.warning(
+            "memory provider %r: profile hook failed for %s",
+            name,
+            profile_dir,
+            exc_info=True,
+        )
     finally:
         if secret_token is not None:
             from agent.secret_scope import reset_secret_scope
+
             reset_secret_scope(secret_token)
         reset_hermes_home_override(home_token)
 
@@ -138,6 +159,9 @@ def notify_memory_provider(profile_dir: Path, call: Callable[[MemoryProvider], N
 def cloned_memory_provider(profile_dir: Path) -> Optional[str]:
     """Name of the external provider whose config *profile_dir* now carries, for the CLI notice."""
     provider = active_memory_provider(_load_config_dict(profile_dir))
-    if provider and ((profile_dir / provider).is_dir() or (profile_dir / f"{provider}.json").is_file()):
+    if provider and (
+        (profile_dir / provider).is_dir()
+        or (profile_dir / f"{provider}.json").is_file()
+    ):
         return provider
     return None

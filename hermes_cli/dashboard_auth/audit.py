@@ -2,6 +2,7 @@
 per line. Token-like fields are stripped before serialisation so refresh tokens / JWTs never
 reach disk. Minimal import surface (no ``hermes_constants`` at import time) so early-loading
 middleware can import it."""
+
 from __future__ import annotations
 
 import datetime as _dt
@@ -28,13 +29,24 @@ _MAX_BYTES = 5 * 1024 * 1024
 _BACKUP_COUNT = 3
 
 # Field names that must never appear in the log raw; matching kwargs are dropped.
-_REDACTED_FIELDS: frozenset = frozenset({
-    "access_token", "refresh_token", "code", "code_verifier",
-    "state", "ticket", "cookie", "Authorization", "authorization"})
+_REDACTED_FIELDS: frozenset = frozenset(
+    {
+        "access_token",
+        "refresh_token",
+        "code",
+        "code_verifier",
+        "state",
+        "ticket",
+        "cookie",
+        "Authorization",
+        "authorization",
+    }
+)
 
 
 class AuditEvent(enum.Enum):
     """Event types; values are the literal ``event`` field on the JSON line."""
+
     LOGIN_START = "login_start"
     LOGIN_SUCCESS = "login_success"
     LOGIN_FAILURE = "login_failure"
@@ -60,6 +72,7 @@ class AuditEvent(enum.Enum):
 def _resolve_log_path() -> Path:
     """Lazy leaf import: honours profile overrides + the native-Windows ``%LOCALAPPDATA%`` fallback."""
     from hermes_constants import get_hermes_home
+
     return get_hermes_home() / "logs" / "dashboard-auth.log"
 
 
@@ -72,7 +85,7 @@ def _bounded_value(value: Any) -> Any:
     if not isinstance(value, (str, int, float, bool, type(None))):
         value = repr(value)
     if isinstance(value, str) and len(value) > _MAX_FIELD_LENGTH:
-        return value[:_MAX_FIELD_LENGTH - len(_TRUNCATION_MARKER)] + _TRUNCATION_MARKER
+        return value[: _MAX_FIELD_LENGTH - len(_TRUNCATION_MARKER)] + _TRUNCATION_MARKER
     return value
 
 
@@ -103,7 +116,12 @@ def audit_log(event: AuditEvent, **fields: Any) -> None:
         entry = {
             "ts": _dt.datetime.now(_dt.UTC).isoformat(),
             "event": event.value,
-            **{k: _bounded_value(v) for k, v in fields.items() if k not in _REDACTED_FIELDS}}
+            **{
+                k: _bounded_value(v)
+                for k, v in fields.items()
+                if k not in _REDACTED_FIELDS
+            },
+        }
         line = json.dumps(entry, separators=(",", ":")) + "\n"
         line_bytes = line.encode("utf-8")
         path = _resolve_log_path()

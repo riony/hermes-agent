@@ -2,6 +2,7 @@
 one-use ticket each browser socket dial mints (``/api/webapp/socket-ticket?socket=`` for
 ``/api/ws`` on this same origin, the host terminal and each voice stream), and the one-use
 handoffs (child window, auto-opened launch tab) for the private, loopback Webapp session."""
+
 from __future__ import annotations
 
 import json
@@ -20,9 +21,17 @@ from gateway.platforms._shared import loopback_peer_uid
 from hermes_cli.dashboard_auth.request_utils import _http_origin
 from hermes_cli.web_server_surface import policy, private_launch
 from hermes_cli.web_session_sockets import (
-    BatchTicketParseError, GATEWAY_SOCKET, HOST_TERMINAL_SOCKET, MAX_BATCH_TICKET_BODY_BYTES,
-    PLUGIN_SOCKET, RELAY_SOCKET, SPEAK_STREAM_SOCKET, TRANSCRIBE_STREAM_SOCKET,
-    parse_socket_ticket_batch, validate_plugin_id)
+    BatchTicketParseError,
+    GATEWAY_SOCKET,
+    HOST_TERMINAL_SOCKET,
+    MAX_BATCH_TICKET_BODY_BYTES,
+    PLUGIN_SOCKET,
+    RELAY_SOCKET,
+    SPEAK_STREAM_SOCKET,
+    TRANSCRIBE_STREAM_SOCKET,
+    parse_socket_ticket_batch,
+    validate_plugin_id,
+)
 
 _log = logging.getLogger("hermes_cli.web_server")
 router = APIRouter()
@@ -33,7 +42,11 @@ _MAX_WINDOW_TICKETS = 128
 _ticket_lock = threading.Lock()
 #: Who a socket opened with the loopback session token is (``chat_ws.gateway_ws`` gives a
 #: ``?token=`` socket the same identity, and REST mutations are forwarded as it).
-SESSION_TOKEN_OWNER = {"user_id": "legacy-token-owner", "provider": "session-token", "issuer": ""}
+SESSION_TOKEN_OWNER = {
+    "user_id": "legacy-token-owner",
+    "provider": "session-token",
+    "issuer": "",
+}
 
 
 def _require_private_webapp(request: Request) -> None:
@@ -45,14 +58,22 @@ def _require_private_webapp(request: Request) -> None:
 async def host_terminal_ws(ws: WebSocket) -> None:
     from hermes_cli import web_host_terminal
     from hermes_cli.web_host_terminal_sessions import host_terminal
-    from hermes_cli.web_server_chat import _PTY_BRIDGE_AVAILABLE, PtyUnavailableError, _pty_fail, _ws_gate
+    from hermes_cli.web_server_chat import (
+        _PTY_BRIDGE_AVAILABLE,
+        PtyUnavailableError,
+        _pty_fail,
+        _ws_gate,
+    )
 
     gate = await _ws_gate(ws, HOST_TERMINAL_SOCKET)
     if gate is None:
         return
     peer, mode, cred = gate
     if not web_host_terminal.request_allowed():
-        await ws.close(code=4403, reason="host terminal requires an authenticated or loopback listener")
+        await ws.close(
+            code=4403,
+            reason="host terminal requires an authenticated or loopback listener",
+        )
         return
     # A ticket offered as a subprotocol (native Desktop's dial) selects the stable public one; the
     # ticket-bearing protocol is never reflected back.
@@ -60,7 +81,12 @@ async def host_terminal_ws(ws: WebSocket) -> None:
     _log.info("host terminal accepted peer=%s mode=%s cred=%s", peer, mode, cred)
     if not _PTY_BRIDGE_AVAILABLE:
         await _pty_fail(
-            ws, PtyUnavailableError("Pseudo-terminal support is not installed on this host."), surface="Terminal")
+            ws,
+            PtyUnavailableError(
+                "Pseudo-terminal support is not installed on this host."
+            ),
+            surface="Terminal",
+        )
         return
     await host_terminal(ws)
 
@@ -73,11 +99,16 @@ def _mint_handoff_ticket(state, ttl: float, *, launch: bool) -> str:
     now = time.monotonic()
     with _ticket_lock:
         tickets = getattr(state, "webapp_window_tickets", {})
-        tickets = {key: value for key, value in tickets.items()
-                   if value[0] > now and browser_credential.is_current(value[1])}
+        tickets = {
+            key: value
+            for key, value in tickets.items()
+            if value[0] > now and browser_credential.is_current(value[1])
+        }
         state.webapp_window_tickets = tickets
         if len(tickets) >= _MAX_WINDOW_TICKETS:
-            raise HTTPException(429, "Too many pending Webapp windows; try again shortly")
+            raise HTTPException(
+                429, "Too many pending Webapp windows; try again shortly"
+            )
         ticket = secrets.token_urlsafe(32)
         tickets[ticket] = (now + ttl, browser_credential.generation(), launch)
     return ticket
@@ -129,7 +160,10 @@ def _peer_is_server_user(request: Request, platform: str = sys.platform) -> bool
     client, server = request.client, request.scope.get("server")
     if client is None or not server:
         return False
-    return loopback_peer_uid((client.host, client.port), (server[0], server[1])) == os.getuid()  # windows-footgun: ok — Linux-only branch
+    return (
+        loopback_peer_uid((client.host, client.port), (server[0], server[1]))
+        == os.getuid()
+    )  # windows-footgun: ok — Linux-only branch
 
 
 @router.post("/api/webapp/window-ticket")
@@ -138,7 +172,9 @@ async def issue_window_ticket(request: Request):
 
     _require_private_webapp(request)
     _require_token(request)
-    ticket = _mint_handoff_ticket(request.app.state, WINDOW_TICKET_TTL_SECONDS, launch=False)
+    ticket = _mint_handoff_ticket(
+        request.app.state, WINDOW_TICKET_TTL_SECONDS, launch=False
+    )
     return JSONResponse({"ticket": ticket}, headers={"Cache-Control": "no-store"})
 
 
@@ -148,21 +184,34 @@ def _ticket_principal(request: Request) -> tuple[dict, str | None]:
     token it presented (``None`` for a provisioned ``HERMES_DASHBOARD_SESSION_TOKEN``)."""
     session = getattr(request.state, "session", None)
     if session is not None:
-        return {"user_id": session.user_id, "provider": session.provider,
-                "issuer": getattr(session, "issuer", "") or ""}, None
+        return {
+            "user_id": session.user_id,
+            "provider": session.provider,
+            "issuer": getattr(session, "issuer", "") or "",
+        }, None
     if not getattr(request.app.state, "auth_required", False):
         from hermes_cli import web_server
         from hermes_cli.web_server_boundary import loopback_browser_token
+
         if web_server._has_valid_session_token(request):
             return dict(SESSION_TOKEN_OWNER), loopback_browser_token(
-                request, web_server._SESSION_TOKEN, web_server._SESSION_HEADER_NAME)
+                request, web_server._SESSION_TOKEN, web_server._SESSION_HEADER_NAME
+            )
     raise HTTPException(status_code=401, detail="Unauthorized")
 
 
-def mint_socket_ticket(identity: dict, socket: str, *, session_token: str | None = None,
-                       sign_in: str | None = None, profile_home: str | None = None,
-                       plugin: str | None = None, remote_profile: str | None = None,
-                       connection_id: str | None = None, portal_token: str | None = None) -> str:
+def mint_socket_ticket(
+    identity: dict,
+    socket: str,
+    *,
+    session_token: str | None = None,
+    sign_in: str | None = None,
+    profile_home: str | None = None,
+    plugin: str | None = None,
+    remote_profile: str | None = None,
+    connection_id: str | None = None,
+    portal_token: str | None = None,
+) -> str:
     """A one-use ticket that opens only *socket* (``web_session_sockets.GATEWAY_SOCKET``,
     ``HOST_TERMINAL_SOCKET``, ``PLUGIN_SOCKET``, ``RELAY_SOCKET`` or one of ``AUDIO_SOCKETS``) as
     *identity*. Minted with *session_token*, or by a login whose sign-in binding was checked against
@@ -193,8 +242,12 @@ def mint_socket_ticket(identity: dict, socket: str, *, session_token: str | None
         extra["connection_id"] = connection_id
     if portal_token:
         extra["portal_token"] = portal_token
-    return mint_ticket(user_id=identity["user_id"], provider=identity["provider"],
-                       issuer=identity.get("issuer", ""), extra=extra)
+    return mint_ticket(
+        user_id=identity["user_id"],
+        provider=identity["provider"],
+        issuer=identity.get("issuer", ""),
+        extra=extra,
+    )
 
 
 def _relay_portal_token(request: Request, socket: str) -> str | None:
@@ -202,19 +255,37 @@ def _relay_portal_token(request: Request, socket: str) -> str | None:
     socket, or off a Hermes Cloud machine."""
     from hermes_cli.cloud_agents.passes import actor_of
 
-    return (actor_of(getattr(request.state, "session", None)) or None) if socket == RELAY_SOCKET else None
+    return (
+        (actor_of(getattr(request.state, "session", None)) or None)
+        if socket == RELAY_SOCKET
+        else None
+    )
 
 
-def _socket_ticket_response(request: Request, identity: dict, socket: str, session_token: str | None,
-                            profile_home: str | None = None, plugin: str | None = None,
-                            remote_profile: str | None = None,
-                            connection_id: str | None = None) -> JSONResponse:
+def _socket_ticket_response(
+    request: Request,
+    identity: dict,
+    socket: str,
+    session_token: str | None,
+    profile_home: str | None = None,
+    plugin: str | None = None,
+    remote_profile: str | None = None,
+    connection_id: str | None = None,
+) -> JSONResponse:
     from hermes_cli.dashboard_auth.ws_tickets import TTL_SECONDS
     from hermes_cli.webapp_sign_in import sign_in_of
 
-    ticket = mint_socket_ticket(identity, socket, session_token=session_token, sign_in=sign_in_of(request),
-                                profile_home=profile_home, plugin=plugin, remote_profile=remote_profile,
-                                connection_id=connection_id, portal_token=_relay_portal_token(request, socket))
+    ticket = mint_socket_ticket(
+        identity,
+        socket,
+        session_token=session_token,
+        sign_in=sign_in_of(request),
+        profile_home=profile_home,
+        plugin=plugin,
+        remote_profile=remote_profile,
+        connection_id=connection_id,
+        portal_token=_relay_portal_token(request, socket),
+    )
     payload: dict[str, object] = {"ticket": ticket, "ttl_seconds": TTL_SECONDS}
     if plugin is not None:
         payload["plugin"] = plugin
@@ -235,6 +306,7 @@ SOCKET_TICKETS: dict[str, tuple[str, bool]] = {
     RELAY_SOCKET: ("gateway_connections", False),
     PLUGIN_SOCKET: ("gateway_ticket", True),
 }
+
 
 async def _read_bounded_body(request: Request, limit: int) -> bytes:
     """Read *request*'s body up to *limit* bytes, answering 413 before buffering past it."""
@@ -271,12 +343,19 @@ def _check_socket_surface(request: Request, socket: str) -> bool:
         raise HTTPException(400, "Unknown socket")
     surface, checks_profile = SOCKET_TICKETS[socket]
     if not getattr(policy(request.app.state), surface):
-        raise HTTPException(404, f"Webapp {socket} tickets are unavailable on this surface")
+        raise HTTPException(
+            404, f"Webapp {socket} tickets are unavailable on this surface"
+        )
     return checks_profile
 
 
-def _ticket_scope(socket: str, checks_profile: bool, profile: str | None, plugin: str | None,
-                  connection_id: str | None) -> dict:
+def _ticket_scope(
+    socket: str,
+    checks_profile: bool,
+    profile: str | None,
+    plugin: str | None,
+    connection_id: str | None,
+) -> dict:
     """What one *socket* ticket is bound to (``mint_socket_ticket``'s scope keywords), validated:
     400/404 for a plugin, connection or profile the ticket cannot answer for."""
     from hermes_cli.config import get_process_hermes_home
@@ -289,13 +368,17 @@ def _ticket_scope(socket: str, checks_profile: bool, profile: str | None, plugin
         if validated_plugin is None:
             raise HTTPException(400, "Invalid plugin id")
     elif plugin is not None:
-        raise HTTPException(400, "Plugin scope is only valid for plugin and relay tickets")
+        raise HTTPException(
+            400, "Plugin scope is only valid for plugin and relay tickets"
+        )
     profile_home = None
     remote_profile: str | None = None
     validated_connection: str | None = None
     if checks_profile:
         if connection_id is not None:
-            raise HTTPException(400, "Connection scope is only valid for relayed plugin tickets")
+            raise HTTPException(
+                400, "Connection scope is only valid for relayed plugin tickets"
+            )
         if socket == PLUGIN_SOCKET:
             if profile is not None and not _is_current_profile(profile):
                 _name, home = _cron_profile_home(profile)
@@ -310,7 +393,12 @@ def _ticket_scope(socket: str, checks_profile: bool, profile: str | None, plugin
         from hermes_cli.profiles import normalize_profile_name, validate_profile_name
 
         trimmed_conn = (connection_id or "").strip()
-        if not trimmed_conn or trimmed_conn == "local" or len(trimmed_conn) > 128 or any(c in "/\\?#" for c in trimmed_conn):
+        if (
+            not trimmed_conn
+            or trimmed_conn == "local"
+            or len(trimmed_conn) > 128
+            or any(c in "/\\?#" for c in trimmed_conn)
+        ):
             raise HTTPException(400, "Invalid connection id")
         validated_connection = trimmed_conn
         raw_profile = (profile or "").strip()
@@ -324,14 +412,25 @@ def _ticket_scope(socket: str, checks_profile: bool, profile: str | None, plugin
         else:
             remote_profile = ""
     elif connection_id is not None:
-        raise HTTPException(400, "Connection scope is only valid for relayed plugin tickets")
-    return {"profile_home": profile_home, "plugin": validated_plugin, "remote_profile": remote_profile,
-            "connection_id": validated_connection}
+        raise HTTPException(
+            400, "Connection scope is only valid for relayed plugin tickets"
+        )
+    return {
+        "profile_home": profile_home,
+        "plugin": validated_plugin,
+        "remote_profile": remote_profile,
+        "connection_id": validated_connection,
+    }
 
 
 @router.post("/api/webapp/socket-ticket")
-async def issue_socket_ticket(request: Request, socket: str = "", profile: str | None = None,
-                              plugin: str | None = None, connection_id: str | None = None):
+async def issue_socket_ticket(
+    request: Request,
+    socket: str = "",
+    profile: str | None = None,
+    plugin: str | None = None,
+    connection_id: str | None = None,
+):
     """The browser's one-use ticket for one dial of *socket* on this same origin: ``gateway`` for
     ``/api/ws`` (also offered as the ``hermes-gateway-ticket.`` subprotocol), ``host-terminal`` for
     ``/api/host-terminal``, ``speak-stream`` and ``transcribe-stream`` for ``/api/audio/<name>``,
@@ -354,29 +453,54 @@ async def issue_socket_ticket(request: Request, socket: str = "", profile: str |
         checks_profile = _check_socket_surface(request, socket)
         identity, session_token = _ticket_principal(request)
         scope = _ticket_scope(socket, checks_profile, profile, plugin, connection_id)
-        return _socket_ticket_response(request, identity, socket, session_token, **scope)
+        return _socket_ticket_response(
+            request, identity, socket, session_token, **scope
+        )
     if plugin is not None or connection_id is not None:
-        raise HTTPException(400, "Plugin and connection scopes are minted one ticket per request")
+        raise HTTPException(
+            400, "Plugin and connection scopes are minted one ticket per request"
+        )
     checks = {name: _check_socket_surface(request, name) for name in names}
     identity, session_token = _ticket_principal(request)
     # Every name is validated before the first ticket exists: a refused batch mints nothing.
-    scopes = {name: _ticket_scope(name, checks[name], profile, None, None) for name in checks}
+    scopes = {
+        name: _ticket_scope(name, checks[name], profile, None, None) for name in checks
+    }
     return _batch_ticket_response(request, identity, session_token, names, scopes)
 
 
-def _batch_ticket_response(request: Request, identity: dict, session_token: str | None, names: list[str],
-                           scopes: dict[str, dict]) -> JSONResponse:
+def _batch_ticket_response(
+    request: Request,
+    identity: dict,
+    session_token: str | None,
+    names: list[str],
+    scopes: dict[str, dict],
+) -> JSONResponse:
     """One ``mint_socket_ticket`` per named socket, in order: batching is the round trip, never the
     credential — each is the same single-use ticket the single form mints, with its own grant."""
     from hermes_cli.dashboard_auth.ws_tickets import TTL_SECONDS
     from hermes_cli.webapp_sign_in import sign_in_of
 
     sign_in = sign_in_of(request)
-    tickets = [{"socket": name, "ticket": mint_socket_ticket(identity, name, session_token=session_token,
-                                                              sign_in=sign_in, portal_token=_relay_portal_token(request, name),
-                                                              **scopes[name]),
-                "ttl_seconds": TTL_SECONDS} for name in names]
-    return JSONResponse({"tickets": tickets, "ttl_seconds": TTL_SECONDS}, headers={"Cache-Control": "no-store"})
+    tickets = [
+        {
+            "socket": name,
+            "ticket": mint_socket_ticket(
+                identity,
+                name,
+                session_token=session_token,
+                sign_in=sign_in,
+                portal_token=_relay_portal_token(request, name),
+                **scopes[name],
+            ),
+            "ttl_seconds": TTL_SECONDS,
+        }
+        for name in names
+    ]
+    return JSONResponse(
+        {"tickets": tickets, "ttl_seconds": TTL_SECONDS},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.post("/webapp/window-session")
@@ -407,9 +531,15 @@ async def redeem_window_ticket(request: Request):
             entry = None
         elif entry is not None:
             del tickets[ticket]
-    token = browser_credential.current_if(entry[1]) if entry is not None and entry[0] > time.monotonic() else None
+    token = (
+        browser_credential.current_if(entry[1])
+        if entry is not None and entry[0] > time.monotonic()
+        else None
+    )
     if token is None:
-        raise HTTPException(403, "Webapp window link expired or was already used; open a new window")
+        raise HTTPException(
+            403, "Webapp window link expired or was already used; open a new window"
+        )
     return JSONResponse({"token": token}, headers={"Cache-Control": "no-store"})
 
 
@@ -445,7 +575,9 @@ if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
 """
 
 
-def _handoff_page(request: Request, title: str, status: str, script: str) -> HTMLResponse:
+def _handoff_page(
+    request: Request, title: str, status: str, script: str
+) -> HTMLResponse:
     """Credential-free, uncached page whose only script is *script* (``__BASE_PATH__`` bound)."""
     from hermes_cli.web_server_dashboard import _normalise_prefix
 
@@ -472,8 +604,17 @@ async def launch_page(request: Request):
     from hermes_cli.web_server_surface import surface
 
     _require_private_webapp(request)
-    command = "hermes webapp" if surface(request.app.state) == "webapp" else "hermes dashboard"
-    return _handoff_page(request, "Opening Hermes", "Opening Hermes…", _LAUNCH_SCRIPT.replace("__COMMAND__", command))
+    command = (
+        "hermes webapp"
+        if surface(request.app.state) == "webapp"
+        else "hermes dashboard"
+    )
+    return _handoff_page(
+        request,
+        "Opening Hermes",
+        "Opening Hermes…",
+        _LAUNCH_SCRIPT.replace("__COMMAND__", command),
+    )
 
 
 # No credential appears in this public page or in its URL. The fragment
@@ -535,4 +676,6 @@ if (!/^[a-f0-9-]{36}$/.test(id)) {
 @router.get("/webapp/window")
 async def child_window_page(request: Request):
     _require_private_webapp(request)
-    return _handoff_page(request, "Opening Hermes", "Authorizing this Hermes window…", _WINDOW_SCRIPT)
+    return _handoff_page(
+        request, "Opening Hermes", "Authorizing this Hermes window…", _WINDOW_SCRIPT
+    )

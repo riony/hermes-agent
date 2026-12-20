@@ -15,7 +15,10 @@ from typing import Any, Callable, Optional
 
 
 def same_dir_workspace(
-    kind: Optional[str], path: Optional[str], other_kind: Optional[str], other_path: Optional[str],
+    kind: Optional[str],
+    path: Optional[str],
+    other_kind: Optional[str],
+    other_path: Optional[str],
 ) -> bool:
     """True when both workspaces are ``dir`` at absolute, canonically equal paths."""
     if not (kind == other_kind == "dir" and path and other_path):
@@ -36,8 +39,11 @@ def _slug_or_none(_pdb: Any, value: str) -> Optional[str]:
 
 
 def project_from_source_task(
-    source_task: Any, _pdb: Any, project_id: str,
-    child_workspace_kind: Optional[str], child_workspace_path: Optional[str],
+    source_task: Any,
+    _pdb: Any,
+    project_id: str,
+    child_workspace_kind: Optional[str],
+    child_workspace_path: Optional[str],
 ) -> tuple[Any, Optional[str]]:
     """``(Project, repo)`` recovered from *source_task*, or ``(None, None)`` when it is not a
     qualified project task for this child.
@@ -51,37 +57,55 @@ def project_from_source_task(
     if source_task.workspace_kind == "dir":
         slug = _slug_or_none(_pdb, project_id)
         if slug is None or not same_dir_workspace(
-                source_task.workspace_kind, source_task.workspace_path,
-                child_workspace_kind, child_workspace_path):
+            source_task.workspace_kind,
+            source_task.workspace_path,
+            child_workspace_kind,
+            child_workspace_path,
+        ):
             return None, None
-        return _pdb.Project(id=project_id, slug=slug, name=slug, created_at=0,
-                            primary_path=str(source_task.workspace_path)), None
+        return _pdb.Project(
+            id=project_id,
+            slug=slug,
+            name=slug,
+            created_at=0,
+            primary_path=str(source_task.workspace_path),
+        ), None
     if not (source_task.workspace_kind == "worktree" and source_task.workspace_path):
         return None, None
     source_path = Path(source_task.workspace_path)
-    if not (source_path.is_absolute() and source_path.name == source_task.id
-            and source_path.parent.name == ".worktrees"):
+    if not (
+        source_path.is_absolute()
+        and source_path.name == source_task.id
+        and source_path.parent.name == ".worktrees"
+    ):
         return None, None
     slug = None
     if source_task.branch_name:
         prefix, separator, leaf = source_task.branch_name.partition("/")
-        if separator and (leaf == source_task.id or leaf.startswith(f"{source_task.id}-")):
+        if separator and (
+            leaf == source_task.id or leaf.startswith(f"{source_task.id}-")
+        ):
             slug = _slug_or_none(_pdb, prefix)
     slug = slug or _slug_or_none(_pdb, project_id)
     if slug is None:
         return None, None
     project_repo = str(source_path.parent.parent)
-    return _pdb.Project(id=project_id, slug=slug, name=slug, created_at=0,
-                        primary_path=project_repo), project_repo
+    return _pdb.Project(
+        id=project_id, slug=slug, name=slug, created_at=0, primary_path=project_repo
+    ), project_repo
 
 
-def board_project_link(read_meta: Callable[[Optional[str]], dict], board: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+def board_project_link(
+    read_meta: Callable[[Optional[str]], dict], board: Optional[str]
+) -> tuple[Optional[str], Optional[str]]:
     """``(project_id, owning agent)`` a board scopes new tasks to; ``(None, None)`` when unscoped or
     its metadata is unreadable. The owner is None on boards made before it was recorded."""
     with contextlib.suppress(OSError, ValueError):
         meta = read_meta(board)
         project_id = (meta.get("project_id") or "").strip() or None
-        return project_id, (project_id and (meta.get("project_profile") or "").strip()) or None
+        return project_id, (
+            project_id and (meta.get("project_profile") or "").strip()
+        ) or None
     return None, None
 
 
@@ -92,7 +116,8 @@ class MissingProjectOwner(ValueError):
     def __init__(self, owner: str, project_id: str):
         super().__init__(
             f"this board's project {project_id!r} belongs to agent {owner!r}, which no longer has it; "
-            "re-point the board's project in its settings")
+            "re-point the board's project in its settings"
+        )
 
 
 def lookup_project(_pdb: Any, project_id: str, owner: Optional[str]) -> Any:

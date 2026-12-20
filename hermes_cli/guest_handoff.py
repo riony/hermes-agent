@@ -31,7 +31,14 @@ from typing import Any, Iterator, Optional
 
 logger = logging.getLogger("hermes_cli.auth")
 
-IDLE, PENDING, RETRYING, CLAIMED, GONE, FAILED = "idle", "pending", "retrying", "claimed", "gone", "failed"
+IDLE, PENDING, RETRYING, CLAIMED, GONE, FAILED = (
+    "idle",
+    "pending",
+    "retrying",
+    "claimed",
+    "gone",
+    "failed",
+)
 _ACTIVE = frozenset({PENDING, RETRYING})
 HANDOFF_FILENAME = "guest_handoff.json"
 CLAIM_TIMEOUT_SECONDS = 10.0
@@ -51,8 +58,11 @@ _FAILURE_COPY = {
 }
 # The service's refusal codes; anything unlisted retries (``_classify``).
 _REFUSALS = {
-    "unknown_token": _GONE, "already_retired": _GONE,
-    "client_not_allowed": _FAIL, "account_locked": _FAIL, "invalid_request": _FAIL,
+    "unknown_token": _GONE,
+    "already_retired": _GONE,
+    "client_not_allowed": _FAIL,
+    "account_locked": _FAIL,
+    "invalid_request": _FAIL,
 }
 
 _records_lock_holder = threading.local()
@@ -72,11 +82,13 @@ def _token_key(anon_token: str) -> str:
 
 def _home_key() -> str:
     from hermes_constants import hermes_home_key
+
     return hermes_home_key()
 
 
 def _records_path() -> Path:
     from hermes_cli.auth_nous import _nous_shared_store_path
+
     return _nous_shared_store_path().with_name(HANDOFF_FILENAME)
 
 
@@ -99,7 +111,13 @@ def _update(path: Path, key: str, change) -> Optional[dict[str, Any]]:
     was written (None: nothing written). The innermost lock: the hook takes it under the auth-store
     locks, and it never holds another lock itself."""
     from hermes_cli.auth import _file_lock, _save_private_json
-    with _file_lock(path.with_suffix(".lock"), _records_lock_holder, 15.0, f"Timed out waiting for {path.name}"):
+
+    with _file_lock(
+        path.with_suffix(".lock"),
+        _records_lock_holder,
+        15.0,
+        f"Timed out waiting for {path.name}",
+    ):
         data = _load(path)
         record = change(data["records"].get(key))
         if record is not None:
@@ -111,11 +129,13 @@ def _update(path: Path, key: str, change) -> Optional[dict[str, Any]]:
 
 # --- The hook: no network, runs under the writer's locks ------------------------------------------
 
+
 def note_store_write(auth_store: dict[str, Any], provider_id: str, state: Any) -> None:
     """``auth._store_provider_state``'s hook: the Nous state the store holds now is the one replaced
     (the profile's own, else the root store's it falls back to)."""
     if provider_id == "nous":
         from hermes_cli.auth import _load_provider_state
+
         note_replacement(_load_provider_state(auth_store, "nous"), state)
 
 
@@ -123,6 +143,7 @@ def note_replacement(previous: Any, new: Any) -> None:
     """Record that a non-guest Nous state replaced the guest *previous*. Idempotent per ``anon_``
     credential; a finished record is never reopened."""
     from hermes_cli.anon_auth import is_guest_state
+
     if not is_guest_state(previous) or is_guest_state(new) or not isinstance(new, dict):
         return
     anon_token = previous.get("anon_token")
@@ -136,48 +157,80 @@ def note_replacement(previous: Any, new: Any) -> None:
 
     def change(record: Optional[dict[str, Any]]) -> dict[str, Any]:
         if record is None:
-            record = {"state": PENDING, "anon_token": anon_token, "attempts": 0, "profiles": [],
-                      "created_at": _iso(_now())}
+            record = {
+                "state": PENDING,
+                "anon_token": anon_token,
+                "attempts": 0,
+                "profiles": [],
+                "created_at": _iso(_now()),
+            }
         if home not in record["profiles"]:
             record["profiles"].append(home)
         return record
 
     record = _update(path, _token_key(anon_token), change)
     if record is not None:
-        logger.info("Nous sign-in replaced the free tier; handoff %s (%s)", record["state"],
-                    _token_key(anon_token)[:8])
+        logger.info(
+            "Nous sign-in replaced the free tier; handoff %s (%s)",
+            record["state"],
+            _token_key(anon_token)[:8],
+        )
 
 
 # --- The runner: outside every lock ---------------------------------------------------------------
 
+
 def _due(record: dict[str, Any], now: float) -> bool:
-    return record.get("state") in _ACTIVE and float(record.get("next_attempt_at") or 0) <= now
+    return (
+        record.get("state") in _ACTIVE
+        and float(record.get("next_attempt_at") or 0) <= now
+    )
 
 
 def drain() -> list[dict[str, Any]]:
     """One attempt for each of this profile's due records; returns their public views. Call it only
     outside the auth-store locks: it sends a request."""
     home, now = _home_key(), _now()
-    due = [key for key, record in _records().items() if home in record.get("profiles", ()) and _due(record, now)]
+    due = [
+        key
+        for key, record in _records().items()
+        if home in record.get("profiles", ()) and _due(record, now)
+    ]
     return [view for key in due if (view := _run_one(_records_path(), key)) is not None]
 
 
 def _run_one(path: Path, key: str) -> Optional[dict[str, Any]]:
     from hermes_cli.auth import get_provider_auth_state
     from hermes_cli.auth_constants import AuthError
+
     try:
         bearer = _bearer()
-    except (AuthError, TimeoutError) as exc:  # a busy store lock defers the move like a missing token
-        logger.info("Free-tier handoff (%s): account token unavailable (%s)", key[:8],
-                    getattr(exc, "code", None) or type(exc).__name__)
+    except (
+        AuthError,
+        TimeoutError,
+    ) as exc:  # a busy store lock defers the move like a missing token
+        logger.info(
+            "Free-tier handoff (%s): account token unavailable (%s)",
+            key[:8],
+            getattr(exc, "code", None) or type(exc).__name__,
+        )
         return None
     record = _update(path, key, _reserve)
     if record is None:
         return None  # another run holds it, or it settled meanwhile
     prior = record["attempts"] - 1
-    outcome, payload, retry_after = _post(record["anon_token"], bearer, get_provider_auth_state("nous") or {})
-    logger.info("Free-tier handoff attempt %d (%s): %s", prior + 1, key[:8], payload.get("error") or outcome)
-    record = _update(path, key, lambda r: _apply(r, outcome, payload, retry_after, prior))
+    outcome, payload, retry_after = _post(
+        record["anon_token"], bearer, get_provider_auth_state("nous") or {}
+    )
+    logger.info(
+        "Free-tier handoff attempt %d (%s): %s",
+        prior + 1,
+        key[:8],
+        payload.get("error") or outcome,
+    )
+    record = _update(
+        path, key, lambda r: _apply(r, outcome, payload, retry_after, prior)
+    )
     if outcome == _CLAIMED and payload.get("cohort_carried") is True:
         _refresh_account_token()
     return public_view(record) if record else None
@@ -189,44 +242,59 @@ def _reserve(record: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     now = _now()
     if record is None or not _due(record, now):
         return None
-    return {**record, "attempts": int(record.get("attempts") or 0) + 1, "last_attempt_at": _iso(now),
-            "next_attempt_at": now + _LEASE_SECONDS}
+    return {
+        **record,
+        "attempts": int(record.get("attempts") or 0) + 1,
+        "last_attempt_at": _iso(now),
+        "next_attempt_at": now + _LEASE_SECONDS,
+    }
 
 
 def _bearer(*, force: bool = False) -> str:
     from hermes_cli import auth
+
     # The resolver's 5 s memo can still hold the guest's token from just before the save.
     with auth._RESOLVE_TOKEN_CACHE_LOCK:
         auth._RESOLVE_TOKEN_CACHE.pop(_home_key(), None)
     if force:
-        return auth.resolve_nous_access_token(timeout_seconds=CLAIM_TIMEOUT_SECONDS,
-                                              refresh_skew_seconds=_FORCE_REFRESH_SKEW)
+        return auth.resolve_nous_access_token(
+            timeout_seconds=CLAIM_TIMEOUT_SECONDS,
+            refresh_skew_seconds=_FORCE_REFRESH_SKEW,
+        )
     return auth.resolve_nous_access_token(timeout_seconds=CLAIM_TIMEOUT_SECONDS)
 
 
 def _refresh_account_token() -> None:
     """The account's token picks up the carried cohort only on its next mint, so mint it now."""
     from hermes_cli.auth_constants import AuthError
+
     try:
         _bearer(force=True)
     except (AuthError, TimeoutError) as exc:
         # The move is already committed. The next token mint can pick up the cohort.
-        logger.info("Free-tier handoff: account token refresh after the move failed: %s",
-                    getattr(exc, "code", None) or type(exc).__name__)
+        logger.info(
+            "Free-tier handoff: account token refresh after the move failed: %s",
+            getattr(exc, "code", None) or type(exc).__name__,
+        )
 
 
-def _post(anon_token: str, bearer: str, account: dict[str, Any]) -> tuple[str, dict[str, Any], Optional[float]]:
+def _post(
+    anon_token: str, bearer: str, account: dict[str, Any]
+) -> tuple[str, dict[str, Any], Optional[float]]:
     from agent.retry_utils import parse_retry_after_seconds
     from hermes_cli.anon_auth import _anon_headers
     from hermes_cli.auth import _nous_portal_base_url, _resolve_verify
     from hermes_cli.auth_constants import httpx
     from hermes_cli.auth_nous import _nous_http_client
+
     verify = _resolve_verify(insecure=None, ca_bundle=None, auth_state=account)
     try:
         with _nous_http_client(CLAIM_TIMEOUT_SECONDS, verify) as client:
             response = client.post(
                 f"{_nous_portal_base_url(account).rstrip('/')}/api/anonymous/claim",
-                headers={**_anon_headers(), "authorization": f"Bearer {bearer}"}, json={"token": anon_token})
+                headers={**_anon_headers(), "authorization": f"Bearer {bearer}"},
+                json={"token": anon_token},
+            )
     except httpx.HTTPError as exc:
         return _RETRY, {"error": "unreachable", "detail": type(exc).__name__}, None
     try:
@@ -234,7 +302,11 @@ def _post(anon_token: str, bearer: str, account: dict[str, Any]) -> tuple[str, d
     except ValueError:
         payload = {}
     payload = payload if isinstance(payload, dict) else {}
-    return _classify(response.status_code, payload), payload, parse_retry_after_seconds(response.headers)
+    return (
+        _classify(response.status_code, payload),
+        payload,
+        parse_retry_after_seconds(response.headers),
+    )
 
 
 def _classify(status: int, payload: dict[str, Any]) -> str:
@@ -243,28 +315,52 @@ def _classify(status: int, payload: dict[str, Any]) -> str:
     return _REFUSALS.get(str(payload.get("error") or ""), _RETRY)
 
 
-def _apply(record: dict[str, Any], outcome: str, payload: dict[str, Any], retry_after: Optional[float],
-           prior_attempts: int) -> dict[str, Any]:
+def _apply(
+    record: dict[str, Any],
+    outcome: str,
+    payload: dict[str, Any],
+    retry_after: Optional[float],
+    prior_attempts: int,
+) -> dict[str, Any]:
     if record["state"] not in _ACTIVE:
         return record  # a finished move stays finished, whatever a late attempt heard
     record = {**record, "error": payload.get("error"), "next_attempt_at": None}
     if outcome == _CLAIMED:
-        connectors = payload.get("connectors") if isinstance(payload.get("connectors"), dict) else None
-        record.update(state=CLAIMED, error=None, result={
-            "account_email": payload.get("account_email"),
-            "destination_org_id": payload.get("destination_org_id"),
-            # A service that does not report what moved (an older one) reads as unknown, never "none".
-            "connectors_kind": (connectors or {}).get("kind") or "unknown",
-            "moved_toolkits": list((connectors or {}).get("moved_toolkits") or []),
-            "dropped_toolkits": list((connectors or {}).get("dropped_toolkits") or []),
-            "cohort_carried": payload.get("cohort_carried") is True})
+        connectors = (
+            payload.get("connectors")
+            if isinstance(payload.get("connectors"), dict)
+            else None
+        )
+        record.update(
+            state=CLAIMED,
+            error=None,
+            result={
+                "account_email": payload.get("account_email"),
+                "destination_org_id": payload.get("destination_org_id"),
+                # A service that does not report what moved (an older one) reads as unknown, never "none".
+                "connectors_kind": (connectors or {}).get("kind") or "unknown",
+                "moved_toolkits": list((connectors or {}).get("moved_toolkits") or []),
+                "dropped_toolkits": list(
+                    (connectors or {}).get("dropped_toolkits") or []
+                ),
+                "cohort_carried": payload.get("cohort_carried") is True,
+            },
+        )
     elif outcome == _GONE:
         # Gone after an earlier attempt is most likely that attempt's lost success.
-        record.update(state=GONE, probably_moved=payload.get("error") == "already_retired" or prior_attempts > 0)
+        record.update(
+            state=GONE,
+            probably_moved=payload.get("error") == "already_retired"
+            or prior_attempts > 0,
+        )
     elif outcome == _FAIL or prior_attempts >= len(_RETRY_DELAYS_SECONDS):
         record.update(state=FAILED)
     else:
-        record.update(state=RETRYING, next_attempt_at=_now() + (retry_after or _RETRY_DELAYS_SECONDS[prior_attempts]))
+        record.update(
+            state=RETRYING,
+            next_attempt_at=_now()
+            + (retry_after or _RETRY_DELAYS_SECONDS[prior_attempts]),
+        )
     if record["state"] in (CLAIMED, GONE):
         record.pop("anon_token", None)  # retired credential: nothing left to retry with
     return record
@@ -287,7 +383,9 @@ def start_worker() -> threading.Thread:
             return _worker_thread
         _worker_stop.clear()
         # health: allow HX012 -- process-wide worker for the process's own profile; it must not inherit the starter's scope
-        _worker_thread = threading.Thread(target=_worker_loop, daemon=True, name="nous-guest-handoff")
+        _worker_thread = threading.Thread(
+            target=_worker_loop, daemon=True, name="nous-guest-handoff"
+        )
         _worker_thread.start()
         return _worker_thread
 
@@ -306,29 +404,38 @@ def stop_worker(timeout: float = 5.0) -> None:
 
 def _worker_loop() -> None:
     from tui_gateway.launch_profile_policy import launch_profile_scope_if_multiplexed
+
     wait = _WORKER_FIRST_TICK_SECONDS
     while not _worker_stop.wait(wait):
         try:
             with launch_profile_scope_if_multiplexed():
                 drain()
         except Exception:
-            logger.warning("Free-tier handoff retry tick failed; the records stay for the next one", exc_info=True)
+            logger.warning(
+                "Free-tier handoff retry tick failed; the records stay for the next one",
+                exc_info=True,
+            )
         wait = _WORKER_INTERVAL_SECONDS
 
 
 # --- Read side: status for the surfaces -----------------------------------------------------------
+
 
 def public_view(record: dict[str, Any]) -> dict[str, Any]:
     """The wire shape the surfaces read; never the credential."""
     result = record.get("result") or {}
     next_at = record.get("next_attempt_at")
     return {
-        "state": record.get("state", IDLE), "account_email": result.get("account_email"),
+        "state": record.get("state", IDLE),
+        "account_email": result.get("account_email"),
         "connectors_kind": result.get("connectors_kind"),
-        "moved_toolkits": result.get("moved_toolkits", []), "dropped_toolkits": result.get("dropped_toolkits", []),
-        "probably_moved": bool(record.get("probably_moved")), "error": record.get("error"),
+        "moved_toolkits": result.get("moved_toolkits", []),
+        "dropped_toolkits": result.get("dropped_toolkits", []),
+        "probably_moved": bool(record.get("probably_moved")),
+        "error": record.get("error"),
         "retry_after": max(0, int(float(next_at) - _now())) if next_at else 0,
-        "updated_at": record.get("updated_at")}
+        "updated_at": record.get("updated_at"),
+    }
 
 
 def handoff_status() -> dict[str, Any]:
@@ -358,7 +465,9 @@ def status_lines(status: dict[str, Any]) -> list[str]:
     kind = status.get("connectors_kind")
     moved_some = kind in ("moved", "swapped") and status.get("moved_toolkits")
     if status.get("state") == CLAIMED and not moved_some and kind != "conflict":
-        lines[0] = f"Signed in as {status.get('account_email') or 'your account'}. {lines[0]}"
+        lines[0] = (
+            f"Signed in as {status.get('account_email') or 'your account'}. {lines[0]}"
+        )
     return lines
 
 
@@ -366,18 +475,26 @@ def result_lines(status: dict[str, Any]) -> list[str]:
     """What a handoff did, for the line after "Signed in as ..." (every sign-in surface) and for
     :func:`status_lines`."""
     from tools.tool_labels import app_title
+
     state = status.get("state")
     where = status.get("account_email") or "your account"
     moved = [app_title(slug) for slug in status.get("moved_toolkits") or []]
     dropped = [app_title(slug) for slug in status.get("dropped_toolkits") or []]
     if state in _ACTIVE:
-        return ["Moving your free-tier apps to this account; Hermes keeps trying in the background."]
+        return [
+            "Moving your free-tier apps to this account; Hermes keeps trying in the background."
+        ]
     if state == FAILED:
         reason = _FAILURE_COPY.get(str(status.get("error") or ""))
-        return ["Your free-tier apps could not be moved." + (f" {reason}" if reason else "")]
+        return [
+            "Your free-tier apps could not be moved." + (f" {reason}" if reason else "")
+        ]
     if state == GONE:
-        return ["Your free-tier apps were probably moved already." if status.get("probably_moved")
-                else "Nothing left to move from the free tier."]
+        return [
+            "Your free-tier apps were probably moved already."
+            if status.get("probably_moved")
+            else "Nothing left to move from the free tier."
+        ]
     if state != CLAIMED:
         return []
     kind = status.get("connectors_kind")
@@ -386,7 +503,9 @@ def result_lines(status: dict[str, Any]) -> list[str]:
     if kind in ("moved", "swapped") and moved:
         lines = [f"Your apps moved to {where}: {', '.join(moved)}."]
     elif kind == "conflict":
-        lines = [f"{where} already had its own apps, so the free-tier apps stayed behind."]
+        lines = [
+            f"{where} already had its own apps, so the free-tier apps stayed behind."
+        ]
     elif kind in ("none", "moved", "swapped"):
         lines = ["There were no free-tier apps to move."]
     else:

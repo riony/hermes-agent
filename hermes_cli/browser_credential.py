@@ -16,6 +16,7 @@ login's binding (``webapp_sign_in.check``). Stores keep the generation, never th
 registered with :func:`on_rotate`: grants that stay in use without being presented again (open
 sockets) end at once, and stores drop what can no longer be redeemed.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -32,6 +33,7 @@ _revokers: dict[str, Callable[[], int]] = {}
 def current() -> str:
     """The browser credential in use now."""
     from hermes_cli import web_server
+
     return web_server._SESSION_TOKEN
 
 

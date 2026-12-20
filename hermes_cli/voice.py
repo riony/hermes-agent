@@ -18,14 +18,30 @@ from typing import Any, Callable, Optional
 # so one config value binds the same shortcut in both runtimes. ``super``/``win``/``windows`` are
 # deliberately absent: prompt_toolkit has no super/meta modifier, so those spellings are TUI-only
 # and normalize to the default (a silent fallback beats a hard startup crash; cli.py warns).
-_VOICE_MOD_ALIASES = {"ctrl": "c-", "control": "c-", "alt": "a-", "option": "a-", "opt": "a-"}
+_VOICE_MOD_ALIASES = {
+    "ctrl": "c-",
+    "control": "c-",
+    "alt": "a-",
+    "option": "a-",
+    "opt": "a-",
+}
 
 # Named keys prompt_toolkit accepts as ``c-<name>`` / ``a-<name>``; aliases collapse to canonical.
 # Aliases collapse to prompt_toolkit's canonical spelling so the same config value binds identically in both
 # runtimes (review round-10 on #19835).
 _VOICE_NAMED_KEYS = {
-    "space": "space", "spc": "space", "enter": "enter", "return": "enter", "ret": "enter", "tab": "tab",
-    "escape": "escape", "esc": "escape", "backspace": "backspace", "bs": "backspace", "delete": "delete", "del": "delete",
+    "space": "space",
+    "spc": "space",
+    "enter": "enter",
+    "return": "enter",
+    "ret": "enter",
+    "tab": "tab",
+    "escape": "escape",
+    "esc": "escape",
+    "backspace": "backspace",
+    "bs": "backspace",
+    "delete": "delete",
+    "del": "delete",
 }
 
 # ``useInputHandlers()`` intercepts ctrl+c/d/l (interrupt/quit/clear) before the voice check, so
@@ -82,7 +98,9 @@ def normalize_voice_record_key_for_prompt_toolkit(raw: Any) -> str:
     if not normalized_mod:
         return _DEFAULT_PT_KEY
     if len(key_token) == 1:
-        reserved = (normalized_mod == "c-" or sys.platform == "darwin") and key_token in _VOICE_RESERVED_CHARS
+        reserved = (
+            normalized_mod == "c-" or sys.platform == "darwin"
+        ) and key_token in _VOICE_RESERVED_CHARS
         return _DEFAULT_PT_KEY if reserved else f"{normalized_mod}{key_token}"
     # Multi-char token must be a known named key; ``ctrl+spcae`` must not pass through as
     # ``c-spcae`` (prompt_toolkit would reject it).
@@ -111,7 +129,11 @@ def format_voice_record_key_for_status(raw: Any) -> str:
 
 
 from speech.voice_mode_transcript import is_voice_stop_phrase, is_whisper_hallucination
-from speech.voice.mode import create_audio_recorder, play_audio_file, transcribe_recording
+from speech.voice.mode import (
+    create_audio_recorder,
+    play_audio_file,
+    transcribe_recording,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +189,9 @@ def _safe_call(cb: Optional[Callable], *args: Any, warn: Optional[str] = None) -
             logger.warning(warn, e)
 
 
-def _transcribe_wav(wav_path: str, fail_msg: str, debug_prefix: Optional[str] = None) -> Optional[str]:
+def _transcribe_wav(
+    wav_path: str, fail_msg: str, debug_prefix: Optional[str] = None
+) -> Optional[str]:
     """Transcribe ``wav_path``, unlink it, and return the cleaned transcript (or None).
 
     transcribe_recording returns {"success", "transcript", "error"?} — NOT {"text"}; the wrong key
@@ -179,7 +203,9 @@ def _transcribe_wav(wav_path: str, fail_msg: str, debug_prefix: Optional[str] = 
         success = bool(result.get("success"))
         text = (result.get("transcript") or "").strip()
         if debug_prefix:
-            _debug(f"{debug_prefix}: transcribe -> success={success} text={text!r} err={result.get('error')!r}")
+            _debug(
+                f"{debug_prefix}: transcribe -> success={success} text={text!r} err={result.get('error')!r}"
+            )
         if success and text and not is_whisper_hallucination(text):
             return text
     except Exception as e:
@@ -265,14 +291,20 @@ def _turn_transcript(
     A bare stop phrase ("stop") is explicit user intent to end the voice chat: it is never sent
     to the agent, so the deliverable text becomes None. ``trace`` adds transcription breadcrumbs.
     """
-    transcript = _transcribe_wav(wav_path, fail_msg, where if trace else None) if wav_path else None
+    transcript = (
+        _transcribe_wav(wav_path, fail_msg, where if trace else None)
+        if wav_path
+        else None
+    )
     if not (transcript and is_voice_stop_phrase(transcript)):
         return transcript, False, ""
     _debug(f"{where}: stop phrase {transcript!r} — {tail}")
     return None, True, transcript
 
 
-def _signal_halt(stop_phrase: bool, stop_text: str, on_stop_phrase, on_silent_limit) -> None:
+def _signal_halt(
+    stop_phrase: bool, stop_text: str, on_stop_phrase, on_silent_limit
+) -> None:
     """Dedicated stop-phrase signal when wired, else the legacy on_silent_limit fallback."""
     if stop_phrase and on_stop_phrase is not None:
         _safe_call(on_stop_phrase, stop_text)
@@ -322,7 +354,11 @@ def stop_and_transcribe() -> Optional[str]:
     if rec is None:
         return None
     wav_path = rec.stop()
-    return _transcribe_wav(wav_path, "voice transcription failed: %s") if wav_path else None
+    return (
+        _transcribe_wav(wav_path, "voice transcription failed: %s")
+        if wav_path
+        else None
+    )
 
 
 # ── Continuous (VAD) API ─────────────────────────────────────────────
@@ -347,7 +383,11 @@ def start_continuous(
     first, so the consumer only reflects "voice off" — like the manual stop control.
     ``on_partial`` receives live STT text while the user speaks (``stt.streaming``).
     """
-    global _continuous_active, _continuous_recorder, _continuous_auto_restart, _continuous_no_speech_count
+    global \
+        _continuous_active, \
+        _continuous_recorder, \
+        _continuous_auto_restart, \
+        _continuous_no_speech_count
     global _continuous_callbacks, _continuous_ctx
 
     with _continuous_lock:
@@ -360,7 +400,12 @@ def start_continuous(
         _continuous_active = True
         _continuous_ctx = contextvars.copy_context()
         _continuous_auto_restart = auto_restart
-        _continuous_callbacks = (on_transcript, on_status, on_silent_limit, on_stop_phrase)
+        _continuous_callbacks = (
+            on_transcript,
+            on_status,
+            on_silent_limit,
+            on_stop_phrase,
+        )
         if auto_restart:
             _continuous_no_speech_count = 0
 
@@ -371,10 +416,16 @@ def start_continuous(
         rec._silence_threshold = silence_threshold
         rec._silence_duration = silence_duration
         # Same numeric-with-bool-excluded guard as cli.py:_voice_start_recording.
-        cap_ok = isinstance(max_recording_seconds, (int, float)) and not isinstance(max_recording_seconds, bool)
-        rec._max_recording_seconds = max_recording_seconds if cap_ok and max_recording_seconds > 0 else 0.0
+        cap_ok = isinstance(max_recording_seconds, (int, float)) and not isinstance(
+            max_recording_seconds, bool
+        )
+        rec._max_recording_seconds = (
+            max_recording_seconds if cap_ok and max_recording_seconds > 0 else 0.0
+        )
 
-    _debug(f"start_continuous: begin (threshold={silence_threshold}, duration={silence_duration}s)")
+    _debug(
+        f"start_continuous: begin (threshold={silence_threshold}, duration={silence_duration}s)"
+    )
     # CLI parity: beep *before* opening the stream — after stream.start() it triggers a CoreAudio
     # conflict on macOS.
     _play_beep(frequency=880, count=1)
@@ -396,7 +447,11 @@ def stop_continuous(force_transcribe: bool = False) -> None:
     transcription/cleanup runs on a background thread before reporting ``"idle"``; otherwise
     the buffer is discarded.
     """
-    global _continuous_active, _continuous_stopping, _continuous_recorder, _continuous_no_speech_count
+    global \
+        _continuous_active, \
+        _continuous_stopping, \
+        _continuous_recorder, \
+        _continuous_no_speech_count
     global _continuous_callbacks
 
     with _continuous_lock:
@@ -422,7 +477,8 @@ def stop_continuous(force_transcribe: bool = False) -> None:
                 _safe_call(rec.cancel, warn="failed to cancel recorder: %s")
                 wav_path = None
             threading.Thread(
-                target=_in_continuous_scope, args=(_finish_forced_stop, wav_path, callbacks, track_no_speech),
+                target=_in_continuous_scope,
+                args=(_finish_forced_stop, wav_path, callbacks, track_no_speech),
                 daemon=True,
             ).start()
             return
@@ -432,13 +488,18 @@ def stop_continuous(force_transcribe: bool = False) -> None:
     _finish_stop(on_status)
 
 
-def _finish_forced_stop(wav_path: Optional[str], callbacks: tuple, track_no_speech: bool) -> None:
+def _finish_forced_stop(
+    wav_path: Optional[str], callbacks: tuple, track_no_speech: bool
+) -> None:
     """Background tail of ``stop_continuous(force_transcribe=True)``: transcribe, deliver, tally."""
     on_transcript, on_status, on_silent_limit, on_stop_phrase = callbacks
     # With auto_restart=False the CLIENT drives the loop, so a stop phrase must fire the stop
     # signal — discarding the transcript alone would leave the conversation running forever.
     transcript, stop_phrase, stop_text = _turn_transcript(
-        wav_path, "failed to stop/transcribe recorder: %s", "stop_continuous", "ending voice chat"
+        wav_path,
+        "failed to stop/transcribe recorder: %s",
+        "stop_continuous",
+        "ending voice chat",
     )
     if stop_phrase:
         _signal_halt(True, stop_text, on_stop_phrase, on_silent_limit)
@@ -447,7 +508,9 @@ def _finish_forced_stop(wav_path: Optional[str], callbacks: tuple, track_no_spee
     if track_no_speech:
         held = _voice_activity_held()
         with _continuous_lock:
-            should_halt, _ = _tally_silence(bool(transcript) or stop_phrase, held, "stop_continuous")
+            should_halt, _ = _tally_silence(
+                bool(transcript) or stop_phrase, held, "stop_continuous"
+            )
         if should_halt:
             _safe_call(on_silent_limit)
     _finish_stop(on_status)
@@ -493,7 +556,9 @@ def _continuous_on_silence() -> None:
             _debug("_continuous_on_silence: loop inactive — abort")
             return
         rec = _continuous_recorder
-        on_transcript, on_status, on_silent_limit, on_stop_phrase = _continuous_callbacks
+        on_transcript, on_status, on_silent_limit, on_stop_phrase = (
+            _continuous_callbacks
+        )
     if rec is None:
         _debug("_continuous_on_silence: no recorder — abort")
         return
@@ -502,12 +567,18 @@ def _continuous_on_silence() -> None:
     wav_path = rec.stop()
     # Peak RMS tells at a glance whether the mic was too quiet for SILENCE_RMS_THRESHOLD (200)
     # when stop() returns None despite the VAD firing.
-    _debug(f"_continuous_on_silence: rec.stop -> {wav_path!r} (peak_rms={getattr(rec, '_peak_rms', -1)})")
+    _debug(
+        f"_continuous_on_silence: rec.stop -> {wav_path!r} (peak_rms={getattr(rec, '_peak_rms', -1)})"
+    )
     # CLI parity: double beep after the stream stops (safe from the CoreAudio conflict).
     _play_beep(frequency=660, count=2)
 
     transcript, stop_phrase, stop_text = _turn_transcript(
-        wav_path, "continuous transcription failed: %s", "_continuous_on_silence", "ending loop", trace=True
+        wav_path,
+        "continuous transcription failed: %s",
+        "_continuous_on_silence",
+        "ending loop",
+        trace=True,
     )
     # Held check runs outside the lock (the probe may call into the host surface).
     held = transcript is None and not stop_phrase and _voice_activity_held()
@@ -515,12 +586,16 @@ def _continuous_on_silence() -> None:
         if not _continuous_active:
             _debug("_continuous_on_silence: stopped during transcribe — no restart")
             return
-        limit_hit, no_speech = _tally_silence(bool(transcript) or stop_phrase, held, "_continuous_on_silence")
+        limit_hit, no_speech = _tally_silence(
+            bool(transcript) or stop_phrase, held, "_continuous_on_silence"
+        )
 
     if transcript:
         _safe_call(on_transcript, transcript, warn="on_transcript callback raised: %s")
     if stop_phrase or limit_hit:
-        _debug(f"_continuous_on_silence: halting ({'stop phrase' if stop_phrase else f'{no_speech} silent cycles'})")
+        _debug(
+            f"_continuous_on_silence: halting ({'stop phrase' if stop_phrase else f'{no_speech} silent cycles'})"
+        )
         with _continuous_lock:
             _continuous_active = False
             _continuous_no_speech_count = 0
@@ -565,16 +640,16 @@ def _rearm_after_turn(rec: Any, on_status, no_speech: int) -> None:
 
 # Legacy markdown stripper used only when speech.synthesis.text_normalize is unavailable.
 _LEGACY_TTS_STRIP = [
-    (re.compile(r'```[\s\S]*?```'), ' '),                       # fenced code blocks
-    (re.compile(r'\[([^\]]+)\]\([^)]+\)'), r'\1'),               # [text](url) → text
-    (re.compile(r'https?://\S+'), ''),                           # bare URLs
-    (re.compile(r'\*\*(.+?)\*\*'), r'\1'),                       # bold
-    (re.compile(r'\*(.+?)\*'), r'\1'),                           # italic
-    (re.compile(r'`(.+?)`'), r'\1'),                             # inline code
-    (re.compile(r'^#+\s*', re.MULTILINE), ''),                   # headers
-    (re.compile(r'^\s*[-*]\s+', re.MULTILINE), ''),              # list bullets
-    (re.compile(r'---+'), ''),                                   # horizontal rules
-    (re.compile(r'\n{3,}'), '\n\n'),                             # excess newlines
+    (re.compile(r"```[\s\S]*?```"), " "),  # fenced code blocks
+    (re.compile(r"\[([^\]]+)\]\([^)]+\)"), r"\1"),  # [text](url) → text
+    (re.compile(r"https?://\S+"), ""),  # bare URLs
+    (re.compile(r"\*\*(.+?)\*\*"), r"\1"),  # bold
+    (re.compile(r"\*(.+?)\*"), r"\1"),  # italic
+    (re.compile(r"`(.+?)`"), r"\1"),  # inline code
+    (re.compile(r"^#+\s*", re.MULTILINE), ""),  # headers
+    (re.compile(r"^\s*[-*]\s+", re.MULTILINE), ""),  # list bullets
+    (re.compile(r"---+"), ""),  # horizontal rules
+    (re.compile(r"\n{3,}"), "\n\n"),  # excess newlines
 ]
 
 
@@ -615,6 +690,7 @@ def _speak_whole_file(text: str, stop_event: Optional[threading.Event] = None) -
     # provider request limits and long-form chunking.
     try:
         from speech.synthesis.text_normalize import prepare_spoken_text
+
         tts_text = prepare_spoken_text(text, max_chars=None)
     except Exception:
         tts_text = text
@@ -627,7 +703,11 @@ def _speak_whole_file(text: str, stop_event: Optional[threading.Event] = None) -
     # Pre-chosen MP3 path so we can play MP3 even when text_to_speech_tool auto-converts to OGG
     # for messaging platforms (afplay's OGG is flaky).
     os.makedirs(os.path.join(tempfile.gettempdir(), "hermes_voice"), exist_ok=True)
-    mp3_path = os.path.join(tempfile.gettempdir(), "hermes_voice", f"tts_{time.strftime('%Y%m%d_%H%M%S')}.mp3")
+    mp3_path = os.path.join(
+        tempfile.gettempdir(),
+        "hermes_voice",
+        f"tts_{time.strftime('%Y%m%d_%H%M%S')}.mp3",
+    )
     _debug(f"speak_text: synthesizing {len(tts_text)} chars -> {mp3_path}")
     raw_result = text_to_speech_tool(text=tts_text, output_path=mp3_path)
     try:
@@ -636,13 +716,17 @@ def _speak_whole_file(text: str, stop_event: Optional[threading.Event] = None) -
         tts_result = {}
 
     # The tool result is authoritative — long-form output may be several files.
-    play_paths = tts_result.get("file_paths") or [tts_result.get("file_path") or mp3_path]
+    play_paths = tts_result.get("file_paths") or [
+        tts_result.get("file_path") or mp3_path
+    ]
     played_any = False
     for play_path in play_paths if tts_result.get("success") else []:
         if stop_event is not None and stop_event.is_set():
             break
         if os.path.isfile(play_path) and os.path.getsize(play_path) > 0:
-            _debug(f"speak_text: playing {play_path} ({os.path.getsize(play_path)} bytes)")
+            _debug(
+                f"speak_text: playing {play_path} ({os.path.getsize(play_path)} bytes)"
+            )
             play_audio_file(play_path)
             played_any = True
     for path in set(play_paths + [mp3_path, mp3_path.rsplit(".", 1)[0] + ".ogg"]):

@@ -4,6 +4,7 @@ Plugin hooks and tools run in the gateway process, whose own cwd is the install 
 by every session (it is never ``os.chdir``-ed). These read the calling session's key, client surface
 and recorded working directory instead.
 """
+
 from __future__ import annotations
 
 import os
@@ -11,12 +12,14 @@ import os
 
 def _active_policy():
     from gateway.session_policy import active_policy
+
     return active_policy()
 
 
 def session_key() -> str:
     """Route key of the session whose turn is running in this context, ``""`` outside one."""
     from gateway.session_context import get_session_env
+
     return get_session_env("HERMES_SESSION_KEY", "")
 
 
@@ -27,6 +30,7 @@ def session_surface() -> str:
     if policy is not None:
         return policy.platform
     from gateway.session_context import get_session_env
+
     return get_session_env("HERMES_SESSION_PLATFORM", "")
 
 
@@ -38,6 +42,7 @@ def session_client() -> dict | None:
     Under ``plugins.isolation: host`` the plugin's own process has no session context; read
     ``info["client"]`` in a prompt section there."""
     from gateway.session_client import policy_client
+
     return policy_client(_active_policy())
 
 
@@ -53,6 +58,7 @@ def turn_client() -> dict | None:
     if _in_delegated_child():
         return None
     from gateway.session_surface import surface_turn_client
+
     return surface_turn_client()
 
 
@@ -76,6 +82,7 @@ def turn_origin() -> str | None:
     if _in_delegated_child() or fork_origin():
         return None
     from gateway.session_context import bound_turn_origin
+
     return bound_turn_origin()
 
 
@@ -93,6 +100,7 @@ def webhook_delivery_platforms() -> tuple[str, ...] | None:
     if _in_delegated_child() or fork_origin():
         return None
     from gateway.session_context import bound_webhook_delivery_platforms
+
     return bound_webhook_delivery_platforms()
 
 
@@ -112,14 +120,21 @@ def session_viewers() -> list[dict]:
     where ``ctx.session_viewers()`` asks the gateway instead. Labels and reports the clients chose,
     not an authentication: never grant anything on them."""
     from gateway.session_context import bound_session_env, bound_session_key
+
     # Only what this context bound, never ``os.environ``: the live session the turn runner itself
     # binds (``TurnRunner._approval_owner``) and a plugin command's scope binds the same way: a local
     # session's chat id is its canonical id, any other runs under its logical owner. The live session
     # must also answer to the bound route, so another session's id can never be borrowed.
     route = bound_session_key()
     local = bound_session_env("HERMES_SESSION_PLATFORM") == "local"
-    session_id = bound_session_env("HERMES_SESSION_CHAT_ID" if local else "HERMES_SESSION_ID")
-    authority = _turn_authority() if route and session_id and not _in_delegated_child() else None
+    session_id = bound_session_env(
+        "HERMES_SESSION_CHAT_ID" if local else "HERMES_SESSION_ID"
+    )
+    authority = (
+        _turn_authority()
+        if route and session_id and not _in_delegated_child()
+        else None
+    )
     if authority is None:
         return []
     if not local:
@@ -128,6 +143,7 @@ def session_viewers() -> list[dict]:
     if live is None or live.route != route:
         return []
     from gateway.session_presence import viewers
+
     return viewers(authority, session_id)
 
 
@@ -150,6 +166,7 @@ def active_clients() -> list[dict]:
     if authority is None:
         return []
     from gateway.session_presence import active_clients as _active_clients
+
     return _active_clients(authority)
 
 
@@ -170,8 +187,16 @@ def in_delegated_child(*, include_subprocesses: bool = False) -> bool:
     """``True`` while the calling code runs for a ``delegate_task`` child. With
     ``include_subprocesses=True``, also ``True`` in a process a delegated child started (Hermes marks
     that process's environment)."""
-    from agent.delegation_context import is_delegated_child_context, is_delegated_child_process_context
-    return is_delegated_child_process_context() if include_subprocesses else is_delegated_child_context()
+    from agent.delegation_context import (
+        is_delegated_child_context,
+        is_delegated_child_process_context,
+    )
+
+    return (
+        is_delegated_child_process_context()
+        if include_subprocesses
+        else is_delegated_child_context()
+    )
 
 
 def fork_origin() -> str:
@@ -179,6 +204,7 @@ def fork_origin() -> str:
     ``"plugin_fork:<plugin id>"``. ``""`` outside a detached fork, regardless of which skill or
     memory write rules apply. Use ``ctx.fork_origin()`` from a hosted plugin."""
     from agent.turn_facade import detached_fork_origin
+
     return detached_fork_origin()
 
 
@@ -186,6 +212,7 @@ def _in_delegated_child():
     """A delegated child runs in a copy of its parent turn's context (stamp and session vars
     included), yet no admission of its own executes there: the turn's facts are not the child's."""
     from agent.delegation_context import is_delegated_child_context
+
     return is_delegated_child_context()
 
 
@@ -195,6 +222,7 @@ def _turn_authority():
     with no gateway in this process (CLI, managed worker, plugin host)."""
     from gateway.run import _gateway_runner_ref
     from gateway.session_authorities import active_authority
+
     runner = _gateway_runner_ref()
     return active_authority(runner) if runner is not None else None
 
@@ -205,8 +233,13 @@ def session_cwd() -> str:
     In ingress hooks (``pre_gateway_dispatch``), which run before any session, it is the profile's
     terminal cwd, not the workspace of the session the message will reach."""
     from agent.runtime_cwd import scope_terminal_cwd, scoped_session_cwd
+
     policy = _active_policy()
-    return scoped_session_cwd() or (policy.cwd if policy is not None else "") or scope_terminal_cwd().strip()
+    return (
+        scoped_session_cwd()
+        or (policy.cwd if policy is not None else "")
+        or scope_terminal_cwd().strip()
+    )
 
 
 def context_surface(manager) -> str:

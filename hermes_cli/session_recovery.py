@@ -12,12 +12,20 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from persistence.core.admin import SessionRecoveryError, SessionRecoverySafetyError, SessionRecoverySourceError
+from persistence.core.admin import (
+    SessionRecoveryError,
+    SessionRecoverySafetyError,
+    SessionRecoverySourceError,
+)
 from persistence_assembly import open_store_admin
 
 __all__ = [
-    "SessionRecoveryError", "SessionRecoverySafetyError", "SessionRecoverySourceError", "inspect_session_database",
-    "recover_session_database", "write_recovery_report",
+    "SessionRecoveryError",
+    "SessionRecoverySafetyError",
+    "SessionRecoverySourceError",
+    "inspect_session_database",
+    "recover_session_database",
+    "write_recovery_report",
 ]
 
 ProgressCallback = Callable[[dict[str, Any]], None]
@@ -28,20 +36,32 @@ def _resolved_output_path(path: Path) -> Path:
     return path.expanduser().parent.resolve(strict=True) / path.name
 
 
-def inspect_session_database(source_path: Path, *, work_dir: Optional[Path] = None) -> dict[str, Any]:
+def inspect_session_database(
+    source_path: Path, *, work_dir: Optional[Path] = None
+) -> dict[str, Any]:
     """Inspect canonical table readability without opening the source itself."""
     # An inspection writes nothing, so the output argument goes unused.
-    return open_store_admin(source_path).recover_transcripts(source_path, source_path, inspect_only=True,
-                                                             work_dir=work_dir)
+    return open_store_admin(source_path).recover_transcripts(
+        source_path, source_path, inspect_only=True, work_dir=work_dir
+    )
 
 
 def recover_session_database(
-    source_path: Path, output_path: Path, *, work_dir: Optional[Path] = None, chunk_size: int = 1_000,
-    progress_cb: Optional[ProgressCallback] = None, allow_partial: bool = False,
+    source_path: Path,
+    output_path: Path,
+    *,
+    work_dir: Optional[Path] = None,
+    chunk_size: int = 1_000,
+    progress_cb: Optional[ProgressCallback] = None,
+    allow_partial: bool = False,
 ) -> dict[str, Any]:
     """Separate-output salvage is allowed; a canonical output requires offline ownership."""
     return open_store_admin(source_path).recover_transcripts(
-        source_path, output_path, work_dir=work_dir, chunk_size=chunk_size, progress_cb=progress_cb,
+        source_path,
+        output_path,
+        work_dir=work_dir,
+        chunk_size=chunk_size,
+        progress_cb=progress_cb,
         allow_partial=allow_partial,
     )
 

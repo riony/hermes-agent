@@ -14,7 +14,12 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import HTTPException
 
-from hermes_cli.config_backend import CONFIG_MUTATION_LOCK, ConfigLockedError, ConfigValueError, ConfigWriteError
+from hermes_cli.config_backend import (
+    CONFIG_MUTATION_LOCK,
+    ConfigLockedError,
+    ConfigValueError,
+    ConfigWriteError,
+)
 from hermes_cli.web_deps import late
 from hermes_cli.web_server_profiles import _profile_cli_args
 
@@ -29,6 +34,7 @@ _spawn_hermes_action = late("_spawn_hermes_action", "hermes_cli.web_server_gatew
 def client_error(text: Any) -> str:
     """Error text bound for a dashboard client, with credentials force-redacted."""
     from agent.redact import redact_sensitive_text
+
     return redact_sensitive_text(str(text), force=True)
 
 
@@ -80,11 +86,13 @@ def destructive_profile(profile: Optional[str], route: str) -> Optional[str]:
     if (profile or "").strip():
         return profile
     from agent.secret_scope import is_multiplex_active
+
     if is_multiplex_active():
         raise HTTPException(
             status_code=400,
             detail=f"{route} requires an explicit profile: this backend serves several profiles, "
-                   "so an unnamed target would act on the wrong profile's data.")
+            "so an unnamed target would act on the wrong profile's data.",
+        )
     return profile
 
 
@@ -100,7 +108,11 @@ def config_refusal_http(exc: ConfigWriteError) -> Optional[HTTPException]:
     if isinstance(exc, ConfigLockedError):
         return HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, ConfigValueError):
-        status = 413 if exc.code in ("config_level_too_large", "config_body_too_large") else 400
+        status = (
+            413
+            if exc.code in ("config_level_too_large", "config_body_too_large")
+            else 400
+        )
         return HTTPException(status_code=status, detail=str(exc))
     if exc.code == "config_version_conflict":
         return HTTPException(status_code=409, detail=str(exc))
@@ -117,7 +129,9 @@ def config_write_allowed_or_409(action: str) -> None:
     from hermes_cli.config import format_managed_message, is_managed
 
     if is_managed():
-        raise HTTPException(status_code=409, detail=" ".join(format_managed_message(action).split()))
+        raise HTTPException(
+            status_code=409, detail=" ".join(format_managed_message(action).split())
+        )
 
 
 def env_write_allowed_or_409(key: str, action: str) -> None:
@@ -135,7 +149,13 @@ def env_write_allowed_or_409(key: str, action: str) -> None:
 
 
 @contextlib.contextmanager
-def http_failure(log_msg: str, status: int, prefix: Optional[str] = None, *, detail: Optional[str] = None):
+def http_failure(
+    log_msg: str,
+    status: int,
+    prefix: Optional[str] = None,
+    *,
+    detail: Optional[str] = None,
+):
     """Map unexpected exceptions to an ``HTTPException``.
 
     ``HTTPException`` passes through; an expected config-backend refusal becomes its own status
@@ -152,11 +172,19 @@ def http_failure(log_msg: str, status: int, prefix: Optional[str] = None, *, det
         refusal = config_refusal_http(exc)
         if refusal is None:
             log.exception(log_msg)
-            raise HTTPException(status_code=status, detail=detail if detail is not None else client_error(f"{prefix}: {exc}"))
+            raise HTTPException(
+                status_code=status,
+                detail=detail
+                if detail is not None
+                else client_error(f"{prefix}: {exc}"),
+            )
         raise refusal from exc
     except Exception as exc:
         log.exception(log_msg)
-        raise HTTPException(status_code=status, detail=detail if detail is not None else client_error(f"{prefix}: {exc}"))
+        raise HTTPException(
+            status_code=status,
+            detail=detail if detail is not None else client_error(f"{prefix}: {exc}"),
+        )
 
 
 def spawn_profile_action(
@@ -177,9 +205,7 @@ def require(value: Optional[str], detail: str) -> str:
     return stripped
 
 
-REDACTED_CREDENTIAL_WRITE_DETAIL = (
-    "Refusing to save a redacted credential preview; re-enter the full secret to replace it."
-)
+REDACTED_CREDENTIAL_WRITE_DETAIL = "Refusing to save a redacted credential preview; re-enter the full secret to replace it."
 
 
 def redacted_credential_preview(value: Any) -> Optional[str]:
@@ -187,6 +213,7 @@ def redacted_credential_preview(value: Any) -> Optional[str]:
     if not value:
         return None
     from hermes_cli.config import redact_key
+
     return f"«redacted:{redact_key(str(value))}»"
 
 
@@ -225,29 +252,39 @@ CORRUPT_STORE_DETAIL = {
 DELETED_WAL_DETAIL = {
     "error": "state_db_deleted_wal",
     "message": "another Hermes process still holds an old copy of the session database's write-ahead log — "
-               "quit every Hermes process on this profile, run `hermes doctor` (it names the holders), "
-               "then start Hermes again. Do not run `hermes doctor --fix` while they run.",
+    "quit every Hermes process on this profile, run `hermes doctor` (it names the holders), "
+    "then start Hermes again. Do not run `hermes doctor --fix` while they run.",
 }
 STATE_DB_REPLACED_DETAIL = {
     "error": "state_db_replaced",
     "message": "state.db was replaced while Hermes was running — stop Hermes, run `hermes doctor`, "
-               "then start it again. Do not run `hermes doctor --fix`, which would repair the wrong file in place.",
+    "then start it again. Do not run `hermes doctor --fix`, which would repair the wrong file in place.",
 }
 # Every other bucket a malformed image can classify as ("corrupt", "fts_index") is the corrupt payload.
-_STORE_STATUS_DETAIL_BY_CAUSE = {"deleted_wal": DELETED_WAL_DETAIL, "replaced": STATE_DB_REPLACED_DETAIL}
+_STORE_STATUS_DETAIL_BY_CAUSE = {
+    "deleted_wal": DELETED_WAL_DETAIL,
+    "replaced": STATE_DB_REPLACED_DETAIL,
+}
 
 
 def corrupt_store_status(db_path, exc) -> HTTPException:
     """The structured ``state_db_corrupt`` 503 for a malformed store, warning once per store per
     :data:`_CORRUPT_STORE_WARN_INTERVAL_S` (debug afterwards). Callers ``raise ... from exc``."""
     from storage_errors import classify_persistence_error
+
     key, now = str(db_path), time.monotonic()
     last = _corrupt_store_warned_at.get(key)
-    detail = _STORE_STATUS_DETAIL_BY_CAUSE.get(classify_persistence_error(exc), CORRUPT_STORE_DETAIL)
+    detail = _STORE_STATUS_DETAIL_BY_CAUSE.get(
+        classify_persistence_error(exc), CORRUPT_STORE_DETAIL
+    )
     if last is None or now - last >= _CORRUPT_STORE_WARN_INTERVAL_S:
         _corrupt_store_warned_at[key] = now
-        log.warning("state.db at %s is unreadable (%s); dashboard reads return a status payload until it is "
-                    "repaired — run `hermes doctor`", db_path, exc)
+        log.warning(
+            "state.db at %s is unreadable (%s); dashboard reads return a status payload until it is "
+            "repaired — run `hermes doctor`",
+            db_path,
+            exc,
+        )
     else:
         log.debug("state.db at %s still has error: %s", db_path, exc)
     return HTTPException(status_code=503, detail={**detail, "path": key})
@@ -265,7 +302,9 @@ def corrupt_store_as_status(db_path):
         yield
     except (CorruptStoreError, StoreReplaced) as exc:
         cause = exc.__cause__
-        if isinstance(cause, sqlite3.DatabaseError) and not is_malformed_db_error(cause):
+        if isinstance(cause, sqlite3.DatabaseError) and not is_malformed_db_error(
+            cause
+        ):
             raise
         raise corrupt_store_status(db_path, exc) from exc
 
@@ -277,6 +316,8 @@ def is_transient_store_error(exc: BaseException) -> bool:
 
     cause = exc.__cause__
     if isinstance(cause, sqlite3.Error) and (
-            not isinstance(cause, sqlite3.OperationalError) or "no more rows available" in str(cause).lower()):
+        not isinstance(cause, sqlite3.OperationalError)
+        or "no more rows available" in str(cause).lower()
+    ):
         return False
     return isinstance(exc, TransientStoreError) and not isinstance(exc, DiskFull)

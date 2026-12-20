@@ -25,30 +25,70 @@ logger = logging.getLogger(__name__)
 # ``hermes_logging._LOG_FORMAT``: ``<date> <time> LEVEL[ [session]] logger: message``.
 _LOG_LINE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}[ T][\d:,.]+\s+(?P<level>WARNING|ERROR|CRITICAL)"
-    r"(?: \[[^\]]*\])?\s+(?P<logger>[A-Za-z_][\w.]{0,80}):")
+    r"(?: \[[^\]]*\])?\s+(?P<logger>[A-Za-z_][\w.]{0,80}):"
+)
 # Identifier-shaped exception class names only (``RateLimitError``, ``httpx.ReadTimeout``).
 _EXC_NAME_RE = re.compile(
-    r"\b((?:[a-z_][a-z0-9_]*\.){0,4}[A-Z][A-Za-z0-9]{0,60}(?:Error|Exception|Timeout))\b")
-_HTTP_STATUS_RE = re.compile(r"\b(?:HTTP|status(?:_code)?|error code)[\s:=]+([1-5]\d\d)\b",
-                             re.IGNORECASE)
+    r"\b((?:[a-z_][a-z0-9_]*\.){0,4}[A-Z][A-Za-z0-9]{0,60}(?:Error|Exception|Timeout))\b"
+)
+_HTTP_STATUS_RE = re.compile(
+    r"\b(?:HTTP|status(?:_code)?|error code)[\s:=]+([1-5]\d\d)\b", re.IGNORECASE
+)
 # The last line of a traceback: ``pkg.ExcClass: ...`` at column 0.
-_TRACEBACK_TAIL_RE = re.compile(r"^(?:[a-z_][a-z0-9_]*\.){0,4}[A-Z]\w*(?:Error|Exception|Timeout)\b")
+_TRACEBACK_TAIL_RE = re.compile(
+    r"^(?:[a-z_][a-z0-9_]*\.){0,4}[A-Z]\w*(?:Error|Exception|Timeout)\b"
+)
 _TOP_N = 20
 _MAX_SHAPE_DEPTH = 2
 # Logger names are module paths, but some embed runtime names (an MCP server, a plugin); only
 # loggers rooted in a known package are named, the rest are counted as "(other)". Below the root,
 # only segments that exist as modules on disk are kept (see _module_path).
-_KNOWN_LOGGER_ROOTS = frozenset({
-    "acp_adapter", "agent", "approval", "bots", "browser", "cli", "cron", "gateway", "hermes", "hermes_cli",
-    "hermes_constants", "hermes_logging", "hermes_platform", "hermes_state", "model_tools", "pm",
-    "plugins", "providers", "run_agent", "speech", "terminal_backends", "toolsets", "tools", "tui_gateway", "utils",
-    "asyncio", "httpx", "httpcore", "openai", "anthropic", "urllib3", "websockets", "aiohttp",
-    "uvicorn", "fastapi", "mcp"})
+_KNOWN_LOGGER_ROOTS = frozenset(
+    {
+        "acp_adapter",
+        "agent",
+        "approval",
+        "bots",
+        "browser",
+        "cli",
+        "cron",
+        "gateway",
+        "hermes",
+        "hermes_cli",
+        "hermes_constants",
+        "hermes_logging",
+        "hermes_platform",
+        "hermes_state",
+        "model_tools",
+        "pm",
+        "plugins",
+        "providers",
+        "run_agent",
+        "speech",
+        "terminal_backends",
+        "toolsets",
+        "tools",
+        "tui_gateway",
+        "utils",
+        "asyncio",
+        "httpx",
+        "httpcore",
+        "openai",
+        "anthropic",
+        "urllib3",
+        "websockets",
+        "aiohttp",
+        "uvicorn",
+        "fastapi",
+        "mcp",
+    }
+)
 
 PUBLIC_SUMMARY_BANNER = (
     "[hermes debug share: PUBLIC SUMMARY. Allowlisted fields only (versions, config key "
     "shape, error counts); no log lines or message text. Full redacted logs go only to "
-    "private storage: hermes debug share --nous]\n")
+    "private storage: hermes debug share --nous]\n"
+)
 
 
 def _guarded(fn, default: Any = "unknown") -> Any:
@@ -62,11 +102,13 @@ def _guarded(fn, default: Any = "unknown") -> Any:
 
 def _hermes_version() -> str:
     from hermes_cli.version_info import get_version_info
+
     return get_version_info().derived_version
 
 
 def _install_kind() -> str:
     from hermes_cli.config import detect_install_method
+
     return detect_install_method()
 
 
@@ -76,6 +118,7 @@ def _platform_names() -> str:
     runtime, so those are counted, not named."""
     from gateway.config import load_gateway_config
     from gateway.platform_registry import core_ships_platform
+
     connected = [str(p.value) for p in load_gateway_config().get_connected_platforms()]
     names = sorted(name for name in connected if core_ships_platform(name))
     custom = len(connected) - len(names)
@@ -86,16 +129,21 @@ def _toolset_names(raw_config: dict[str, Any]) -> str:
     """Configured toolsets, by name only when the name is a built-in toolset (user-named custom
     toolsets are counted, not named)."""
     from tools.toolsets import TOOLSETS
+
     configured = raw_config.get("toolsets")
     if not isinstance(configured, list):
         return "(default)"
     known = sorted({str(n) for n in configured if isinstance(n, str) and n in TOOLSETS})
-    custom = len(configured) - sum(1 for n in configured if isinstance(n, str) and n in TOOLSETS)
+    custom = len(configured) - sum(
+        1 for n in configured if isinstance(n, str) and n in TOOLSETS
+    )
     parts = known + ([f"+{custom} custom"] if custom else [])
     return ", ".join(parts) or "none"
 
 
-def _config_shape(raw: dict[str, Any], schema: dict[str, Any], depth: int = 0) -> list[str]:
+def _config_shape(
+    raw: dict[str, Any], schema: dict[str, Any], depth: int = 0
+) -> list[str]:
     """Key names present in config.yaml, never values. Only keys defined by DEFAULT_CONFIG are
     named; user-named entries (provider names, MCP servers, unknown keys) are only counted."""
     lines: list[str] = []
@@ -106,8 +154,12 @@ def _config_shape(raw: dict[str, Any], schema: dict[str, Any], depth: int = 0) -
             unknown += 1
             continue
         value, default = raw[key], schema[key]
-        if isinstance(value, dict) and isinstance(default, dict) and default and \
-                depth < _MAX_SHAPE_DEPTH:
+        if (
+            isinstance(value, dict)
+            and isinstance(default, dict)
+            and default
+            and depth < _MAX_SHAPE_DEPTH
+        ):
             lines.append(f"{indent}{key}:")
             lines.extend(_config_shape(value, default, depth + 1))
         elif isinstance(value, dict):
@@ -134,11 +186,23 @@ def _resolve_module(name: str) -> tuple[str, Path | None] | None:
     origin = getattr(spec, "origin", None)
     source = Path(origin) if origin and origin.endswith(".py") else None
     # A symlink below the package can point at any file on the host; its source must not vouch.
-    roots = tuple(d.resolve() for d in dirs) or ((source.resolve().parent,) if source else ())
+    roots = tuple(d.resolve() for d in dirs) or (
+        (source.resolve().parent,) if source else ()
+    )
     kept = [segments[0]]
     for seg in segments[1:]:
-        hit = next(
-            (d / seg for d in dirs if (d / seg).is_dir() or (d / f"{seg}.py").is_file()), None) if seg else None
+        hit = (
+            next(
+                (
+                    d / seg
+                    for d in dirs
+                    if (d / seg).is_dir() or (d / f"{seg}.py").is_file()
+                ),
+                None,
+            )
+            if seg
+            else None
+        )
         if not hit:
             return ".".join(kept) + ".*", None
         kept.append(seg)
@@ -193,7 +257,11 @@ def _exception_label(token: str) -> str:
     if resolved and resolved[1] is not None and cls in _module_names(resolved[1]):
         return token
     builtin = getattr(builtins, cls, None)
-    return cls if isinstance(builtin, type) and issubclass(builtin, BaseException) else "(other)"
+    return (
+        cls
+        if isinstance(builtin, type) and issubclass(builtin, BaseException)
+        else "(other)"
+    )
 
 
 def _log_counts(text: str) -> tuple[Counter, Counter, Counter, int]:
@@ -218,6 +286,7 @@ def _log_counts(text: str) -> tuple[Counter, Counter, Counter, int]:
 def _log_section(log_lines: int) -> list[str]:
     from hermes_cli.debug import _REPORT_LOGS, _capture_log_snapshot
     from hermes_cli.logs import LOG_FILES
+
     out = ["", "logs (counts from the recent tail; no line text):"]
     by_logger: Counter = Counter()
     exceptions: Counter = Counter()
@@ -232,17 +301,27 @@ def _log_section(log_lines: int) -> list[str]:
         levels = Counter()
         for (level, _logger), n in loggers.items():
             levels[level] += n
-        summary = ", ".join(f"{lvl} {levels[lvl]}" for lvl in ("WARNING", "ERROR", "CRITICAL")
-                            if levels[lvl]) or "no warnings/errors"
+        summary = (
+            ", ".join(
+                f"{lvl} {levels[lvl]}"
+                for lvl in ("WARNING", "ERROR", "CRITICAL")
+                if levels[lvl]
+            )
+            or "no warnings/errors"
+        )
         out.append(f"  {filename:<28} {scanned} lines scanned; {summary}")
         by_logger.update(loggers)
         exceptions.update(excs)
         statuses.update(codes)
     out += ["", "warnings/errors by logger:"]
-    out += [f"  {level:<8} {logger:<48} x{n}"
-            for (level, logger), n in by_logger.most_common(_TOP_N)] or ["  none"]
+    out += [
+        f"  {level:<8} {logger:<48} x{n}"
+        for (level, logger), n in by_logger.most_common(_TOP_N)
+    ] or ["  none"]
     out += ["", "exception classes (lines mentioning):"]
-    out += [f"  {name:<56} x{n}" for name, n in exceptions.most_common(_TOP_N)] or ["  none"]
+    out += [f"  {name:<56} x{n}" for name, n in exceptions.most_common(_TOP_N)] or [
+        "  none"
+    ]
     out += ["", "http status codes (lines mentioning):"]
     out += [f"  {code}  x{n}" for code, n in sorted(statuses.items())] or ["  none"]
     return out
@@ -252,6 +331,7 @@ def collect_public_summary(*, log_lines: int = 200) -> str:
     """The text uploaded to the PUBLIC paste: allowlisted fields only, never log or message text."""
     from hermes_cli.config import read_raw_config
     from hermes_cli.config_defaults import DEFAULT_CONFIG
+
     raw_config = _guarded(read_raw_config, {})
     raw_config = raw_config if isinstance(raw_config, dict) else {}
     lines = [
@@ -262,7 +342,8 @@ def collect_public_summary(*, log_lines: int = 200) -> str:
         f"install_kind:  {_guarded(_install_kind)}",
         f"platforms:     {_guarded(_platform_names)}",
         f"toolsets:      {_guarded(lambda: _toolset_names(raw_config))}",
-        "", "config.yaml keys (no values):",
+        "",
+        "config.yaml keys (no values):",
         *(_config_shape(raw_config, DEFAULT_CONFIG) or ["  (empty or missing)"]),
         *_log_section(log_lines),
         "--- end summary ---",

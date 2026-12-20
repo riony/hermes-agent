@@ -24,14 +24,40 @@ TERMINAL_CONFIG_ENV_MAP: dict[str, str] = {
     **{
         key: f"TERMINAL_{key.upper()}"
         for key in (
-            "modal_mode", "degraded_mode", "cwd", "temp_dir", "timeout", "lifetime_seconds",
-            "docker_image", "docker_forward_env", "modal_image",
-            "daytona_image", "vercel_runtime", "vercel_image", "ssh_host", "ssh_user", "ssh_port", "ssh_key",
-            "container_cpu", "container_memory", "container_disk", "container_persistent",
-            "docker_volumes", "docker_env", "docker_mount_cwd_to_workspace", "docker_network",
-            "docker_extra_args", "docker_shm_size", "docker_run_as_host_user", "docker_snap_compat",
-            "docker_persist_across_processes", "docker_shared_container_key",
-            "docker_orphan_reaper", "sandbox_dir", "persistent_shell", "home_mode",
+            "modal_mode",
+            "degraded_mode",
+            "cwd",
+            "temp_dir",
+            "timeout",
+            "lifetime_seconds",
+            "docker_image",
+            "docker_forward_env",
+            "modal_image",
+            "daytona_image",
+            "vercel_runtime",
+            "vercel_image",
+            "ssh_host",
+            "ssh_user",
+            "ssh_port",
+            "ssh_key",
+            "container_cpu",
+            "container_memory",
+            "container_disk",
+            "container_persistent",
+            "docker_volumes",
+            "docker_env",
+            "docker_mount_cwd_to_workspace",
+            "docker_network",
+            "docker_extra_args",
+            "docker_shm_size",
+            "docker_run_as_host_user",
+            "docker_snap_compat",
+            "docker_persist_across_processes",
+            "docker_shared_container_key",
+            "docker_orphan_reaper",
+            "sandbox_dir",
+            "persistent_shell",
+            "home_mode",
         )
     },
 }
@@ -71,7 +97,9 @@ def terminal_config_value_is_bridgeable(key: str, value: Any) -> bool:
 
 
 def normalize_terminal_mapping(
-    mapping: Optional[Mapping[str, Any]], *, warn_legacy: bool = False,
+    mapping: Optional[Mapping[str, Any]],
+    *,
+    warn_legacy: bool = False,
 ) -> dict[str, Any]:
     """Copy known non-secret terminal keys, mapping explicit legacy ``env_type`` -> ``backend``."""
     if not isinstance(mapping, Mapping):
@@ -94,24 +122,35 @@ def terminal_config_owned_env_vars(terminal_config: Any) -> set[str]:
     return {
         env_var
         for key, env_var in TERMINAL_CONFIG_ENV_MAP.items()
-        if key in normalized and terminal_config_value_is_bridgeable(key, normalized[key])
+        if key in normalized
+        and terminal_config_value_is_bridgeable(key, normalized[key])
     }
 
 
 def terminal_config_env_var_for_key(key: str) -> Optional[str]:
     """Return the env var mirrored by a ``terminal.*`` config key."""
-    return TERMINAL_CONFIG_ENV_MAP.get(key[len("terminal."):]) if key.startswith("terminal.") else None
+    return (
+        TERMINAL_CONFIG_ENV_MAP.get(key[len("terminal.") :])
+        if key.startswith("terminal.")
+        else None
+    )
 
 
 def is_ssh_remote_tilde_cwd(backend: str, cwd: str) -> bool:
     """Whether the remote SSH shell must expand *cwd* itself: ``~`` expanded on the Hermes host
     would name the host/container home instead of the SSH user's."""
-    return (backend or "").strip().lower() == "ssh" and (cwd == "~" or cwd.startswith("~/"))
+    return (backend or "").strip().lower() == "ssh" and (
+        cwd == "~" or cwd.startswith("~/")
+    )
 
 
 def format_terminal_env_value(cfg_key: str, value: Any, backend: str) -> str:
     """Format one bridgeable terminal setting, expanding ``~`` on non-SSH ``cwd``."""
-    if cfg_key == "cwd" and isinstance(value, str) and not is_ssh_remote_tilde_cwd(backend, value.strip()):
+    if (
+        cfg_key == "cwd"
+        and isinstance(value, str)
+        and not is_ssh_remote_tilde_cwd(backend, value.strip())
+    ):
         value = os.path.expanduser(value)
     return terminal_env_value(value)
 
@@ -125,14 +164,18 @@ def _pick_terminal_key(
     should_override: bool,
 ) -> Optional[tuple[Any, TerminalEnvSource]]:
     """Pick the winning ``(value, source)`` for one key using strict presence precedence."""
-    raw_ok = cfg_key in raw and terminal_config_value_is_bridgeable(cfg_key, raw[cfg_key])
+    raw_ok = cfg_key in raw and terminal_config_value_is_bridgeable(
+        cfg_key, raw[cfg_key]
+    )
     if should_override and raw_ok:
         return raw[cfg_key], "config"
     if env_var in env_in:
         return env_in[env_var], "env"
     if raw_ok:
         return raw[cfg_key], "default"
-    if cfg_key in defaults and terminal_config_value_is_bridgeable(cfg_key, defaults[cfg_key]):
+    if cfg_key in defaults and terminal_config_value_is_bridgeable(
+        cfg_key, defaults[cfg_key]
+    ):
         return defaults[cfg_key], "default"
     return None
 
@@ -156,19 +199,34 @@ def resolve_terminal_env(
     raw = normalize_terminal_mapping(raw_terminal, warn_legacy=warn_legacy)
     defaults = normalize_terminal_mapping(default_terminal, warn_legacy=False)
 
-    backend_pick = _pick_terminal_key("backend", "TERMINAL_ENV", raw, defaults, env_in, should_override)
+    backend_pick = _pick_terminal_key(
+        "backend", "TERMINAL_ENV", raw, defaults, env_in, should_override
+    )
     backend = "" if backend_pick is None else str(backend_pick[0])
 
     values: dict[str, str] = {}
     sources: dict[str, TerminalEnvSource] = {}
     for cfg_key, env_var in TERMINAL_CONFIG_ENV_MAP.items():
-        picked = backend_pick if cfg_key == "backend" else _pick_terminal_key(
-            cfg_key, env_var, raw, defaults, env_in, should_override,
+        picked = (
+            backend_pick
+            if cfg_key == "backend"
+            else _pick_terminal_key(
+                cfg_key,
+                env_var,
+                raw,
+                defaults,
+                env_in,
+                should_override,
+            )
         )
         if picked is None:
             continue
         val, source = picked
-        values[env_var] = str(val) if source == "env" else format_terminal_env_value(cfg_key, val, backend)
+        values[env_var] = (
+            str(val)
+            if source == "env"
+            else format_terminal_env_value(cfg_key, val, backend)
+        )
         sources[env_var] = source
 
     if sources.get("TERMINAL_DOCKER_IMAGE") == "config":
@@ -187,7 +245,8 @@ def resolve_terminal_env(
 
 
 def apply_legacy_sudo_password(
-    raw_terminal: Optional[Mapping[str, Any]], target: MutableMapping[str, str],
+    raw_terminal: Optional[Mapping[str, Any]],
+    target: MutableMapping[str, str],
 ) -> None:
     """Deprecated classic-CLI fallback for ``terminal.sudo_password`` in ``config.yaml``.
 
@@ -226,7 +285,9 @@ def apply_terminal_env(
         should_override=should_override,
         warn_legacy=True,
     )
-    target["TERMINAL_DOCKER_IMAGE_PINNED"] = "1" if resolved.docker_image_pinned else "0"
+    target["TERMINAL_DOCKER_IMAGE_PINNED"] = (
+        "1" if resolved.docker_image_pinned else "0"
+    )
     for env_var, value in resolved.values.items():
         if resolved.sources.get(env_var) != "env":
             target[env_var] = value

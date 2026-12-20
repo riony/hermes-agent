@@ -82,7 +82,10 @@ class HomeLayout:
     PLATFORM_STORE_PAIRS: ClassVar[dict[str, tuple[str, str]]] = {
         "pairing": ("platforms/pairing", "pairing"),
         "whatsapp_session": ("platforms/whatsapp/session", "whatsapp/session"),
-        "whatsapp_cloud_media": ("platforms/whatsapp_cloud/media", "whatsapp_cloud/media"),
+        "whatsapp_cloud_media": (
+            "platforms/whatsapp_cloud/media",
+            "whatsapp_cloud/media",
+        ),
         "matrix_store": ("platforms/matrix/store", "matrix/store"),
     }
     LEGACY_DIR_PAIRS: ClassVar[dict[str, tuple[str, str]]] = {
@@ -100,7 +103,9 @@ class HomeLayout:
     def __post_init__(self) -> None:
         if not isinstance(self.home, Path):
             object.__setattr__(self, "home", Path(self.home))
-        if self._explicit_root is not None and not isinstance(self._explicit_root, Path):
+        if self._explicit_root is not None and not isinstance(
+            self._explicit_root, Path
+        ):
             object.__setattr__(self, "_explicit_root", Path(self._explicit_root))
 
     # ---- Factories (pure, zero I/O) ----------------------------------------------------------

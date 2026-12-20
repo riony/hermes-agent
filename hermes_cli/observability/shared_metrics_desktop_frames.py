@@ -24,14 +24,20 @@ from __future__ import annotations
 from typing import Any
 
 DESKTOP_LONG_FRAMES_MARK = DESKTOP_LONG_FRAMES_METRIC = "hermes.desktop.long_frames.sum"
-DESKTOP_LONG_FRAME_BUCKETS = frozenset({"50ms_to_100ms", "100ms_to_250ms", "250ms_to_1s", "1s_to_5s", "gte_5s"})
-DESKTOP_LONG_FRAME_FIELDS = frozenset({"desktop_os", "frame_bucket", "visible_minutes_bucket"})
+DESKTOP_LONG_FRAME_BUCKETS = frozenset(
+    {"50ms_to_100ms", "100ms_to_250ms", "250ms_to_1s", "1s_to_5s", "gte_5s"}
+)
+DESKTOP_LONG_FRAME_FIELDS = frozenset(
+    {"desktop_os", "frame_bucket", "visible_minutes_bucket"}
+)
 DESKTOP_OS_FAMILIES = frozenset({"linux", "macos", "windows"})
 # Values a row's ``frame_bucket`` may carry: the duration buckets, or ``none`` for a clean visible day.
 DESKTOP_LONG_FRAME_ROW_BUCKETS = DESKTOP_LONG_FRAME_BUCKETS | {"none"}
 
 
-def long_frame_rows(frames: Any, visible_bucket: str, desktop_os: Any = None) -> list[dict[str, Any]]:
+def long_frame_rows(
+    frames: Any, visible_bucket: str, desktop_os: Any = None
+) -> list[dict[str, Any]]:
     """``[{dimensions, amount}]`` for one finished day: a row per bucket the client counted (unknown
     buckets and non-positive counts dropped, duplicates summed), or one ``none`` row for a visible
     day without long frames. Nothing for a day the window was never visible. A ``desktop_os`` outside
@@ -40,12 +46,28 @@ def long_frame_rows(frames: Any, visible_bucket: str, desktop_os: Any = None) ->
     for entry in frames if isinstance(frames, list) else []:
         bucket = entry.get("bucket") if isinstance(entry, dict) else None
         count = entry.get("count") if isinstance(entry, dict) else None
-        if bucket in DESKTOP_LONG_FRAME_BUCKETS and isinstance(count, int) and not isinstance(count, bool) and count > 0:
+        if (
+            bucket in DESKTOP_LONG_FRAME_BUCKETS
+            and isinstance(count, int)
+            and not isinstance(count, bool)
+            and count > 0
+        ):
             totals[bucket] = totals.get(bucket, 0) + count
     if not totals and visible_bucket != "0":
         totals = {"none": 1}
-    os_field = {"desktop_os": desktop_os} if isinstance(desktop_os, str) and desktop_os in DESKTOP_OS_FAMILIES else {}
+    os_field = (
+        {"desktop_os": desktop_os}
+        if isinstance(desktop_os, str) and desktop_os in DESKTOP_OS_FAMILIES
+        else {}
+    )
     return [
-        {"amount": count, "dimensions": {**os_field, "frame_bucket": bucket, "visible_minutes_bucket": visible_bucket}}
+        {
+            "amount": count,
+            "dimensions": {
+                **os_field,
+                "frame_bucket": bucket,
+                "visible_minutes_bucket": visible_bucket,
+            },
+        }
         for bucket, count in sorted(totals.items())
     ]

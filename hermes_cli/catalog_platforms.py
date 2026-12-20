@@ -31,8 +31,11 @@ def _configured(entry, home: Path) -> bool:
     """Every env name *entry* requires resolves for *home* (dotenv layers, its secret scope, the process
     env for the launch home): read as :func:`left_core_migration.homes._home_env` reads a platform credential."""
     from hermes_cli.left_core_migration.homes import _home_env
+
     names = entry.capabilities.requires_env
-    return bool(names) and all(_home_env(home, name, process_env=True) for name in names)
+    return bool(names) and all(
+        _home_env(home, name, process_env=True) for name in names
+    )
 
 
 def _served_env(home: Path) -> set[str]:
@@ -42,11 +45,15 @@ def _served_env(home: Path) -> set[str]:
     from hermes_cli.plugins_discovery import collect_directory_manifests
     from agent.runtime_scope import bind_profile_scope
     from hermes_cli.plugin_identity import manifest_identity
+
     with bind_profile_scope(home, hydrate_secrets=False):
         manifests = collect_directory_manifests()
     served: set[str] = set()
     for manifest in manifests:
-        if manifest.kind != "platform" or _plugins_listed(home, manifest_identity(manifest))[1]:
+        if (
+            manifest.kind != "platform"
+            or _plugins_listed(home, manifest_identity(manifest))[1]
+        ):
             continue
         for item in manifest.requires_env:
             name = item.get("name") if isinstance(item, dict) else item
@@ -58,7 +65,12 @@ def _served_env(home: Path) -> set[str]:
 def _catalog_entries(*, allow_network: bool) -> list:
     """Live catalog when unattended network fetches are allowed; otherwise the fresh on-disk cache
     or in-tree catalog with zero network I/O."""
-    from hermes_cli.plugin_catalog import load_catalog, load_catalog_cached, load_catalog_live
+    from hermes_cli.plugin_catalog import (
+        load_catalog,
+        load_catalog_cached,
+        load_catalog_live,
+    )
+
     if allow_network:
         return load_catalog_live()
     cached = load_catalog_cached()
@@ -71,7 +83,10 @@ def _left_core_env() -> set[str]:
     installs it and reports how that went), and a disable is the user's choice about that platform, not a
     request for another plugin that reads the same env."""
     from hermes_cli.left_core_migration import LEFT_CORE
-    return {name for feature in LEFT_CORE if feature.platform for name in feature.enable_env}
+
+    return {
+        name for feature in LEFT_CORE if feature.platform for name in feature.enable_env
+    }
 
 
 def pending_entries(home: Path, *, _catalog: list | None = None) -> list:
@@ -86,15 +101,30 @@ def pending_entries(home: Path, *, _catalog: list | None = None) -> list:
     from hermes_cli.left_core_migration import LEFT_CORE
     from hermes_cli.left_core_migration.homes import _plugins_listed
     from hermes_cli.plugin_identity import plugin_identity
+
     owned = {feature.plugin for feature in LEFT_CORE}
     done = _recorded(home)
-    catalog = _catalog if _catalog is not None else _catalog_entries(allow_network=fetch_allowed(home))
-    candidates = [entry for entry in catalog
-                  if entry.category == "platform" and entry.name not in owned and entry.name not in done
-                  and _configured(entry, home) and _installed_dir(home, entry) is None
-                  and not _plugins_listed(home, plugin_identity(entry.name))[1]]
+    catalog = (
+        _catalog
+        if _catalog is not None
+        else _catalog_entries(allow_network=fetch_allowed(home))
+    )
+    candidates = [
+        entry
+        for entry in catalog
+        if entry.category == "platform"
+        and entry.name not in owned
+        and entry.name not in done
+        and _configured(entry, home)
+        and _installed_dir(home, entry) is None
+        and not _plugins_listed(home, plugin_identity(entry.name))[1]
+    ]
     served = _served_env(home) | _left_core_env() if candidates else set()
-    return [entry for entry in candidates if not set(entry.capabilities.requires_env) <= served]
+    return [
+        entry
+        for entry in candidates
+        if not set(entry.capabilities.requires_env) <= served
+    ]
 
 
 def recover_in(home: Path, *, report: Callable[[str], None]) -> list[str]:
@@ -102,12 +132,15 @@ def recover_in(home: Path, *, report: Callable[[str], None]) -> list[str]:
     the installed plugin names; never raises. Blocking: call it off the event loop."""
     from hermes_cli.left_core_migration import settings_fingerprint
     from hermes_constants import hermes_home_key
+
     key = hermes_home_key(home)
     if _attempted.get(key) == settings_fingerprint(home):
         return []
     installed: list[str] = []
     seen: set[str] = set()
-    for _ in range(3):  # again while the settings changed during the pass (left_core_migration.recover_at_startup)
+    for _ in range(
+        3
+    ):  # again while the settings changed during the pass (left_core_migration.recover_at_startup)
         before = settings_fingerprint(home)
         installed += _recover(home, report=report, seen=seen)
         _attempted[key] = settings_fingerprint(home)
@@ -119,48 +152,81 @@ def recover_in(home: Path, *, report: Callable[[str], None]) -> list[str]:
 def _recover(home: Path, *, report: Callable[[str], None], seen: set[str]) -> list[str]:
     """One pass over the pending entries not in *seen* (which it extends): a re-pass never repeats one."""
     from hermes_cli.default_plugins import (
-        _filter_defaults, fetch_allowed, install_defaults, installer_lock, installing_in_background,
+        _filter_defaults,
+        fetch_allowed,
+        install_defaults,
+        installer_lock,
+        installing_in_background,
     )
     from hermes_cli.left_core_migration import startup_lock_wait
     from hermes_cli.memory_provider_migration import _install_command
+
     try:
         allowed = fetch_allowed(home)
         offline_catalog = None if allowed else _catalog_entries(allow_network=False)
-        entries = [entry for entry in pending_entries(home, _catalog=offline_catalog) if entry.name not in seen]
+        entries = [
+            entry
+            for entry in pending_entries(home, _catalog=offline_catalog)
+            if entry.name not in seen
+        ]
         seen.update(entry.name for entry in entries)
         if not entries:
             return []
         if allowed:
             from hermes_cli.default_plugins import default_entries
-            defaults = {entry.name for entry in default_entries()}  # one catalog snapshot for the pass
+
+            defaults = {
+                entry.name for entry in default_entries()
+            }  # one catalog snapshot for the pass
         else:
             defaults = {entry.name for entry in _filter_defaults(offline_catalog or [])}
-        unattended = [entry for entry in entries if entry.name in defaults] if allowed else []
+        unattended = (
+            [entry for entry in entries if entry.name in defaults] if allowed else []
+        )
         for entry in entries:
             if entry in unattended:
                 continue
             env = ", ".join(entry.capabilities.requires_env)
-            why = ("security.allow_lazy_installs is off, so Hermes did not fetch it" if entry.name in defaults
-                   else f"Hermes installs {entry.tier}-tier plugins only when you ask")
+            why = (
+                "security.allow_lazy_installs is off, so Hermes did not fetch it"
+                if entry.name in defaults
+                else f"Hermes installs {entry.tier}-tier plugins only when you ask"
+            )
             label = f" for {entry.title}" if entry.title else ""
-            report(f"⚠ This profile sets {env}, but the '{entry.name}' platform plugin{label} is not installed, so "
-                   f"the gateway does not serve it ({why}). Run `{_install_command(entry.name, home)}`.")
+            report(
+                f"⚠ This profile sets {env}, but the '{entry.name}' platform plugin{label} is not installed, so "
+                f"the gateway does not serve it ({why}). Run `{_install_command(entry.name, home)}`."
+            )
         if not unattended:
             return []
         try:
             with installer_lock(startup_lock_wait(gateway_start=True)):
-                outcome = install_defaults(home, say=lambda message: report(message.strip()), entries=unattended)
+                outcome = install_defaults(
+                    home,
+                    say=lambda message: report(message.strip()),
+                    entries=unattended,
+                )
         except TimeoutError:
-            landing = [entry.name for entry in unattended if installing_in_background(home, entry.name)]
+            landing = [
+                entry.name
+                for entry in unattended
+                if installing_in_background(home, entry.name)
+            ]
             if landing:
-                report(f"ℹ {', '.join(map(repr, landing))} is being installed in the background now; the running "
-                       "gateway connects it once it is ready (no restart needed).")
+                report(
+                    f"ℹ {', '.join(map(repr, landing))} is being installed in the background now; the running "
+                    "gateway connects it once it is ready (no restart needed)."
+                )
             waiting = [entry.name for entry in unattended if entry.name not in landing]
             if waiting:
-                report(f"⚠ Another Hermes process is still installing plugins, so {', '.join(map(repr, waiting))} "
-                       "was not installed now; Hermes retries at the next gateway start.")
+                report(
+                    f"⚠ Another Hermes process is still installing plugins, so {', '.join(map(repr, waiting))} "
+                    "was not installed now; Hermes retries at the next gateway start."
+                )
             return []
         return list(outcome["installed"])
     except Exception as exc:  # health: allow BLE001 -- never take a gateway start down
-        logger.warning("catalog platform install failed for %s: %s", home, exc, exc_info=True)
+        logger.warning(
+            "catalog platform install failed for %s: %s", home, exc, exc_info=True
+        )
         return []

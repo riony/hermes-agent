@@ -10,6 +10,7 @@ from typing import Optional, Sequence
 
 try:
     from winpty import PtyProcess  # type: ignore
+
     _PTY_AVAILABLE = sys.platform.startswith("win")
 except ImportError:  # pragma: no cover - non-Windows or pywinpty missing
     PtyProcess = None  # type: ignore
@@ -58,20 +59,35 @@ class WinPtyBridge:
 
     @classmethod
     def spawn(
-        cls, argv: Sequence[str], *, cwd: Optional[str] = None, env: Optional[dict] = None,
-        cols: int = 80, rows: int = 24) -> WinPtyBridge:
+        cls,
+        argv: Sequence[str],
+        *,
+        cwd: Optional[str] = None,
+        env: Optional[dict] = None,
+        cols: int = 80,
+        rows: int = 24,
+    ) -> WinPtyBridge:
         if not _PTY_AVAILABLE:
             if PtyProcess is None:
-                raise PtyUnavailableError("pywinpty is not installed. Run hermes pm repair, then restart Hermes.")
+                raise PtyUnavailableError(
+                    "pywinpty is not installed. Run hermes pm repair, then restart Hermes."
+                )
             raise PtyUnavailableError("ConPTY is unavailable on this platform.")
         # See pty_bridge.py: exact-preservation factory for the env=None fallback.
         from terminal_backends.local import build_subprocess_env
+
         spawn_env = (
             build_subprocess_env(scrub_secrets=False, inherit_profile_home=False)
-            if env is None else dict(env))
+            if env is None
+            else dict(env)
+        )
         spawn_env["TERM"] = spawn_env.get("TERM") or "xterm-256color"
         # pywinpty mirrors ptyprocess: dimensions=(rows, cols).
-        return cls(PtyProcess.spawn(list(argv), cwd=cwd, env=spawn_env, dimensions=(rows, cols)))  # type: ignore[union-attr]
+        return cls(
+            PtyProcess.spawn(
+                list(argv), cwd=cwd, env=spawn_env, dimensions=(rows, cols)
+            )
+        )  # type: ignore[union-attr]
 
     @property
     def pid(self) -> int:
@@ -115,12 +131,16 @@ class WinPtyBridge:
         if not data:
             return True
         try:
-            self._proc.write(data.decode("utf-8", errors="replace"))  # pywinpty wants text
+            self._proc.write(
+                data.decode("utf-8", errors="replace")
+            )  # pywinpty wants text
         except Exception:
             return False
         return True
 
-    async def write(self, data: bytes, *, timeout: Optional[float] = _WRITE_TIMEOUT, fence=None) -> bool:
+    async def write(
+        self, data: bytes, *, timeout: Optional[float] = _WRITE_TIMEOUT, fence=None
+    ) -> bool:
         """Write off-loop and tear down ConPTY when its input pipe wedges.
 
         ``fence`` (see ``PtyBridge.write``) wraps the whole blocking write, and
@@ -159,13 +179,17 @@ class WinPtyBridge:
             entered.set()
             write = self._write_blocking
         else:
+
             def write(chunk: bytes):
                 return fence(lambda: enter_conpty(chunk))
+
         write_future = loop.run_in_executor(None, write, data)
         deadline = _WRITE_TIMEOUT if timeout is None else max(0.0, timeout)
         try:
             if not await self._entered_conpty(entered, write_future):
-                return await write_future  # the fence refused: its result, or what it raised
+                return (
+                    await write_future
+                )  # the fence refused: its result, or what it raised
         except asyncio.CancelledError:
             if entered.is_set():
                 await asyncio.shield(self._settle_or_stop_write(write_future))
@@ -173,7 +197,9 @@ class WinPtyBridge:
                 self._bound_late_write(entered, write_future, deadline)
             raise
         try:
-            return await asyncio.wait_for(asyncio.shield(write_future), timeout=deadline)
+            return await asyncio.wait_for(
+                asyncio.shield(write_future), timeout=deadline
+            )
         except TimeoutError:
             await self._stop_stalled_write(write_future)
             return False
@@ -182,19 +208,26 @@ class WinPtyBridge:
             raise
 
     @staticmethod
-    async def _entered_conpty(entered: asyncio.Event, write_future: asyncio.Future) -> bool:
+    async def _entered_conpty(
+        entered: asyncio.Event, write_future: asyncio.Future
+    ) -> bool:
         """Wait, with no deadline, until the write reaches ConPTY or the fence returns without it."""
         if entered.is_set():
             return True
         entering = asyncio.ensure_future(entered.wait())
         try:
-            await asyncio.wait({entering, write_future}, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(
+                {entering, write_future}, return_when=asyncio.FIRST_COMPLETED
+            )
         finally:
             entering.cancel()
         return entered.is_set()
 
-    def _bound_late_write(self, entered: asyncio.Event, write_future: asyncio.Future, deadline: float) -> None:
+    def _bound_late_write(
+        self, entered: asyncio.Event, write_future: asyncio.Future, deadline: float
+    ) -> None:
         """Hold a write cancelled before its fence admitted it to the deadline once it reaches ConPTY."""
+
         async def bound() -> None:
             if await self._entered_conpty(entered, write_future):
                 done, _ = await asyncio.wait({write_future}, timeout=deadline)
@@ -202,8 +235,13 @@ class WinPtyBridge:
                     await self._stop_stalled_write(write_future)
                     return
             # Nobody awaits this write any more, so report what it raised here.
-            if not write_future.cancelled() and (error := write_future.exception()) is not None:
-                _log.debug("Host terminal write failed after its caller left", exc_info=error)
+            if (
+                not write_future.cancelled()
+                and (error := write_future.exception()) is not None
+            ):
+                _log.debug(
+                    "Host terminal write failed after its caller left", exc_info=error
+                )
 
         task = asyncio.get_running_loop().create_task(bound())
         self._late_writes.add(task)
@@ -212,7 +250,9 @@ class WinPtyBridge:
     async def _settle_or_stop_write(self, write_future: asyncio.Future) -> None:
         """Let a cancelled write finish within the grace window; terminate only if it stalls."""
         try:
-            await asyncio.wait_for(asyncio.shield(write_future), timeout=_WRITE_SHUTDOWN_GRACE)
+            await asyncio.wait_for(
+                asyncio.shield(write_future), timeout=_WRITE_SHUTDOWN_GRACE
+            )
             return
         except TimeoutError:
             pass

@@ -354,6 +354,47 @@ class Supervisor:
                     self._last_turn_report = read_turn_report(
                         str(settlement_path), child.pid
                     )
+                self._account_usage(role)
+
+    def _account_usage(self, role: str) -> None:
+        """Accumulate per-role token cost from the child's settlement record.
+
+        The record carries SESSION-CUMULATIVE usage; per-cycle cost is the
+        delta against the role's last cumulative figure. A fresh session
+        (evaluator invocations are new sessions) starts below the last
+        cumulative, so its whole figure counts once. Missing usage is
+        skipped — never fabricated, never negative."""
+        usage = (self._last_turn_report or {}).get("usage") or {}
+        total = int(usage.get("total_tokens") or 0)
+        if total <= 0 and not usage.get("input_tokens"):
+            return
+        totals = self.state.setdefault("usage_totals", {}).setdefault(
+            role,
+            {"cycles": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+        )
+        last = self.state.setdefault("usage_last", {}).get(role) or {}
+        delta_input = int(usage.get("input_tokens") or 0) - int(
+            last.get("input_tokens") or 0
+        )
+        delta_output = int(usage.get("output_tokens") or 0) - int(
+            last.get("output_tokens") or 0
+        )
+        delta_total = total - int(last.get("total_tokens") or 0)
+        if delta_total < 0 or delta_input < 0:
+            # a new session: its full cumulative is this invocation's cost
+            delta_input = int(usage.get("input_tokens") or 0)
+            delta_output = int(usage.get("output_tokens") or 0)
+            delta_total = total
+        if delta_total > 0 or delta_input > 0 or delta_output > 0:
+            totals["cycles"] += 1
+            totals["input_tokens"] += max(0, delta_input)
+            totals["output_tokens"] += max(0, delta_output)
+            totals["total_tokens"] += max(0, delta_total)
+        self.state["usage_last"][role] = {
+            "input_tokens": int(usage.get("input_tokens") or 0),
+            "output_tokens": int(usage.get("output_tokens") or 0),
+            "total_tokens": total,
+        }
 
     def _unsettled_turn(self, rc: int) -> bool:
         """True when settlement is NOT positively established. The child's

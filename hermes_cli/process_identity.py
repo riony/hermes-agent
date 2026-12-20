@@ -82,12 +82,15 @@ def process_birth(proc) -> float:
     Raises ``psutil.Error`` like ``create_time()``.
     """
     import psutil
+
     if getattr(psutil, "MACOS", False):
         platform_proc = getattr(proc, "_proc", None)
         if platform_proc is not None:
             try:
                 return float(platform_proc.create_time(monotonic=True))
-            except TypeError:  # a psutil without the monotonic read: fall back to the adjusted one
+            except (
+                TypeError
+            ):  # a psutil without the monotonic read: fall back to the adjusted one
                 pass
     return float(proc.create_time())
 
@@ -102,6 +105,7 @@ def worker_birth(proc) -> float:
     Raises ``psutil.Error`` like ``create_time()``.
     """
     import psutil
+
     if getattr(psutil, "LINUX", False):
         return float(proc._proc.create_time(monotonic=True))
     return process_birth(proc)
@@ -117,6 +121,7 @@ def boot_start(proc) -> Optional[float]:
     Raises ``psutil.Error`` like ``create_time()``.
     """
     import psutil
+
     if getattr(psutil, "LINUX", False):
         return float(proc._proc.create_time(monotonic=True))
     return None
@@ -136,7 +141,10 @@ def _process_create_time(pid: Optional[int] = None) -> Optional[float]:
 def _live_boot_id() -> Optional[str]:
     """The kernel's id for the running boot (Linux); ``None`` elsewhere or when unreadable."""
     try:
-        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip() or None
+        return (
+            Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+            or None
+        )
     except OSError:
         return None
 
@@ -159,10 +167,17 @@ def _entry_boot(entry: dict, key: str) -> Optional[float]:
     return entry.get(key) if recorded == live else _EARLIER_BOOT
 
 
-def _verified_boot_start(pid: Optional[int], create_time: Optional[float]) -> Optional[float]:
+def _verified_boot_start(
+    pid: Optional[int], create_time: Optional[float]
+) -> Optional[float]:
     """:func:`boot_start` of ``pid`` while it still matches ``create_time``; ``None`` when unproven
     or when the boot is unidentifiable (ticks alone repeat across reboots)."""
-    if not isinstance(pid, int) or pid <= 0 or create_time is None or _live_boot_id() is None:
+    if (
+        not isinstance(pid, int)
+        or pid <= 0
+        or create_time is None
+        or _live_boot_id() is None
+    ):
         return None
     try:
         import psutil
@@ -188,7 +203,9 @@ def build_spawn_tag(purpose: str, *, project_root: Optional[Path] = None) -> str
     """Value for the child's ``HERMES_SPAWN`` env var, stamped by the spawner."""
     create = _process_create_time()
     create_part = f"{create:.3f}" if create is not None else "-"
-    return ":".join((_TAG_VERSION, install_id(project_root), purpose, str(os.getpid()), create_part))
+    return ":".join(
+        (_TAG_VERSION, install_id(project_root), purpose, str(os.getpid()), create_part)
+    )
 
 
 def spawn_env(purpose: str, *, project_root: Optional[Path] = None) -> dict[str, str]:
@@ -230,7 +247,11 @@ def spawned_by_this_process(pid: int) -> bool:
     if tag is None or tag.spawner_pid != os.getpid():
         return False
     mine = _process_create_time()
-    return tag.spawner_create is None or mine is None or abs(tag.spawner_create - mine) < 2.0
+    return (
+        tag.spawner_create is None
+        or mine is None
+        or abs(tag.spawner_create - mine) < 2.0
+    )
 
 
 # Layer 2 — spawn ledger
@@ -293,7 +314,9 @@ def _read_ledger(path: Path) -> Optional[list[dict]]:
         parsed = json.loads(text)
     except (ValueError, TypeError):
         return None
-    return [e for e in parsed if isinstance(e, dict)] if isinstance(parsed, list) else None
+    return (
+        [e for e in parsed if isinstance(e, dict)] if isinstance(parsed, list) else None
+    )
 
 
 def _read_ledger_or_quarantine(path: Path) -> Optional[list[dict]]:
@@ -309,7 +332,9 @@ def _read_ledger_or_quarantine(path: Path) -> Optional[list[dict]]:
     return entries
 
 
-def _same_incarnation(proc, create_time: Optional[float], boot: Optional[float] = None) -> bool:
+def _same_incarnation(
+    proc, create_time: Optional[float], boot: Optional[float] = None
+) -> bool:
     """Does the live ``proc`` match a recorded birth? A recorded ``boot`` (:func:`boot_start`)
     compares exactly where the live one is readable; otherwise ``create_time`` (2 s tolerance;
     ``None`` matches)."""
@@ -319,7 +344,11 @@ def _same_incarnation(proc, create_time: Optional[float], boot: Optional[float] 
 
 
 def _pid_alive_matches(
-    pid: int, create_time: Optional[float], *, strict: bool = False, boot: Optional[float] = None,
+    pid: int,
+    create_time: Optional[float],
+    *,
+    strict: bool = False,
+    boot: Optional[float] = None,
 ) -> Optional[bool]:
     """True/False when provable; ``None`` when psutil can't say."""
     try:
@@ -336,22 +365,33 @@ def _pid_alive_matches(
             # zombies, so the STATUS_ZOMBIE comparison had nothing to contribute there anyway. The
             # non-strict branch right below already makes this exact skip.
             if os.name == "nt":
-                return (create_time is not None and process_birth(proc) == create_time
-                        and proc.is_running())
-            return (create_time is not None and process_birth(proc) == create_time
-                    and proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE)
+                return (
+                    create_time is not None
+                    and process_birth(proc) == create_time
+                    and proc.is_running()
+                )
+            return (
+                create_time is not None
+                and process_birth(proc) == create_time
+                and proc.is_running()
+                and proc.status() != psutil.STATUS_ZOMBIE
+            )
         # A zombie keeps its create_time until its parent reaps it, but it is already dead: the
         # dashboard stop check (``gateway.status._pid_exists``) books it stopped, so the ledger must
         # not report it as a live pre-update survivor. Windows has no zombies (and status() is slow there).
         return _same_incarnation(proc, create_time, boot) and (
-            os.name == "nt" or proc.status() != getattr(psutil, "STATUS_ZOMBIE", "zombie"))
+            os.name == "nt"
+            or proc.status() != getattr(psutil, "STATUS_ZOMBIE", "zombie")
+        )
     except psutil.NoSuchProcess:
         return False
     except Exception:
         return None
 
 
-def register_self(purpose: str, *, project_root: Optional[Path] = None, detail: Optional[dict] = None) -> bool:
+def register_self(
+    purpose: str, *, project_root: Optional[Path] = None, detail: Optional[dict] = None
+) -> bool:
     """Record this process in the machine spawn ledger. Best-effort.
 
     Called at the top of every long-lived entry point; dead ``(pid, create_time)`` entries are
@@ -362,8 +402,17 @@ def register_self(purpose: str, *, project_root: Optional[Path] = None, detail: 
     from hermes_constants import hermes_home_key
 
     tag = parse_spawn_tag(os.environ.get(SPAWN_ENV_VAR))
-    spawner_pid, spawner_create = (tag.spawner_pid, tag.spawner_create) if tag else _desktop_spawner_identity()
-    entry = _new_entry(os.getpid(), _process_create_time(), purpose, project_root, spawner_pid, spawner_create)
+    spawner_pid, spawner_create = (
+        (tag.spawner_pid, tag.spawner_create) if tag else _desktop_spawner_identity()
+    )
+    entry = _new_entry(
+        os.getpid(),
+        _process_create_time(),
+        purpose,
+        project_root,
+        spawner_pid,
+        spawner_create,
+    )
     entry.spawner_boot = _verified_boot_start(spawner_pid, spawner_create)
     entry.hermes_home = hermes_home_key()
     if detail:
@@ -407,7 +456,9 @@ def is_desktop_owned_backend(argv: Optional[Sequence[str]] = None) -> bool:
 # Set while this process works for the Desktop app on its own machine: one request from, or one turn of
 # a chat created by, a client ``local_desktop_client`` accepted. The gateway serves the Desktop, the CLI,
 # the TUI and bots from one process, so this is a property of the activity, never of the process.
-_SERVING_LOCAL_DESKTOP: ContextVar[bool] = ContextVar("hermes_serving_local_desktop", default=False)
+_SERVING_LOCAL_DESKTOP: ContextVar[bool] = ContextVar(
+    "hermes_serving_local_desktop", default=False
+)
 
 
 @contextmanager
@@ -429,8 +480,12 @@ def local_desktop_client(identity: Optional[dict], declared: object) -> bool:
     mode) AND it redeemed a native ticket, which only this machine's private control socket mints, for
     this OS user. Neither alone: the CLI and TUI hold native tickets too, and the claim is the client's
     word. A remote Desktop reaches a backend through SSH, URL or Cloud credentials, never a native ticket."""
-    return (declared is True and isinstance(identity, dict) and identity.get("provider") == "local"
-            and identity.get("native_bootstrap") is True)
+    return (
+        declared is True
+        and isinstance(identity, dict)
+        and identity.get("provider") == "local"
+        and identity.get("native_bootstrap") is True
+    )
 
 
 def _desktop_spawner_identity() -> tuple[Optional[int], Optional[float]]:
@@ -453,12 +508,24 @@ def _desktop_spawner_identity() -> tuple[Optional[int], Optional[float]]:
 
 
 def _new_entry(
-    pid: int, create_time: Optional[float], purpose: str, project_root: Optional[Path],
-    spawner_pid: Optional[int], spawner_create: Optional[float],
+    pid: int,
+    create_time: Optional[float],
+    purpose: str,
+    project_root: Optional[Path],
+    spawner_pid: Optional[int],
+    spawner_create: Optional[float],
 ) -> LedgerEntry:
     return LedgerEntry(
-        pid, create_time, purpose, install_id(project_root), spawner_pid, spawner_create, time.time(), argv="",
-        boot_start=_verified_boot_start(pid, create_time), boot_id=_live_boot_id(),
+        pid,
+        create_time,
+        purpose,
+        install_id(project_root),
+        spawner_pid,
+        spawner_create,
+        time.time(),
+        argv="",
+        boot_start=_verified_boot_start(pid, create_time),
+        boot_id=_live_boot_id(),
     )
 
 
@@ -482,20 +549,27 @@ def _append_entry(entry: LedgerEntry) -> bool:
     path = _ledger_path()
     with _LEDGER_LOCK, ExitStack() as held:
         try:
-            held.enter_context(_FileLock(path.with_name(path.name + ".lock"), timeout=_LEDGER_LOCK_TIMEOUT_S))
+            held.enter_context(
+                _FileLock(
+                    path.with_name(path.name + ".lock"), timeout=_LEDGER_LOCK_TIMEOUT_S
+                )
+            )
         except (RuntimeError, OSError):
             # Best-effort like the write itself: the thread lock is then the only guard, so a row another
             # Hermes process writes meanwhile can be lost. Say so once where it shows (agent.log).
             global _ledger_lock_warned
             if not _ledger_lock_warned:
                 _ledger_lock_warned = True
-                logger.warning("spawn ledger lock unavailable (a stalled holder, or no file locks here); writing "
-                               "without it, so concurrent Hermes processes may drop each other's rows")
+                logger.warning(
+                    "spawn ledger lock unavailable (a stalled holder, or no file locks here); writing "
+                    "without it, so concurrent Hermes processes may drop each other's rows"
+                )
             logger.debug("spawn ledger lock unavailable", exc_info=True)
         entries = _read_ledger_or_quarantine(path) or []
         # Drop malformed entries, our own stale entry, and provably dead pids.
         pruned = [
-            e for e in entries
+            e
+            for e in entries
             if isinstance(e.get("pid"), int)
             and e["pid"] != entry.pid
             and entry_still_running(e)
@@ -503,6 +577,7 @@ def _append_entry(entry: LedgerEntry) -> bool:
         pruned.append(asdict(entry))
         try:
             from hermes_constants import mkdir_under_hermes_home
+
             mkdir_under_hermes_home(path.parent)
             # argv may carry surrogate-escaped bytes (non-UTF-8 paths); ensure_ascii keeps the
             # utf-8 text handle from raising UnicodeEncodeError (a ValueError, not an OSError).
@@ -513,7 +588,9 @@ def _append_entry(entry: LedgerEntry) -> bool:
             return False
 
 
-def register_child(pid: int, purpose: str, *, project_root: Optional[Path] = None) -> bool:
+def register_child(
+    pid: int, purpose: str, *, project_root: Optional[Path] = None
+) -> bool:
     """Record a CHILD process this process just spawned. Best-effort.
 
     Mirror of :func:`register_self` for children that cannot register themselves (stdio MCP
@@ -528,7 +605,9 @@ def register_child(pid: int, purpose: str, *, project_root: Optional[Path] = Non
     child_create = _process_create_time(pid) if pid > 0 else None
     if child_create is None:
         return False
-    entry = _new_entry(pid, child_create, purpose, project_root, os.getpid(), _process_create_time())
+    entry = _new_entry(
+        pid, child_create, purpose, project_root, os.getpid(), _process_create_time()
+    )
     entry.spawner_boot = _verified_boot_start(os.getpid(), entry.spawner_create)
     try:
         import psutil
@@ -540,7 +619,10 @@ def register_child(pid: int, purpose: str, *, project_root: Optional[Path] = Non
 
 
 def ledger_entries(
-    *, project_root: Optional[Path] = None, all_installs: bool = False, verified_only: bool = False,
+    *,
+    project_root: Optional[Path] = None,
+    all_installs: bool = False,
+    verified_only: bool = False,
 ) -> list[dict]:
     """Ledger entries for this install, or all installs when explicitly requested.
 
@@ -558,11 +640,18 @@ def ledger_entries(
     if entries is None:
         return []
     return [
-        e for e in entries
+        e
+        for e in entries
         if (all_installs or e.get("install") == want_install)
         and isinstance(e.get("pid"), int)
-        and (_pid_alive_matches(e["pid"], e.get("create_time"), strict=True) is True
-             if verified_only else _pid_alive_matches(e["pid"], e.get("create_time"), boot=_entry_boot(e, "boot_start")) is not False)
+        and (
+            _pid_alive_matches(e["pid"], e.get("create_time"), strict=True) is True
+            if verified_only
+            else _pid_alive_matches(
+                e["pid"], e.get("create_time"), boot=_entry_boot(e, "boot_start")
+            )
+            is not False
+        )
     ]
 
 
@@ -573,7 +662,12 @@ def entry_still_running(entry: dict) -> bool:
     pid = entry.get("pid")
     if not isinstance(pid, int) or pid <= 0:
         return False
-    return _pid_alive_matches(pid, entry.get("create_time"), boot=_entry_boot(entry, "boot_start")) is not False
+    return (
+        _pid_alive_matches(
+            pid, entry.get("create_time"), boot=_entry_boot(entry, "boot_start")
+        )
+        is not False
+    )
 
 
 def spawner_is_dead(entry: dict) -> Optional[bool]:
@@ -587,7 +681,9 @@ def spawner_is_dead(entry: dict) -> Optional[bool]:
     return None if alive is None else not alive
 
 
-def _terminate_then_kill(pid: int, create_time: Optional[float], boot: Optional[float] = None) -> bool:
+def _terminate_then_kill(
+    pid: int, create_time: Optional[float], boot: Optional[float] = None
+) -> bool:
     """SIGTERM, 2 s grace, then SIGKILL. False when the incarnation moved on or is already gone."""
     try:
         import psutil
@@ -616,7 +712,11 @@ def _reparented_orphan(pid: int) -> bool:
     """
     try:
         from hermes_cli.dashboard_procs import (
-            _REAP_MIN_AGE_SECONDS, _lock_owned_serve_pids, _process_ppid)
+            _REAP_MIN_AGE_SECONDS,
+            _lock_owned_serve_pids,
+            _process_ppid,
+        )
+
         if _process_ppid(pid) not in (0, 1):
             return False
         if pid in (_lock_owned_serve_pids() or ()):
@@ -624,13 +724,18 @@ def _reparented_orphan(pid: int) -> bool:
         import time as _time
 
         import psutil
-        return max(0.0, _time.time() - psutil.Process(pid).create_time()) >= _REAP_MIN_AGE_SECONDS
+
+        return (
+            max(0.0, _time.time() - psutil.Process(pid).create_time())
+            >= _REAP_MIN_AGE_SECONDS
+        )
     except Exception:
         return False  # unprovable → never touch
 
 
 def reap_orphaned_backend_owner(
-    pid: int, create_time: Optional[float], *, kill_fn=None) -> Optional[int]:
+    pid: int, create_time: Optional[float], *, kill_fn=None
+) -> Optional[int]:
     """Kill the conflicting host owner when the ledger PROVES it is a dead session's orphan.
 
     HELD_BY_OTHER rung for #121964: the owner PID is alive (re-parented to init), so
@@ -652,23 +757,33 @@ def reap_orphaned_backend_owner(
         return None
     try:
         entry = next(
-            (e for e in ledger_entries()
-             if e.get("pid") == pid
-             and e.get("purpose") in _BACKEND_OWNER_PURPOSES
-             and (e.get("create_time") is None or create_time is None
-                  or abs(float(e["create_time"]) - float(create_time)) < 2.0)),
-            None)
+            (
+                e
+                for e in ledger_entries()
+                if e.get("pid") == pid
+                and e.get("purpose") in _BACKEND_OWNER_PURPOSES
+                and (
+                    e.get("create_time") is None
+                    or create_time is None
+                    or abs(float(e["create_time"]) - float(create_time)) < 2.0
+                )
+            ),
+            None,
+        )
     except Exception:
         return None
     if entry is None:
         return None
     if spawner_is_dead(entry) is not True and not (
-            entry.get("spawner_pid") is None and _reparented_orphan(pid)):
+        entry.get("spawner_pid") is None and _reparented_orphan(pid)
+    ):
         return None  # live or unprovable spawner → never touch
     try:
         if kill_fn is not None:
             kill_fn(pid)
-        elif not _terminate_then_kill(pid, entry.get("create_time"), _entry_boot(entry, "boot_start")):
+        elif not _terminate_then_kill(
+            pid, entry.get("create_time"), _entry_boot(entry, "boot_start")
+        ):
             return None
     except Exception:
         logger.debug("backend owner reap failed for %s", entry, exc_info=True)
@@ -677,7 +792,9 @@ def reap_orphaned_backend_owner(
     return pid
 
 
-def reap_orphaned_mcp_helpers(*, project_root: Optional[Path] = None, kill_fn=None) -> list[int]:
+def reap_orphaned_mcp_helpers(
+    *, project_root: Optional[Path] = None, kill_fn=None
+) -> list[int]:
     """Kill ledger-registered stdio MCP helpers whose spawner is provably dead.
 
     Ledger-driven startup-sweep rung (not cmdline-heuristic): a helper is reaped ONLY when it has a
@@ -693,7 +810,12 @@ def reap_orphaned_mcp_helpers(*, project_root: Optional[Path] = None, kill_fn=No
     for entry in entries:
         try:
             pid = entry.get("pid")
-            if entry.get("purpose") != "mcp-helper" or not isinstance(pid, int) or pid <= 0 or pid == own_pid:
+            if (
+                entry.get("purpose") != "mcp-helper"
+                or not isinstance(pid, int)
+                or pid <= 0
+                or pid == own_pid
+            ):
                 continue
             if spawner_is_dead(entry) is not True:
                 continue  # live or unprovable spawner → never touch
@@ -703,7 +825,9 @@ def reap_orphaned_mcp_helpers(*, project_root: Optional[Path] = None, kill_fn=No
                 import psutil
 
                 proc = psutil.Process(pid)
-                if not _same_incarnation(proc, entry.get("create_time"), _entry_boot(entry, "boot_start")):
+                if not _same_incarnation(
+                    proc, entry.get("create_time"), _entry_boot(entry, "boot_start")
+                ):
                     continue  # PID reused since registration
                 # Windows: descendants (npx.cmd → node.exe) have no pgid to group-kill and
                 # reparent with ParentId=null when the direct child exits first (#61059), so
@@ -726,7 +850,9 @@ def reap_orphaned_mcp_helpers(*, project_root: Optional[Path] = None, kill_fn=No
 
 # Layer 3 — Windows job objects
 
-_CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # spawn_owned strips it: an owned child stays in our jobs
+_CREATE_BREAKAWAY_FROM_JOB = (
+    0x01000000  # spawn_owned strips it: an owned child stays in our jobs
+)
 
 
 def _kill_process_tree_windows(proc) -> None:
@@ -783,9 +909,13 @@ def attach_self_to_kill_on_close_job() -> bool:
         kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        job = new_kill_on_close_job(0x0800 | 0x1000)  # BREAKAWAY_OK | SILENT_BREAKAWAY_OK
+        job = new_kill_on_close_job(
+            0x0800 | 0x1000
+        )  # BREAKAWAY_OK | SILENT_BREAKAWAY_OK
         if not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
-            logger.debug("job object self-attach refused: winerror %s", ctypes.get_last_error())
+            logger.debug(
+                "job object self-attach refused: winerror %s", ctypes.get_last_error()
+            )
             kernel32.CloseHandle(job)
             return False
         _JOB_HANDLE = job  # keep alive for the life of the process — never close
@@ -806,7 +936,9 @@ def _owned_children_job() -> int:
         if _OWNED_JOB_HANDLE is None:
             from hermes_cli.update_lock import new_kill_on_close_job
 
-            _OWNED_JOB_HANDLE = new_kill_on_close_job(0x0800)  # JOB_OBJECT_LIMIT_BREAKAWAY_OK
+            _OWNED_JOB_HANDLE = new_kill_on_close_job(
+                0x0800
+            )  # JOB_OBJECT_LIMIT_BREAKAWAY_OK
         return _OWNED_JOB_HANDLE
 
 
@@ -818,7 +950,9 @@ def _spawn_owned_windows(argv, popen_kwargs) -> subprocess.Popen:
     unbound, as every Windows owned child did before."""
     from hermes_cli.update_lock import CREATE_SUSPENDED
 
-    flags = (popen_kwargs.pop("creationflags", 0) & ~_CREATE_BREAKAWAY_FROM_JOB) | CREATE_SUSPENDED
+    flags = (
+        popen_kwargs.pop("creationflags", 0) & ~_CREATE_BREAKAWAY_FROM_JOB
+    ) | CREATE_SUSPENDED
     proc = subprocess.Popen(argv, creationflags=flags, **popen_kwargs)
     _bind_owned_child(proc)
     return proc
@@ -831,7 +965,9 @@ def _bind_owned_child(proc: subprocess.Popen) -> None:
     try:
         assign_to_job(_owned_children_job(), proc)
     except OSError as exc:
-        logger.debug("owned child %s not bound to the owned-children job: %s", proc.pid, exc)
+        logger.debug(
+            "owned child %s not bound to the owned-children job: %s", proc.pid, exc
+        )
     resume_suspended_child(proc)
 
 
@@ -874,8 +1010,14 @@ def _spawn_supervisor():
         # end of every OTHER pipe we hold out of it, so it never delays another child's EOF.
         proc = subprocess.Popen(
             [_POSIX_SH, str(_SUPERVISOR_SCRIPT), str(os.getpgid(0))],
-            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            start_new_session=True, close_fds=True, text=True, encoding="utf-8")
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+            text=True,
+            encoding="utf-8",
+        )
     except Exception:
         # Never let supervisor bookkeeping block a real child: graceful shutdown paths still reap
         # normally; only the ungraceful-exit safety net is lost.
@@ -924,8 +1066,12 @@ def _watch_supervisor(proc) -> None:
             restart = old_enough or young_signal
             logger.warning(
                 "owner-death supervisor exited (status %s) with %d process group(s) registered; %s",
-                proc.returncode, len(_supervised_pgids),
-                "restarting it" if restart else "it could not stay up, retrying at the next registration")
+                proc.returncode,
+                len(_supervised_pgids),
+                "restarting it"
+                if restart
+                else "it could not stay up, retrying at the next registration",
+            )
             if restart:
                 _starting_young_restart = young_signal
                 try:
@@ -935,10 +1081,16 @@ def _watch_supervisor(proc) -> None:
 
     try:
         # health: allow HX012 -- the thread waitpid()s one child and touches only process-global supervisor state
-        threading.Thread(target=wait_then_restart, name="owner-death-supervisor-waiter", daemon=True).start()
-    except RuntimeError:  # "can't start new thread" (thread limit, interpreter shutdown)
+        threading.Thread(
+            target=wait_then_restart, name="owner-death-supervisor-waiter", daemon=True
+        ).start()
+    except (
+        RuntimeError
+    ):  # "can't start new thread" (thread limit, interpreter shutdown)
         # The supervisor still works; it is left a zombie until we exit and is not restarted if killed.
-        logger.debug("Could not start the owner-death supervisor's waiter", exc_info=True)
+        logger.debug(
+            "Could not start the owner-death supervisor's waiter", exc_info=True
+        )
 
 
 # An idle supervisor (nothing registered) exits this long after the set last emptied, unless a new
@@ -969,7 +1121,9 @@ def _release_when_idle_locked(proc) -> None:
         # No thread for the grace (thread limit, interpreter shutdown): release at once, as before the
         # grace existed. Losing the grace must never fail the live child this call is about.
         _idle_release = None
-        logger.debug("Could not start the supervisor idle timer; releasing it now", exc_info=True)
+        logger.debug(
+            "Could not start the supervisor idle timer; releasing it now", exc_info=True
+        )
         _close_idle_supervisor_locked(proc)
 
 
@@ -1020,7 +1174,9 @@ def _prune_dead_supervised_pgids() -> set:
     stale = set()
     for pgid in list(_supervised_pgids):
         try:
-            os.killpg(pgid, 0)  # windows-footgun: ok — POSIX-only, callers return early on nt
+            os.killpg(
+                pgid, 0
+            )  # windows-footgun: ok — POSIX-only, callers return early on nt
         except ProcessLookupError:
             stale.add(pgid)
         except (PermissionError, OSError):
@@ -1041,7 +1197,9 @@ def release_process_groups(pgids) -> None:
     _update_supervised_pgids("unregister", pgids)
 
 
-def release_process_group_once_empty(pgid: int, *, proc=None, timeout: float = 1.0) -> bool:
+def release_process_group_once_empty(
+    pgid: int, *, proc=None, timeout: float = 1.0
+) -> bool:
     """Release ``pgid`` once no member is left; True if released. Polls ``proc`` (its leader) so a
     dead-but-unreaped leader does not keep the group alive, and waits up to ``timeout`` for killed
     members to be reaped by init. A member still there after that keeps the group covered, so it
@@ -1056,7 +1214,9 @@ def release_process_group_once_empty(pgid: int, *, proc=None, timeout: float = 1
             except OSError:
                 pass
         try:
-            os.killpg(pgid, 0)  # windows-footgun: ok — POSIX-only, returned above; existence probe
+            os.killpg(
+                pgid, 0
+            )  # windows-footgun: ok — POSIX-only, returned above; existence probe
         except ProcessLookupError:
             release_process_groups([pgid])
             return True
@@ -1077,7 +1237,10 @@ def stop_owned_group_survivors(pgid: int, *, proc=None, grace: float = 3.0) -> b
     with _supervisor_lock:
         owned = pgid in _supervised_pgids
     if owned:
-        for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 1.0)):  # windows-footgun: ok — POSIX-only, returned above
+        for sig, wait in (
+            (signal.SIGTERM, grace),
+            (signal.SIGKILL, 1.0),
+        ):  # windows-footgun: ok — POSIX-only, returned above
             if release_process_group_once_empty(pgid, proc=proc, timeout=0):
                 return True
             try:

@@ -7,6 +7,7 @@ and *accepted* (typed ``/reasoning persistent``, ``/model X --reasoning persiste
 ChatGPT/Codex endpoint whose account catalog does not exclude it
 (:func:`agent.codex_service_tiers.persistent_offered`). Every other route never sees the word.
 """
+
 from __future__ import annotations
 
 from typing import Any, Iterable, Optional
@@ -22,7 +23,10 @@ PERSISTENT_UNAVAILABLE = (
 
 
 def persistent_available(
-    provider: Any, model: Any, base_url: Any = None, api_mode: Any = None,
+    provider: Any,
+    model: Any,
+    base_url: Any = None,
+    api_mode: Any = None,
 ) -> bool:
     """Whether ``persistent`` may be offered/accepted on ``(provider, model, base_url, api_mode)``.
     A known api_mode outside the Responses/app-server family rules it out; the rest is
@@ -34,17 +38,27 @@ def persistent_available(
     if not is_gpt63_astra_model(str(model or "")):
         return False
     mode = str(api_mode or "").strip().lower()
-    if mode and mode not in _RUNTIME_WORDS and mode not in {"codex_responses", "codex_app_server"}:
+    if (
+        mode
+        and mode not in _RUNTIME_WORDS
+        and mode not in {"codex_responses", "codex_app_server"}
+    ):
         return False
     return persistent_offered(model, provider=provider, base_url=base_url)
 
 
 def filter_persistent(
-    levels: Iterable[str], provider: Any, model: Any, base_url: Any = None, api_mode: Any = None,
+    levels: Iterable[str],
+    provider: Any,
+    model: Any,
+    base_url: Any = None,
+    api_mode: Any = None,
 ) -> tuple[str, ...]:
     """``levels`` without ``persistent`` unless the route offers it."""
     levels = tuple(levels)
-    if PERSISTENT not in levels or persistent_available(provider, model, base_url, api_mode):
+    if PERSISTENT not in levels or persistent_available(
+        provider, model, base_url, api_mode
+    ):
         return levels
     return tuple(lv for lv in levels if lv != PERSISTENT)
 
@@ -54,9 +68,15 @@ def is_persistent(effort: Any) -> bool:
 
 
 def persistent_rejection(
-    effort: Any, provider: Any, model: Any, base_url: Any = None, api_mode: Any = None,
+    effort: Any,
+    provider: Any,
+    model: Any,
+    base_url: Any = None,
+    api_mode: Any = None,
 ) -> Optional[str]:
     """The user-facing refusal when ``effort`` is ``persistent`` on an incapable route, else None."""
-    if not is_persistent(effort) or persistent_available(provider, model, base_url, api_mode):
+    if not is_persistent(effort) or persistent_available(
+        provider, model, base_url, api_mode
+    ):
         return None
     return PERSISTENT_UNAVAILABLE.format(model=str(model or "").strip() or "unknown")

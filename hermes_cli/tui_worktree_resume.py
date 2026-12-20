@@ -33,6 +33,7 @@ _rebuild_holder = threading.local()
 
 def _record_path() -> Path:
     from hermes_constants import get_hermes_home
+
     return get_hermes_home() / _RECORD_NAME
 
 
@@ -42,6 +43,7 @@ def _key(path) -> str:
 
 def _read() -> dict:
     from utils import read_json_or_empty
+
     trees = read_json_or_empty(_record_path()).get("trees")
     return trees if isinstance(trees, dict) else {}
 
@@ -54,23 +56,44 @@ def record_tui_worktree(wt_info: dict) -> None:
         from utils import atomic_json_write
 
         path = _record_path()
-        with _file_lock(path.with_name(path.name + ".lock"), _holder, 5.0,
-                        "Timed out waiting for the TUI worktree record lock"):
-            trees = {k: v for k, v in _read().items()
-                     if isinstance(v, dict) and (Path(str(v.get("repo_root") or "")) / ".git").exists()}
-            trees[_key(wt_info["path"])] = {"path": str(wt_info["path"]), "branch": wt_info["branch"],
-                                            "repo_root": str(wt_info["repo_root"])}
-            atomic_json_write(path, {"version": 1, "trees": dict(list(trees.items())[-_MAX_RECORDS:])})
-    except Exception:  # health: allow BLE001 -- a lost record only means no recreate on resume
-        logger.debug("TUI worktree record failed for %s", wt_info.get("path"), exc_info=True)
+        with _file_lock(
+            path.with_name(path.name + ".lock"),
+            _holder,
+            5.0,
+            "Timed out waiting for the TUI worktree record lock",
+        ):
+            trees = {
+                k: v
+                for k, v in _read().items()
+                if isinstance(v, dict)
+                and (Path(str(v.get("repo_root") or "")) / ".git").exists()
+            }
+            trees[_key(wt_info["path"])] = {
+                "path": str(wt_info["path"]),
+                "branch": wt_info["branch"],
+                "repo_root": str(wt_info["repo_root"]),
+            }
+            atomic_json_write(
+                path, {"version": 1, "trees": dict(list(trees.items())[-_MAX_RECORDS:])}
+            )
+    except (
+        Exception
+    ):  # health: allow BLE001 -- a lost record only means no recreate on resume
+        logger.debug(
+            "TUI worktree record failed for %s", wt_info.get("path"), exc_info=True
+        )
 
 
 def _hermes_tree(candidate: Path, tree, repo, branch) -> Optional[dict]:
     """*tree* on *branch* when it is *candidate* and a direct child of *repo*'s Hermes worktree dir
     (as ``_setup_worktree`` and the Desktop app make them) of a repo that still exists, else None."""
     repo, tree, branch = Path(str(repo or "")), Path(str(tree or "")), str(branch or "")
-    if (branch and (repo / ".git").exists()
-            and _key(tree.parent) == _key(repo / ".worktrees") and _key(tree) == _key(candidate)):
+    if (
+        branch
+        and (repo / ".git").exists()
+        and _key(tree.parent) == _key(repo / ".worktrees")
+        and _key(tree) == _key(candidate)
+    ):
         return {"path": str(tree), "branch": branch, "repo_root": str(repo)}
     return None
 
@@ -80,19 +103,34 @@ def _registered_branch(repo: Path, tree: Path) -> str:
     until pruned), or "" when git does not list it."""
     from hermes_cli._subprocess_compat import workspace_git
     from hermes_cli.worktree_ops import _git
+
     git, env = workspace_git(str(repo)) or (None, None)
     if env is None:
         return ""
     try:
-        listed = _git(["worktree", "list", "--porcelain"], str(repo), timeout=15,
-                      stdin=subprocess.DEVNULL, env=env, executable=git)
+        listed = _git(
+            ["worktree", "list", "--porcelain"],
+            str(repo),
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            executable=git,
+        )
     except (OSError, subprocess.SubprocessError):
         return ""
     fields = listed.stdout.splitlines() if listed.returncode == 0 else []
     for at, field in enumerate(fields):
-        if field.startswith("worktree ") and _key(field[len("worktree "):]) == _key(tree):
-            branch = next((f for f in fields[at + 1:at + 4] if f.startswith("branch ")), "")
-            return branch[len("branch refs/heads/"):] if branch.startswith("branch refs/heads/") else ""
+        if field.startswith("worktree ") and _key(field[len("worktree ") :]) == _key(
+            tree
+        ):
+            branch = next(
+                (f for f in fields[at + 1 : at + 4] if f.startswith("branch ")), ""
+            )
+            return (
+                branch[len("branch refs/heads/") :]
+                if branch.startswith("branch refs/heads/")
+                else ""
+            )
     return ""
 
 
@@ -108,16 +146,26 @@ def recorded_tree_for(cwd: str) -> Optional[dict]:
     for candidate in (probe, *probe.parents):
         entry = trees.get(_key(candidate))
         if isinstance(entry, dict):
-            return _hermes_tree(candidate, entry.get("path"), entry.get("repo_root"), entry.get("branch"))
+            return _hermes_tree(
+                candidate,
+                entry.get("path"),
+                entry.get("repo_root"),
+                entry.get("branch"),
+            )
         repo = candidate.parent.parent
         if candidate.parent.name == ".worktrees" and (repo / ".git").exists():
-            return _hermes_tree(candidate, candidate, repo, _registered_branch(repo, candidate))
+            return _hermes_tree(
+                candidate, candidate, repo, _registered_branch(repo, candidate)
+            )
     return None
 
 
 def _branch_exists(repo_root: str, branch: str) -> bool:
     from hermes_cli.worktree_ops import _git
-    result = _git(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], repo_root)
+
+    result = _git(
+        ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], repo_root
+    )
     return result.returncode == 0
 
 
@@ -127,9 +175,14 @@ def tree_rebuild_lock(tree):
     its holder dies): the gateway and a CLI resume never rebuild one tree at once, and only the
     holder clears a staging tree an interrupted rebuild left. Reentrant in one thread."""
     from hermes_cli.auth import _file_lock
+
     tree = Path(tree)
-    with _file_lock(tree.with_name(f".{tree.name}.recreate.lock"), _rebuild_holder, 300.0,
-                    f"Timed out waiting for another rebuild of {tree}"):
+    with _file_lock(
+        tree.with_name(f".{tree.name}.recreate.lock"),
+        _rebuild_holder,
+        300.0,
+        f"Timed out waiting for another rebuild of {tree}",
+    ):
         yield
 
 
@@ -163,7 +216,9 @@ def recreate_tui_worktree(cwd: str, session_id: str) -> Optional[str]:
             added = _rebuild(repo_root, tree, branch, git, env)
         if added is None:
             return None
-        _retain_worktree_for_session(repo_root, str(tree), session_id, _retention_store())
+        _retain_worktree_for_session(
+            repo_root, str(tree), session_id, _retention_store()
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         logger.warning("could not recreate worktree %s: %s", tree, exc)
         return None
@@ -175,15 +230,36 @@ def recreate_tui_worktree(cwd: str, session_id: str) -> Optional[str]:
 def _clear_old_tree(repo_root: str, tree: Path, git: str, env) -> None:
     """Under the rebuild lock, clear what an earlier tree left in git."""
     from hermes_cli.worktree_ops import _git_quiet
+
     # A deleted tree keeps its admin entry, locked when Hermes retained it for a session (an
     # earlier recovery did): unlock it so the prune drops it and the path can be added again.
-    _git_quiet(["worktree", "unlock", str(tree)], repo_root, timeout=15, stdin=subprocess.DEVNULL, env=env, executable=git)
+    _git_quiet(
+        ["worktree", "unlock", str(tree)],
+        repo_root,
+        timeout=15,
+        stdin=subprocess.DEVNULL,
+        env=env,
+        executable=git,
+    )
     # A staging tree an interrupted rebuild left behind still holds the branch: drop it (the
     # branch stays), or this rebuild would fall back to a fresh branch without its commits.
     for leftover in tree.parent.glob(f".{tree.name}.recreate-*"):
-        _git_quiet(["worktree", "remove", "--force", str(leftover)], repo_root, timeout=60,
-                   stdin=subprocess.DEVNULL, env=env, executable=git)
-    _git_quiet(["worktree", "prune"], repo_root, timeout=15, stdin=subprocess.DEVNULL, env=env, executable=git)
+        _git_quiet(
+            ["worktree", "remove", "--force", str(leftover)],
+            repo_root,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            executable=git,
+        )
+    _git_quiet(
+        ["worktree", "prune"],
+        repo_root,
+        timeout=15,
+        stdin=subprocess.DEVNULL,
+        env=env,
+        executable=git,
+    )
 
 
 def _rebuild(repo_root: str, tree: Path, branch: str, git: str, env) -> Optional[str]:
@@ -192,35 +268,65 @@ def _rebuild(repo_root: str, tree: Path, branch: str, git: str, env) -> Optional
     place, so another chat in the same folder never sees a half-written one."""
     from hermes_cli.worktree_ops import _copy_worktree_includes, _git, _git_quiet
     from hermes_cli.worktree_space import resolve_shortfall
+
     staging = tree.with_name(f".{tree.name}.recreate-{os.urandom(3).hex()}")
-    attempts = [(branch, [branch])] if _branch_exists(repo_root, branch) else [(branch, ["-b", branch, "HEAD"])]
+    attempts = (
+        [(branch, [branch])]
+        if _branch_exists(repo_root, branch)
+        else [(branch, ["-b", branch, "HEAD"])]
+    )
     fresh = f"{branch}-{os.urandom(3).hex()}"
     attempts.append((fresh, ["-b", fresh, "HEAD"]))
     for index, (name, args) in enumerate(attempts):
-        if not resolve_shortfall(repo_root, args[-1],
-                                 anyway=f"recreate it yourself: git -C {repo_root} worktree add {tree} {' '.join(args)}"):
+        if not resolve_shortfall(
+            repo_root,
+            args[-1],
+            anyway=f"recreate it yourself: git -C {repo_root} worktree add {tree} {' '.join(args)}",
+        ):
             return None
         if index == 0:
             # Until space is available, keep git's registration: Desktop has no launcher record for retries.
             tree.parent.mkdir(parents=True, exist_ok=True)
             _clear_old_tree(repo_root, tree, git, env)
-        result = _git(["worktree", "add", str(staging), *args], repo_root, timeout=120,
-                      stdin=subprocess.DEVNULL, env=env, executable=git)
+        result = _git(
+            ["worktree", "add", str(staging), *args],
+            repo_root,
+            timeout=120,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            executable=git,
+        )
         if result.returncode == 0:
             break
     else:
-        logger.warning("could not recreate worktree %s: %s", tree, result.stderr.strip())
+        logger.warning(
+            "could not recreate worktree %s: %s", tree, result.stderr.strip()
+        )
         return None
     try:
         _copy_worktree_includes(repo_root, staging)
-        moved = _git(["worktree", "move", str(staging), str(tree)], repo_root, timeout=60,
-                     stdin=subprocess.DEVNULL, env=env, executable=git)
+        moved = _git(
+            ["worktree", "move", str(staging), str(tree)],
+            repo_root,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            executable=git,
+        )
         error = moved.stderr.strip() if moved.returncode != 0 else None
     except (OSError, subprocess.SubprocessError) as exc:
         error = str(exc)
-    if error is not None:  # e.g. the folder appeared meanwhile: leave it, drop ours (not its branch)
+    if (
+        error is not None
+    ):  # e.g. the folder appeared meanwhile: leave it, drop ours (not its branch)
         logger.warning("could not move recreated worktree into %s: %s", tree, error)
-        _git_quiet(["worktree", "remove", "--force", str(staging)], repo_root, timeout=60,
-                   stdin=subprocess.DEVNULL, env=env, executable=git)
+        _git_quiet(
+            ["worktree", "remove", "--force", str(staging)],
+            repo_root,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            executable=git,
+        )
         return None
     return name

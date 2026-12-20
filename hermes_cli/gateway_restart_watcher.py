@@ -120,16 +120,24 @@ _SOURCE = textwrap.dedent(
 ).strip()
 
 
-def watcher_source(old_pid: int, *, respawn_cwd: str, respawn_env_overlay: dict[str, str],
-                   timeout_s: float, project_root: str) -> str:
+def watcher_source(
+    old_pid: int,
+    *,
+    respawn_cwd: str,
+    respawn_env_overlay: dict[str, str],
+    timeout_s: float,
+    project_root: str,
+) -> str:
     """The watcher program for *old_pid*, whose start time is read now, while the parent knows it
     is the gateway being replaced. Literals ride the source, not argv."""
-    return _SOURCE.format(respawn_cwd_literal=json.dumps(respawn_cwd),
-                          respawn_env_literal=json.dumps(respawn_env_overlay),
-                          watcher_timeout_literal=json.dumps(timeout_s),
-                          project_root_literal=json.dumps(project_root),
-                          breakaway_env_literal=repr(_WINDOWS_GATEWAY_BREAKAWAY_ENV),
-                          detach_flags=windows_detach_flags(),
-                          fallback_flags=windows_detach_flags_without_breakaway(),
-                          # repr, not json: None (no /proc on macOS) must stay a Python literal.
-                          start_time_literal=repr(process_start_time_stdlib(old_pid)))
+    return _SOURCE.format(
+        respawn_cwd_literal=json.dumps(respawn_cwd),
+        respawn_env_literal=json.dumps(respawn_env_overlay),
+        watcher_timeout_literal=json.dumps(timeout_s),
+        project_root_literal=json.dumps(project_root),
+        breakaway_env_literal=repr(_WINDOWS_GATEWAY_BREAKAWAY_ENV),
+        detach_flags=windows_detach_flags(),
+        fallback_flags=windows_detach_flags_without_breakaway(),
+        # repr, not json: None (no /proc on macOS) must stay a Python literal.
+        start_time_literal=repr(process_start_time_stdlib(old_pid)),
+    )

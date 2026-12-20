@@ -73,8 +73,25 @@ _config_profile_scope = late("_config_profile_scope", "hermes_cli.web_server_pro
 
 # Fields of the engine's old-backend record a UI may see. ``argv`` / ``cwd`` are left out: an ExecStart
 # may carry ``env NAME=value`` or a token argument.
-_BACKEND_FIELDS = ("supervisor", "unit", "scope", "pid", "unit_file_state", "was_active")
-_REPORT_FIELDS = ("supervisor", "running", "pid", "unit", "scope", "state", "this_home", "not_applied", "notes")
+_BACKEND_FIELDS = (
+    "supervisor",
+    "unit",
+    "scope",
+    "pid",
+    "unit_file_state",
+    "was_active",
+)
+_REPORT_FIELDS = (
+    "supervisor",
+    "running",
+    "pid",
+    "unit",
+    "scope",
+    "state",
+    "this_home",
+    "not_applied",
+    "notes",
+)
 _SECRET_PREFIX = "HERMES_DASHBOARD_"
 
 
@@ -96,6 +113,7 @@ class ApplyBody(BaseModel):
 def _host(home: Path):
     """The engine's host for *home* (tests substitute the engine's fake host)."""
     from hermes_cli.gateway_migrate_backends_host import SystemHost
+
     return SystemHost(home)
 
 
@@ -124,7 +142,8 @@ class Target:
         """The engine's own spelling of ``hermes`` for this home (``hermes -p NAME``, with ``HERMES_HOME=ROOT``
         pinned for a profile outside the standard root; PowerShell quoting on Windows, as the engine prints it)."""
         from hermes_cli.gateway_migrate_backends_plan import hermes_command
-        return hermes_command(str(self.home), powershell=os.name == 'nt')
+
+        return hermes_command(str(self.home), powershell=os.name == "nt")
 
     def command(self, flags: str) -> str:
         """``hermes … gateway migrate --backends FLAGS``, spelled for this home."""
@@ -132,13 +151,17 @@ class Target:
 
     def commands(self) -> dict:
         """The commands the card shows (it never spells them itself: only the engine knows the root pin)."""
-        return {"status": self.command("--status"), "restore": self.command("--restore"),
-                "webapp": f"{self._hermes()} webapp"}
+        return {
+            "status": self.command("--status"),
+            "restore": self.command("--restore"),
+            "webapp": f"{self._hermes()} webapp",
+        }
 
 
 def _resolve(profile: Optional[str]) -> Target:
     """The home ``?profile=`` names, resolved as every profile-scoped dashboard route resolves it."""
     from hermes_constants import profile_name_for_home
+
     requested = (profile or "").strip() or None
     if requested is None or requested.lower() == "current":
         home = Path(get_hermes_home())
@@ -146,7 +169,9 @@ def _resolve(profile: Optional[str]) -> Target:
     try:
         with _config_profile_scope(requested):
             home = Path(get_hermes_home())
-    except HTTPException as exc:  # 400 (not a profile name) or 404 (no such profile): never another home
+    except (
+        HTTPException
+    ) as exc:  # 400 (not a profile name) or 404 (no such profile): never another home
         raise UnknownProfile(requested) from exc
     return Target(home, profile_name_for_home(home) or requested, requested)
 
@@ -156,8 +181,14 @@ async def _target(profile: Optional[str]) -> Target:
 
 
 def _unknown_profile(name: str) -> JSONResponse:
-    return JSONResponse(status_code=404, content={
-        "ok": False, "error": "unknown_profile", "message": f"This server has no profile named {name!r}."})
+    return JSONResponse(
+        status_code=404,
+        content={
+            "ok": False,
+            "error": "unknown_profile",
+            "message": f"This server has no profile named {name!r}.",
+        },
+    )
 
 
 async def _off_loop(target: Target, fn: Callable[[], Any]) -> Any:
@@ -172,12 +203,19 @@ def _secret_values(home: Path) -> list[str]:
     (longest first). Both layers count, so a home password the managed ``.env`` overrides is scrubbed too.
     """
     values = {v for k, v in os.environ.items() if k.startswith(_SECRET_PREFIX)}
-    from hermes_cli.env_loader import resolve_home_dotenv_layers  # health: allow PLC0415 -- env_loader is heavy (60+ modules) and this module imports without it
+    from hermes_cli.env_loader import (
+        resolve_home_dotenv_layers,
+    )  # health: allow PLC0415 -- env_loader is heavy (60+ modules) and this module imports without it
+
     try:
         for layer in resolve_home_dotenv_layers(home):
-            values |= {v for k, v in layer.items() if k.startswith(_SECRET_PREFIX) and v}
+            values |= {
+                v for k, v in layer.items() if k.startswith(_SECRET_PREFIX) and v
+            }
     except (OSError, UnicodeDecodeError, ValueError) as exc:
-        _log.debug("backend migration: .env not readable for scrubbing: %s", type(exc).__name__)
+        _log.debug(
+            "backend migration: .env not readable for scrubbing: %s", type(exc).__name__
+        )
     return sorted((v for v in values if v and len(v) >= 4), key=len, reverse=True)
 
 
@@ -197,7 +235,9 @@ def _scrub(value: Any, secrets: list[str]) -> Any:
             value = value.replace(s, "***")
         return _URL_USERINFO.sub(r"\1***@", value)
     if isinstance(value, dict):
-        return {k: v if k == TOKEN_KEY else _scrub(v, secrets) for k, v in value.items()}
+        return {
+            k: v if k == TOKEN_KEY else _scrub(v, secrets) for k, v in value.items()
+        }
     if isinstance(value, (list, tuple)):
         return [_scrub(v, secrets) for v in value]
     return value
@@ -230,21 +270,32 @@ def qualify(text: Any, profile: Optional[str]) -> Any:
         return text
     if isinstance(text, list):
         return [qualify(t, profile) for t in text]
-    return _BARE_HERMES.sub(f"hermes -p {profile} ", text) if isinstance(text, str) else text
+    return (
+        _BARE_HERMES.sub(f"hermes -p {profile} ", text)
+        if isinstance(text, str)
+        else text
+    )
 
 
 def _plan_view(plan, profile: Optional[str]) -> dict:
     from hermes_cli.gateway_migrate_backends_apply import plan_token
     from hermes_cli.gateway_migrate_backends_plan import format_plan
-    shown = copy.copy(plan)  # the text is formatted from the sanitized URL, never the configured one
+
+    shown = copy.copy(
+        plan
+    )  # the text is formatted from the sanitized URL, never the configured one
     shown.public_url = _strip_userinfo(plan.public_url)
     raw = shown.to_dict()
     old = raw.get("old_backend") or None
     raw["old_backend"] = {k: old.get(k) for k in _BACKEND_FIELDS} if old else None
-    raw["unsupported"] = [{**{k: u.get(k) for k in ("supervisor", "unit", "pid")},
-                           "instructions": qualify(u.get("instructions"), profile),
-                           "steps": qualify(list(u.get("steps") or []), profile)}
-                          for u in raw.get("unsupported") or []]
+    raw["unsupported"] = [
+        {
+            **{k: u.get(k) for k in ("supervisor", "unit", "pid")},
+            "instructions": qualify(u.get("instructions"), profile),
+            "steps": qualify(list(u.get("steps") or []), profile),
+        }
+        for u in raw.get("unsupported") or []
+    ]
     raw["text"] = qualify(format_plan(shown, dry_run=True), profile)
     raw[TOKEN_KEY] = plan_token(plan)
     # Evidence of an old backend (found, or found but not movable here). A blocker alone (config.yaml
@@ -255,6 +306,7 @@ def _plan_view(plan, profile: Optional[str]) -> dict:
 
 def _report_view(items) -> list[dict]:
     from dataclasses import asdict
+
     return [{k: asdict(i).get(k) for k in _REPORT_FIELDS} for i in items]
 
 
@@ -264,6 +316,7 @@ def _log_path(home: Path) -> Path:
 
 def _log_tail(home: Path) -> list[str]:
     from hermes_cli.web_routers.actions import _tail_lines
+
     return _tail_lines(_log_path(home), _LOG_TAIL_LINES)
 
 
@@ -301,15 +354,28 @@ def _run_view(host, profile: Optional[str]) -> dict:
     all from one read of the manifest and the refusal record and one liveness check. Manual steps name
     the profile."""
     from hermes_cli.gateway_migrate_backends_apply import (
-        _in_progress, read_manifest, status_payload, status_payload_from, unreadable_manifest)
+        _in_progress,
+        read_manifest,
+        status_payload,
+        status_payload_from,
+        unreadable_manifest,
+    )
     from hermes_cli.gateway_migrate_backends_detach import read_refusal, refusal_status
+
     if unreadable_manifest(host.home) is not None:
-        return {**status_payload(host), "reason": None}  # the engine's own "cannot be trusted" status
+        return {
+            **status_payload(host),
+            "reason": None,
+        }  # the engine's own "cannot be trusted" status
     m, refusal = read_manifest(host.home), read_refusal(host.home)
     payload = refusal_status(refusal, m) if refusal is not None else None
     alive = None
     if payload is None:
-        alive = _in_progress(host, m) if m is not None and m.get("state") == "running" else None
+        alive = (
+            _in_progress(host, m)
+            if m is not None and m.get("state") == "running"
+            else None
+        )
         payload = status_payload_from(_Answered(bool(alive)), m or {})
     payload["manual_steps"] = qualify(list(payload.get("manual_steps") or []), profile)
     if payload["state"] == "running":
@@ -324,23 +390,46 @@ def _run_view(host, profile: Optional[str]) -> dict:
 
 def _status_view(host, target: Target, request: Request) -> dict:
     from hermes_cli.web_server_surface import surface
-    return {**_run_view(host, target.profile), "log_tail": _log_tail(host.home), "launcher": _launcher(host.home),
-            "served_by": surface(request.app.state), "now": time.time(), "profile": target.profile,
-            "commands": target.commands()}
+
+    return {
+        **_run_view(host, target.profile),
+        "log_tail": _log_tail(host.home),
+        "launcher": _launcher(host.home),
+        "served_by": surface(request.app.state),
+        "now": time.time(),
+        "profile": target.profile,
+        "commands": target.commands(),
+    }
 
 
 def _respond(payload: dict, host, status_code: int = 200) -> JSONResponse:
-    return JSONResponse(status_code=status_code, content=_scrub(payload, _secret_values(Path(host.home))))
+    return JSONResponse(
+        status_code=status_code,
+        content=_scrub(payload, _secret_values(Path(host.home))),
+    )
 
 
-def _refuse(host, status_code: int, code: str, message: str, **extra: Any) -> JSONResponse:
-    return _respond({"ok": False, "error": code, "message": message, **extra}, host, status_code)
+def _refuse(
+    host, status_code: int, code: str, message: str, **extra: Any
+) -> JSONResponse:
+    return _respond(
+        {"ok": False, "error": code, "message": message, **extra}, host, status_code
+    )
 
 
-def _already_running(host, target: Target, message: str, *, detail: str = "", **extra: Any) -> JSONResponse:
+def _already_running(
+    host, target: Target, message: str, *, detail: str = "", **extra: Any
+) -> JSONResponse:
     status = target.command("--status")
-    return _refuse(host, 409, "already_running", message, detail=detail or f"Watch it with: {status}",
-                   status_command=status, **extra)
+    return _refuse(
+        host,
+        409,
+        "already_running",
+        message,
+        detail=detail or f"Watch it with: {status}",
+        status_command=status,
+        **extra,
+    )
 
 
 def _unfinished(host, target: Target) -> Optional[JSONResponse]:
@@ -348,32 +437,59 @@ def _unfinished(host, target: Target) -> Optional[JSONResponse]:
     the CLI runs it in the foreground, and it may restart the process answering this request). First of
     all, 409 for a profile a plugin runs elsewhere: no move or undo is started for it, and no command
     that would roll one back is named."""
-    from hermes_cli.gateway_migrate_backends_apply import _in_progress, read_manifest, unreadable_manifest
+    from hermes_cli.gateway_migrate_backends_apply import (
+        _in_progress,
+        read_manifest,
+        unreadable_manifest,
+    )
     from hermes_cli.profiles_run_elsewhere import run_elsewhere_refusal
+
     if (elsewhere := run_elsewhere_refusal(host.home)) is not None:
-        return _refuse(host, 409, "blocked", "Nothing was started.", blockers=[f"{elsewhere} Nothing changed."])
+        return _refuse(
+            host,
+            409,
+            "blocked",
+            "Nothing was started.",
+            blockers=[f"{elsewhere} Nothing changed."],
+        )
     if (problem := unreadable_manifest(host.home)) is not None:
-        return _refuse(host, 409, "manifest_unreadable", f"{problem}. Nothing changed; see "
-                       f"{target.command('--status')} on this machine.", command=target.command("--status"))
+        return _refuse(
+            host,
+            409,
+            "manifest_unreadable",
+            f"{problem}. Nothing changed; see "
+            f"{target.command('--status')} on this machine.",
+            command=target.command("--status"),
+        )
     m = read_manifest(host.home)
     if m is None or m.get("state") not in ("running", "failed"):
         return None
     if _in_progress(host, m):
-        return _already_running(host, target, "A move is already running.", step=m.get("step"))
+        return _already_running(
+            host, target, "A move is already running.", step=m.get("step")
+        )
     command = target.command("--apply")
-    return _refuse(host, 409, "unfinished_run",
-                   f"An earlier move did not finish (state {m.get('state')}, step {m.get('step')}). "
-                   f"Open a terminal on this machine and run: {command} (it undoes the earlier run first).",
-                   command=command)
+    return _refuse(
+        host,
+        409,
+        "unfinished_run",
+        f"An earlier move did not finish (state {m.get('state')}, step {m.get('step')}). "
+        f"Open a terminal on this machine and run: {command} (it undoes the earlier run first).",
+        command=command,
+    )
 
 
 def _asserted_address(body: ApplyBody):
     if body.keep_webapp_address:
-        raise HTTPException(status_code=400, detail="keep_webapp_address is no longer supported. "
-                            "The Webapp always takes the old backend's address.")
+        raise HTTPException(
+            status_code=400,
+            detail="keep_webapp_address is no longer supported. "
+            "The Webapp always takes the old backend's address.",
+        )
     if body.address is None:
         return None
     from hermes_cli.gateway_migrate_backends_plan import parse_address
+
     parsed = parse_address(body.address)
     if parsed is None:
         raise HTTPException(status_code=400, detail="address must be HOST:PORT")
@@ -381,8 +497,14 @@ def _asserted_address(body: ApplyBody):
 
 
 def _plan_changed(host, view: dict) -> JSONResponse:
-    return _refuse(host, 409, "plan_changed", "What this server would move changed since it was shown. "
-                   "Check the new details and confirm again.", plan=view)
+    return _refuse(
+        host,
+        409,
+        "plan_changed",
+        "What this server would move changed since it was shown. "
+        "Check the new details and confirm again.",
+        plan=view,
+    )
 
 
 class _Detached:
@@ -403,6 +525,7 @@ def _manual_gateway_blockers(host, plan) -> None:
     """The engine's gateway service refusals for a manual-only plan: its steps are withheld while one
     stands, as the automatic path refuses."""
     from hermes_cli.gateway_migrate_backends_apply import _gateway_service_blockers
+
     _gateway_service_blockers(host, plan)
     if plan.blockers:
         plan.unsupported = [(item, why, []) for item, why, _steps in plan.unsupported]
@@ -412,12 +535,23 @@ def _build_plan(host, body: ApplyBody):
     """The plan the button's run would follow, as ``--apply --dry-run`` reports it (with the apply path's
     own refusals), for a run started with ``--detach``."""
     from hermes_cli.gateway_migrate_backends_apply import _owner_blockers, read_manifest
-    from hermes_cli.gateway_migrate_backends_plan import BackendPlan, _own_cgroup_inside, build_plan
+    from hermes_cli.gateway_migrate_backends_plan import (
+        BackendPlan,
+        _own_cgroup_inside,
+        build_plan,
+    )
+
     m = read_manifest(host.home)
     if m is not None and m.get("state") == "done":
-        return BackendPlan(home=str(host.home))  # already migrated: a retired unit is never offered again
+        return BackendPlan(
+            home=str(host.home)
+        )  # already migrated: a retired unit is never offered again
     plan = build_plan(host, force_interrupt=body.force_interrupt)
-    if plan.rec and plan.rec.get("supervisor") == "systemd" and _own_cgroup_inside(plan):
+    if (
+        plan.rec
+        and plan.rec.get("supervisor") == "systemd"
+        and _own_cgroup_inside(plan)
+    ):
         # The button's run is always --detach: "this command runs inside the old unit" is true of THIS
         # process, not of the run it starts outside that unit. Strip it before _owner_blockers so it does
         # not mask the unknown-running-turns check.
@@ -468,7 +602,15 @@ def _plan_read(host, body: ApplyBody, profile: Optional[str]) -> tuple[Any, list
 
 
 def _apply_argv(body: ApplyBody) -> list[str]:
-    argv = ["gateway", "migrate", "--backends", "--apply", "--yes", "--detach", "--json"]
+    argv = [
+        "gateway",
+        "migrate",
+        "--backends",
+        "--apply",
+        "--yes",
+        "--detach",
+        "--json",
+    ]
     if body.expect:
         argv += ["--expect", body.expect]
     if body.force_interrupt:
@@ -488,9 +630,14 @@ def _spawn(argv: list[str], target: Target, output):
     ``hermes profile use`` choice would re-home a bare ``HERMES_HOME`` (the default home), and gives a named
     profile the scrubbed environment every other profile action gets."""
     from hermes_cli.web_server_gateway import _spawn_hermes_action
+
     selector = ["-p", target.profile] if target.profile else []
-    proc = _spawn_hermes_action(selector + argv, ACTION_NAME, env_overrides={"HERMES_HOME": str(target.home)},
-                                output=output)
+    proc = _spawn_hermes_action(
+        selector + argv,
+        ACTION_NAME,
+        env_overrides={"HERMES_HOME": str(target.home)},
+        output=output,
+    )
     with _LAUNCHERS_LOCK:
         _LAUNCHERS[str(target.home)] = proc
     return proc
@@ -513,7 +660,9 @@ def _launcher_report(home: Path, output) -> Optional[dict]:
             except ValueError:
                 continue
             # The engine's ``manifest_unreadable`` refusal carries no ``mode``.
-            if isinstance(data, dict) and ("mode" in data or data.get("error") == "manifest_unreadable"):
+            if isinstance(data, dict) and (
+                "mode" in data or data.get("error") == "manifest_unreadable"
+            ):
                 if data.get("log") == mine:
                     started = data
                 elif "log" not in data:
@@ -545,6 +694,7 @@ def _launch(argv: list[str], target: Target) -> Launch:
     import subprocess
     from hermes_cli.gateway_migrate_backends_lock import ACK_WAIT_SECONDS
     import tempfile
+
     # The launcher's output goes to an anonymous file only this request holds (no name in any home, where
     # the Files browser could read it; on Windows a delete-on-close file in the system temp directory).
     with tempfile.TemporaryFile(buffering=0) as output:
@@ -555,39 +705,73 @@ def _launch(argv: list[str], target: Target) -> Launch:
         except subprocess.TimeoutExpired:
             return Launch(proc.pid, "unconfirmed", None)
         report = _launcher_report(target.home, output) or {}
-    if code == 6:  # the launcher's own plan is unsupported (manual steps only): it started nothing
+    if (
+        code == 6
+    ):  # the launcher's own plan is unsupported (manual steps only): it started nothing
         return Launch(proc.pid, "unsupported", code)
-    if code == 3:  # nothing changed: another run holds the lock, or the run could not be started
-        if report.get("outcome") == "refused" or report.get("error") == "manifest_unreadable":
+    if (
+        code == 3
+    ):  # nothing changed: another run holds the lock, or the run could not be started
+        if (
+            report.get("outcome") == "refused"
+            or report.get("error") == "manifest_unreadable"
+        ):
             return Launch(proc.pid, "refused", code, str(report.get("message") or ""))
         return Launch(proc.pid, "busy", code)
     confirmed = code == 0 and report.get("confirmed") is True
     return Launch(proc.pid, "started" if confirmed else "unconfirmed", code)
 
 
-def _launched(host, target: Target, launch: Launch, what: str, **started: Any) -> JSONResponse:
+def _launched(
+    host, target: Target, launch: Launch, what: str, **started: Any
+) -> JSONResponse:
     """The answer for a launch: 200 started, 202 unconfirmed (look at the status: never "did not start"),
     409 another run holds the lock."""
     from hermes_cli.gateway_migrate_backends_lock import busy_message
+
     if launch.outcome == "busy":
-        return _already_running(host, target, f"A {what} is already running for this home.",
-                                detail=busy_message(Path(host.home)))
+        return _already_running(
+            host,
+            target,
+            f"A {what} is already running for this home.",
+            detail=busy_message(Path(host.home)),
+        )
     if launch.outcome == "refused":
-        return _refuse(host, 409, "not_started", launch.message or f"The {what} could not be started; nothing "
-                       "changed.", status_command=target.command("--status"))
+        return _refuse(
+            host,
+            409,
+            "not_started",
+            launch.message or f"The {what} could not be started; nothing changed.",
+            status_command=target.command("--status"),
+        )
     confirmed = launch.outcome == "started"
-    return _respond({"ok": True, "name": ACTION_NAME, "pid": launch.pid, "confirmed": confirmed,
-                     "outcome": launch.outcome, "launcher_exit_code": launch.exit_code,
-                     "status_command": target.command("--status"), "profile": target.profile, **started},
-                    host, 200 if confirmed else 202)
+    return _respond(
+        {
+            "ok": True,
+            "name": ACTION_NAME,
+            "pid": launch.pid,
+            "confirmed": confirmed,
+            "outcome": launch.outcome,
+            "launcher_exit_code": launch.exit_code,
+            "status_command": target.command("--status"),
+            "profile": target.profile,
+            **started,
+        },
+        host,
+        200 if confirmed else 202,
+    )
 
 
 # --------------------------------------------------------------------------- routes
 
 
 @router.get("/api/gateway/migrate/backends/plan")
-async def backend_migration_plan(address: Optional[str] = None, keep_webapp_address: bool = False,
-                                 force_interrupt: bool = False, profile: Optional[str] = None):
+async def backend_migration_plan(
+    address: Optional[str] = None,
+    keep_webapp_address: bool = False,
+    force_interrupt: bool = False,
+    profile: Optional[str] = None,
+):
     """What ``--apply --dry-run --json`` would do for the button's run (``--detach``), the read-only
     ``--backends`` report, and the last run's status. Changes nothing."""
     try:
@@ -595,18 +779,36 @@ async def backend_migration_plan(address: Optional[str] = None, keep_webapp_addr
     except UnknownProfile as exc:
         return _unknown_profile(str(exc))
     host = _host(target.home)
-    body = ApplyBody(address=address, keep_webapp_address=keep_webapp_address, force_interrupt=force_interrupt)
+    body = ApplyBody(
+        address=address,
+        keep_webapp_address=keep_webapp_address,
+        force_interrupt=force_interrupt,
+    )
     asserted = _asserted_address(body)
-    plan, items, run = await _off_loop(target, lambda: _plan_read(host, body, target.profile))
+    plan, items, run = await _off_loop(
+        target, lambda: _plan_read(host, body, target.profile)
+    )
     if asserted and asserted != (plan.old_host, plan.old_port):
         return _plan_changed(host, _plan_view(plan, target.profile))
-    return _respond({"applied": False, "dry_run": True, "exit_code": plan.exit_code(),
-                     "plan": _plan_view(plan, target.profile), "report": _report_view(items), "run": run,
-                     "profile": target.profile, "commands": target.commands()}, host)
+    return _respond(
+        {
+            "applied": False,
+            "dry_run": True,
+            "exit_code": plan.exit_code(),
+            "plan": _plan_view(plan, target.profile),
+            "report": _report_view(items),
+            "run": run,
+            "profile": target.profile,
+            "commands": target.commands(),
+        },
+        host,
+    )
 
 
 @router.post("/api/gateway/migrate/backends/apply")
-async def backend_migration_apply(body: Optional[ApplyBody] = None, profile: Optional[str] = None):
+async def backend_migration_apply(
+    body: Optional[ApplyBody] = None, profile: Optional[str] = None
+):
     """Start ``hermes [-p <profile>] gateway migrate --backends --apply --yes --detach --json``; refused
     (nothing started) when the plan is blocked, unsupported or empty, differs from the confirmed one
     (``expect``), or a run is live or unfinished."""
@@ -619,23 +821,43 @@ async def backend_migration_apply(body: Optional[ApplyBody] = None, profile: Opt
     host = _host(target.home)
     if _launcher_busy(target.home):
         return _already_running(host, target, "A move is already starting.")
-    if (refusal := await _off_loop(target, lambda: _unfinished(host, target))) is not None:
+    if (
+        refusal := await _off_loop(target, lambda: _unfinished(host, target))
+    ) is not None:
         return refusal
     plan = await _off_loop(target, lambda: _build_plan(host, body))
     view = _plan_view(plan, target.profile)
     if asserted and asserted != (plan.old_host, plan.old_port):
         return _plan_changed(host, view)
     if plan.nothing_to_do:
-        return _refuse(host, 409, "nothing_to_do", "No older Hermes server serves this home: nothing to move.")
+        return _refuse(
+            host,
+            409,
+            "nothing_to_do",
+            "No older Hermes server serves this home: nothing to move.",
+        )
     if body.expect is not None and view[TOKEN_KEY] != body.expect:
         return _plan_changed(host, view)
-    if asserted and not body.expect:  # carry a cached UI's address assertion through the worker's lock
+    if (
+        asserted and not body.expect
+    ):  # carry a cached UI's address assertion through the worker's lock
         body = body.model_copy(update={"expect": view[TOKEN_KEY]})
     if plan.unsupported:
-        return _refuse(host, 409, "unsupported", "This server cannot be moved automatically.",
-                       unsupported=view["unsupported"])
+        return _refuse(
+            host,
+            409,
+            "unsupported",
+            "This server cannot be moved automatically.",
+            unsupported=view["unsupported"],
+        )
     if plan.blockers:
-        return _refuse(host, 409, "blocked", "The move cannot start yet.", blockers=list(plan.blockers))
+        return _refuse(
+            host,
+            409,
+            "blocked",
+            "The move cannot start yet.",
+            blockers=list(plan.blockers),
+        )
     requested_at = time.time()
     try:
         launch = await asyncio.to_thread(_launch, _apply_argv(body), target)
@@ -645,14 +867,37 @@ async def backend_migration_apply(body: Optional[ApplyBody] = None, profile: Opt
         # Exit 6: the backend became manual-only between this route's plan and the launcher's (nothing
         # started). The same answer as the pre-check above, its steps from a fresh plan (sanitized and
         # profile-qualified like every view; the launcher's raw plan JSON is not passed on).
-        fresh = _plan_view(await _off_loop(target, lambda: _build_plan(host, body)), target.profile)
-        return _refuse(host, 409, "unsupported", "This server cannot be moved automatically.",
-                       unsupported=fresh["unsupported"], launcher_exit_code=launch.exit_code)
-    return _launched(host, target, launch, "move", requested_at=requested_at,
-                     old_address=view.get("old_address"), new_address=view.get("new_address"))
+        fresh = _plan_view(
+            await _off_loop(target, lambda: _build_plan(host, body)), target.profile
+        )
+        return _refuse(
+            host,
+            409,
+            "unsupported",
+            "This server cannot be moved automatically.",
+            unsupported=fresh["unsupported"],
+            launcher_exit_code=launch.exit_code,
+        )
+    return _launched(
+        host,
+        target,
+        launch,
+        "move",
+        requested_at=requested_at,
+        old_address=view.get("old_address"),
+        new_address=view.get("new_address"),
+    )
 
 
-RESTORE_ARGV = ["gateway", "migrate", "--backends", "--restore", "--yes", "--detach", "--json"]
+RESTORE_ARGV = [
+    "gateway",
+    "migrate",
+    "--backends",
+    "--restore",
+    "--yes",
+    "--detach",
+    "--json",
+]
 
 
 @router.post("/api/gateway/migrate/backends/restore")
@@ -663,6 +908,7 @@ async def backend_migration_restore(profile: Optional[str] = None):
     The restore stops the gateway, which on the Webapp's listener is the process answering this request:
     ``--detach`` runs it as its own transient unit / session, so it outlives that process."""
     from hermes_cli.gateway_migrate_backends_apply import read_manifest
+
     try:
         target = await _target(profile)
     except UnknownProfile as exc:
@@ -670,11 +916,15 @@ async def backend_migration_restore(profile: Optional[str] = None):
     host = _host(target.home)
     if _launcher_busy(target.home):
         return _already_running(host, target, "A move is already starting.")
-    if (refusal := await _off_loop(target, lambda: _unfinished(host, target))) is not None:
+    if (
+        refusal := await _off_loop(target, lambda: _unfinished(host, target))
+    ) is not None:
         return refusal
     m = await asyncio.to_thread(read_manifest, host.home)
     if m is None or m.get("state") != "done":
-        return _refuse(host, 409, "nothing_to_restore", "There is no finished move to undo.")
+        return _refuse(
+            host, 409, "nothing_to_restore", "There is no finished move to undo."
+        )
     requested_at = time.time()
     try:
         launch = await asyncio.to_thread(_launch, list(RESTORE_ARGV), target)
@@ -692,4 +942,6 @@ async def backend_migration_status(request: Request, profile: Optional[str] = No
     except UnknownProfile as exc:
         return _unknown_profile(str(exc))
     host = _host(target.home)
-    return _respond(await _off_loop(target, lambda: _status_view(host, target, request)), host)
+    return _respond(
+        await _off_loop(target, lambda: _status_view(host, target, request)), host
+    )

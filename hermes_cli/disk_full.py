@@ -11,6 +11,7 @@ import sys
 
 def survives_full_disk(entry):
     """Wrap the CLI entry point."""
+
     @functools.wraps(entry)
     def run():
         # Not at load: what ``hermes_cli.main`` imports at load must stay within the cold ``pm install``
@@ -20,6 +21,7 @@ def survives_full_disk(entry):
         if release_reserve_if_full():
             # Imported on a full disk only: the copy module would cost every command ~60 ms.
             from storage_user_copy import reserve_release_notice
+
             print(f"Warning: {reserve_release_notice()}", file=sys.stderr)
         try:
             return entry()
@@ -27,6 +29,12 @@ def survives_full_disk(entry):
             if exc.errno not in NO_SPACE_ERRNOS:
                 raise
             from storage_user_copy import disk_full_notice
-            where = os.path.dirname(str(exc.filename or ""))  # the folder, not a temp file's name
-            sys.exit(f"Error: {disk_full_notice('This command could not finish.', path=where)}")
+
+            where = os.path.dirname(
+                str(exc.filename or "")
+            )  # the folder, not a temp file's name
+            sys.exit(
+                f"Error: {disk_full_notice('This command could not finish.', path=where)}"
+            )
+
     return run

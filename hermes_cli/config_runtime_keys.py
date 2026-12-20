@@ -67,27 +67,48 @@ def _selected_memory_provider_manifest():
     # The memory loader refuses a provider parked in ``plugins.disabled``; its keys are not live either.
     if provider_dir is None or _explicitly_disabled(name.strip(), provider_dir):
         return None
-    manifest_file = next((f for f in (provider_dir / "plugin.yaml", provider_dir / "plugin.yml") if f.exists()), None)
-    return parse_manifest_file(manifest_file, provider_dir, "memory", "memory") if manifest_file else None
+    manifest_file = next(
+        (
+            f
+            for f in (provider_dir / "plugin.yaml", provider_dir / "plugin.yml")
+            if f.exists()
+        ),
+        None,
+    )
+    return (
+        parse_manifest_file(manifest_file, provider_dir, "memory", "memory")
+        if manifest_file
+        else None
+    )
 
 
 def _active_manifests() -> Iterator:
     """Manifests of the plugins the loader would activate, by its own discovery, precedence and gate."""
     from hermes_cli.plugins_discovery import (
-        _get_disabled_plugins, _get_enabled_plugins, collect_directory_manifests, discover_entrypoint_manifests,
-        gate_manifest, resolve_manifest_winners,
+        _get_disabled_plugins,
+        _get_enabled_plugins,
+        collect_directory_manifests,
+        discover_entrypoint_manifests,
+        gate_manifest,
+        resolve_manifest_winners,
     )
     from hermes_cli.plugins_manifest import manifest_key, requires_hermes_error
 
     manifests = collect_directory_manifests()
     # Same merge as PluginManager._discover_and_load_inner: a directory install keeps its identity.
     directory_keys = {manifest_key(m) for m in manifests}
-    manifests += [m for m in discover_entrypoint_manifests() if manifest_key(m) not in directory_keys]
+    manifests += [
+        m
+        for m in discover_entrypoint_manifests()
+        if manifest_key(m) not in directory_keys
+    ]
     disabled, enabled = _get_disabled_plugins(), _get_enabled_plugins()
     winners = resolve_manifest_winners(manifests)
     for manifest in winners.values():
         verdict = gate_manifest(manifest, disabled, enabled, frozenset(winners))
-        if (verdict.action != "placeholder" or verdict.enabled) and requires_hermes_error(manifest) is None:
+        if (
+            verdict.action != "placeholder" or verdict.enabled
+        ) and requires_hermes_error(manifest) is None:
             yield manifest
     memory = _selected_memory_provider_manifest()
     if memory is not None:
@@ -100,7 +121,11 @@ def plugin_declared_config_keys() -> frozenset[str]:
     for manifest in _active_manifests():
         for path in manifest.config_keys:
             if _in_default_config(path):
-                logger.debug("config_keys: ignoring %s from plugin %s (a DEFAULT_CONFIG key)", path, manifest.name)
+                logger.debug(
+                    "config_keys: ignoring %s from plugin %s (a DEFAULT_CONFIG key)",
+                    path,
+                    manifest.name,
+                )
             else:
                 keys.add(path)
     return frozenset(keys)

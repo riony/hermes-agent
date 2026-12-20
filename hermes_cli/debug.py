@@ -24,7 +24,8 @@ logger = logging.getLogger(__name__)
 # Prepended to upload-bound content when redaction is enabled so paste reviewers know.
 _REDACTION_BANNER = (
     "[hermes debug share: log content redacted at upload time. "
-    "run with --no-redact to disable]\n")
+    "run with --no-redact to disable]\n"
+)
 _PASTE_RS_URL = "https://paste.rs/"  # primary; dpaste.com is the fallback
 _DPASTE_COM_URL = "https://dpaste.com/api/"
 _USER_AGENT = "hermes-agent/debug-share"
@@ -64,9 +65,14 @@ def _save_pending(entries: list[dict]) -> None:
 def _pending_lock():
     """Cross-process lock for pending.json read-modify-write (gateway sweep vs CLI/gateway share)."""
     from hermes_cli.auth import _file_lock
+
     path = _pending_file()
-    with _file_lock(path.with_name(path.name + ".lock"), _PENDING_LOCK_HOLDER, 10.0,
-                    f"Timed out waiting for the pending paste list lock ({path})"):
+    with _file_lock(
+        path.with_name(path.name + ".lock"),
+        _PENDING_LOCK_HOLDER,
+        10.0,
+        f"Timed out waiting for the pending paste list lock ({path})",
+    ):
         yield
 
 
@@ -93,7 +99,9 @@ def _sweep_expired_pastes(now: Optional[float] = None) -> tuple[int, int]:
         except Exception:
             gone = False  # network hiccup, 404 (already gone), ...
         if gone or expire_at + 86400 <= current:
-            reaped.add(entry.get("url", ""))  # deleted, or given up on → count as reaped
+            reaped.add(
+                entry.get("url", "")
+            )  # deleted, or given up on → count as reaped
     # DELETEs can take minutes; a share may have scheduled new pastes meanwhile, so
     # re-read under the lock and drop only what this sweep reaped (and malformed rows).
     with _pending_lock():
@@ -144,7 +152,8 @@ _GATEWAY_PRIVACY_NOTICE = (
     "log lines or message text; full logs go only to private storage via "
     "`hermes debug share --nous` from the CLI.\n"
     "Pastes auto-delete after 6 hours (dpaste.com fallback pastes: kept for "
-    "1 day, cannot be deleted).")
+    "1 day, cannot be deleted)."
+)
 
 
 def _extract_paste_id(url: str) -> Optional[str]:
@@ -152,7 +161,7 @@ def _extract_paste_id(url: str) -> Optional[str]:
     url = url.strip().rstrip("/")
     for prefix in ("https://paste.rs/", "http://paste.rs/"):
         if url.startswith(prefix):
-            return url[len(prefix):]
+            return url[len(prefix) :]
     return None
 
 
@@ -168,10 +177,16 @@ def delete_paste(url: str) -> bool:
         if _is_dpaste_url(url):
             raise ValueError(
                 "Cannot delete: dpaste.com pastes cannot be deleted (anonymous "
-                "uploads have no owner token); they expire on their own.  Got: " + url)
-        raise ValueError(f"Cannot delete: only paste.rs URLs are supported.  Got: {url}")
-    req = urllib.request.Request(f"{_PASTE_RS_URL}{paste_id}", method="DELETE",
-                                 headers={"User-Agent": _USER_AGENT})
+                "uploads have no owner token); they expire on their own.  Got: " + url
+            )
+        raise ValueError(
+            f"Cannot delete: only paste.rs URLs are supported.  Got: {url}"
+        )
+    req = urllib.request.Request(
+        f"{_PASTE_RS_URL}{paste_id}",
+        method="DELETE",
+        headers={"User-Agent": _USER_AGENT},
+    )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return 200 <= resp.status < 300
 
@@ -184,20 +199,28 @@ def _schedule_auto_delete(urls: list[str], delay_seconds: int = _AUTO_DELETE_SEC
     try:
         with _pending_lock():
             # Dedupe by URL, keeping the later expire_at.
-            by_url: dict[str, float] = {e["url"]: float(e["expire_at"]) for e in _load_pending()}
+            by_url: dict[str, float] = {
+                e["url"]: float(e["expire_at"]) for e in _load_pending()
+            }
             expire_at = time.time() + delay_seconds
             for u in paste_rs_urls:
                 by_url[u] = max(expire_at, by_url.get(u, 0.0))
             _save_pending([{"url": u, "expire_at": ts} for u, ts in by_url.items()])
     except (OSError, TimeoutError):
         # The pastes are already uploaded; a lock failure must not lose the share result.
-        logger.debug("could not schedule auto-delete for %s", paste_rs_urls, exc_info=True)
+        logger.debug(
+            "could not schedule auto-delete for %s", paste_rs_urls, exc_info=True
+        )
 
 
 def _post_paste(service: str, endpoint: str, body: bytes, content_type: str) -> str:
     """POST *body* to a paste service and return the paste URL it echoes back."""
-    req = urllib.request.Request(endpoint, data=body, method="POST",
-                                 headers={"Content-Type": content_type, "User-Agent": _USER_AGENT})
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        method="POST",
+        headers={"Content-Type": content_type, "User-Agent": _USER_AGENT},
+    )
     with urllib.request.urlopen(req, timeout=30) as resp:
         url = resp.read().decode("utf-8").strip()
     if not url.startswith("http"):
@@ -207,16 +230,28 @@ def _post_paste(service: str, endpoint: str, body: bytes, content_type: str) -> 
 
 
 def _upload_paste_rs(content: str) -> str:
-    return _post_paste("paste.rs", _PASTE_RS_URL, content.encode("utf-8"), "text/plain; charset=utf-8")
+    return _post_paste(
+        "paste.rs", _PASTE_RS_URL, content.encode("utf-8"), "text/plain; charset=utf-8"
+    )
 
 
 def _upload_dpaste_com(content: str, expiry_days: int = 1) -> str:
     boundary = "----HermesDebugBoundary9f3c"
-    fields = (("content", content), ("syntax", "text"), ("expiry_days", str(expiry_days)))
-    body = ("".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n{v}\r\n'
-                    for n, v in fields) + f"--{boundary}--\r\n").encode("utf-8")
-    return _post_paste("dpaste.com", _DPASTE_COM_URL, body,
-                       f"multipart/form-data; boundary={boundary}")
+    fields = (
+        ("content", content),
+        ("syntax", "text"),
+        ("expiry_days", str(expiry_days)),
+    )
+    body = (
+        "".join(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n{v}\r\n'
+            for n, v in fields
+        )
+        + f"--{boundary}--\r\n"
+    ).encode("utf-8")
+    return _post_paste(
+        "dpaste.com", _DPASTE_COM_URL, body, f"multipart/form-data; boundary={boundary}"
+    )
 
 
 def upload_to_pastebin(content: str, expiry_days: int = 1) -> str:
@@ -229,17 +264,21 @@ def upload_to_pastebin(content: str, expiry_days: int = 1) -> str:
     errors: list[str] = []
     for service, upload in (
         ("paste.rs", lambda: _upload_paste_rs(content)),
-        ("dpaste.com", lambda: _upload_dpaste_com(content, expiry_days=expiry_days))):
+        ("dpaste.com", lambda: _upload_dpaste_com(content, expiry_days=expiry_days)),
+    ):
         try:
             return upload()
         except Exception as exc:
             errors.append(f"{service}: {exc}")  # every caller scrubs the RuntimeError
-    raise RuntimeError("Failed to upload to any paste service:\n  " + "\n  ".join(errors))
+    raise RuntimeError(
+        "Failed to upload to any paste service:\n  " + "\n  ".join(errors)
+    )
 
 
 @dataclass
 class LogSnapshot:
     """Single-read snapshot of a log file used by debug-share."""
+
     path: Optional[Path]
     tail_text: str
     full_text: Optional[str]
@@ -248,7 +287,10 @@ class LogSnapshot:
 def _primary_log_path(log_name: str) -> Optional[Path]:
     """Where *log_name* would live if present. Doesn't check existence."""
     from hermes_cli.logs import log_file_path
-    return log_file_path(log_name)  # update/handoff: the ROOT home's, whatever profile is active
+
+    return log_file_path(
+        log_name
+    )  # update/handoff: the ROOT home's, whatever profile is active
 
 
 # Logs written by a client process, invisible to a remote/docker/SSH backend running `debug
@@ -257,7 +299,9 @@ _CLIENT_SIDE_LOGS = {
     "desktop": (
         "written by Hermes Desktop on the machine running the app, not by this "
         "backend. If the desktop connects to a remote/docker/SSH backend, collect "
-        "it on that client machine")}
+        "it on that client machine"
+    )
+}
 
 
 def _missing_log_note(log_name: str) -> str:
@@ -266,7 +310,9 @@ def _missing_log_note(log_name: str) -> str:
     if reason is None:
         return "(file not found)"
     primary = _primary_log_path(log_name)
-    return f"(not on this host: {reason}{f' — expected at {primary}' if primary else ''})"
+    return (
+        f"(not on this host: {reason}{f' — expected at {primary}' if primary else ''})"
+    )
 
 
 def _resolve_log_path(log_name: str) -> Optional[Path]:
@@ -292,8 +338,11 @@ def _read_tail_bytes(
         chunks: list[bytes] = []
         total = 0
         newline_count = 0
-        while (pos > 0 and total < max_bytes * 2
-               and (total < max_bytes or newline_count <= tail_lines + 1)):
+        while (
+            pos > 0
+            and total < max_bytes * 2
+            and (total < max_bytes or newline_count <= tail_lines + 1)
+        ):
             read_size = min(chunk_size, pos)
             pos -= read_size
             f.seek(pos)
@@ -315,7 +364,7 @@ def _truncate_complete_lines(text: str, max_bytes: int) -> tuple[str, bool]:
     if len(raw) <= max_bytes:
         return text, False
     cut = len(raw) - max_bytes
-    on_boundary = raw[cut - 1:cut] == b"\n"
+    on_boundary = raw[cut - 1 : cut] == b"\n"
     kept = raw[cut:]
     if not on_boundary:
         kept = kept.split(b"\n", 1)[1] if b"\n" in kept else b""
@@ -323,14 +372,22 @@ def _truncate_complete_lines(text: str, max_bytes: int) -> tuple[str, bool]:
 
 
 def _capture_log_snapshot(
-    log_name: str, *, tail_lines: int, max_bytes: int = _MAX_LOG_BYTES, redact: bool = True,
+    log_name: str,
+    *,
+    tail_lines: int,
+    max_bytes: int = _MAX_LOG_BYTES,
+    redact: bool = True,
 ) -> LogSnapshot:
     """Capture a log once and derive the summary tail and full-log views from that single read
     (a rotation between two reads would make the report look newer than the uploaded log)."""
     log_path = _resolve_log_path(log_name)
     if log_path is None:
         primary = _primary_log_path(log_name)
-        tail = "(file empty)" if primary and primary.exists() else _missing_log_note(log_name)
+        tail = (
+            "(file empty)"
+            if primary and primary.exists()
+            else _missing_log_note(log_name)
+        )
         return LogSnapshot(path=None, tail_text=tail, full_text=None)
 
     try:
@@ -347,7 +404,9 @@ def _capture_log_snapshot(
             all_text = redact_debug_support_text(all_text)
         if start_offset and not starts_on_boundary:
             all_text = all_text.split("\n", 1)[1] if "\n" in all_text else ""
-        tail_text = "".join(all_text.splitlines(keepends=True)[-tail_lines:]).rstrip("\n")
+        tail_text = "".join(all_text.splitlines(keepends=True)[-tail_lines:]).rstrip(
+            "\n"
+        )
         full_text, capped = _truncate_complete_lines(all_text, max_bytes)
         truncated = capped or size > max_bytes
         if truncated:
@@ -355,7 +414,9 @@ def _capture_log_snapshot(
         return LogSnapshot(path=log_path, tail_text=tail_text, full_text=full_text)
     except Exception as exc:
         error = redact_debug_support_text(exc)
-        return LogSnapshot(path=log_path, tail_text=f"(error reading: {error})", full_text=None)
+        return LogSnapshot(
+            path=log_path, tail_text=f"(error reading: {error})", full_text=None
+        )
 
 
 # Logs the debug report tails, in output order. ``agent`` gets the full ``--lines`` budget;
@@ -369,11 +430,15 @@ def _tail_budget(name: str, log_lines: int) -> int:
 
 
 def _capture_default_log_snapshots(
-    log_lines: int, *, redact: bool = True) -> dict[str, LogSnapshot]:
+    log_lines: int, *, redact: bool = True
+) -> dict[str, LogSnapshot]:
     """Capture all logs used by debug-share exactly once."""
     return {
-        name: _capture_log_snapshot(name, tail_lines=_tail_budget(name, log_lines), redact=redact)
-        for name in _REPORT_LOGS}
+        name: _capture_log_snapshot(
+            name, tail_lines=_tail_budget(name, log_lines), redact=redact
+        )
+        for name in _REPORT_LOGS
+    }
 
 
 # ``redirect_stdout`` rebinds the process-wide ``sys.stdout``, so two concurrent dumps (one gateway
@@ -412,6 +477,7 @@ def _capture_dump(redact: bool = True) -> str:
     is upload-bound and quotes config values (e.g. ``fallback_providers``), so URL credentials are
     redacted too, as in the uploaded logs. Safe to call from concurrent threads."""
     from hermes_cli.dump import run_dump
+
     with _DUMP_CAPTURE_LOCK:
         capture = _ThreadStdoutCapture(sys.stdout)
         with contextlib.redirect_stdout(capture), contextlib.suppress(SystemExit):
@@ -421,8 +487,11 @@ def _capture_dump(redact: bool = True) -> str:
 
 
 def collect_debug_report(
-    *, log_lines: int = 200, dump_text: str = "",
-    log_snapshots: Optional[dict[str, LogSnapshot]] = None) -> str:
+    *,
+    log_lines: int = 200,
+    dump_text: str = "",
+    log_snapshots: Optional[dict[str, LogSnapshot]] = None,
+) -> str:
     """Build the summary debug report (system dump + log tails) as upload-ready text.
 
     ``dump_text`` is pre-captured dump output; when empty, ``hermes dump`` is run internally.
@@ -436,21 +505,27 @@ def collect_debug_report(
     with contextlib.suppress(Exception):
         # See #96870.
         from agent.agent_runtime_helpers import get_sanitizer_heal_stats
+
         heal_stats = get_sanitizer_heal_stats()
         if heal_stats:
             buf.write("\n\n--- transcript sanitiser heal counters ---\n")
             for sess, st in sorted(heal_stats.items()):
-                buf.write(f"session {sess}: {st['heal_events']} heal events, "
-                          f"{st['messages_healed']} messages healed, escalated={st['escalated']}\n")
+                buf.write(
+                    f"session {sess}: {st['heal_events']} heal events, "
+                    f"{st['messages_healed']} messages healed, escalated={st['escalated']}\n"
+                )
     buf.write("\n")
     from hermes_cli.logs import LOG_FILES
+
     for name in _REPORT_LOGS:
         snap = log_snapshots.get(name)
         if snap is None:
             continue
         filename = LOG_FILES.get(name, f"{name}.log")
-        buf.write(f"\n--- {filename} (last {_tail_budget(name, log_lines)} lines) ---\n"
-                  f"{snap.tail_text}\n")
+        buf.write(
+            f"\n--- {filename} (last {_tail_budget(name, log_lines)} lines) ---\n"
+            f"{snap.tail_text}\n"
+        )
     return buf.getvalue()
 
 
@@ -466,30 +541,38 @@ def collect_share_bundle(log_lines: int = 200, redact: bool = True) -> dict[str,
     """
     dump_text = _capture_dump(redact=redact)
     log_snapshots = _capture_default_log_snapshots(log_lines, redact=redact)
-    report = collect_debug_report(log_lines=log_lines, dump_text=dump_text,
-                                  log_snapshots=log_snapshots)
+    report = collect_debug_report(
+        log_lines=log_lines, dump_text=dump_text, log_snapshots=log_snapshots
+    )
     banner = _REDACTION_BANNER if redact else ""
     bundle: dict[str, str] = {"report": banner + report}
     from hermes_cli.logs import LOG_FILES
+
     for name in _FULL_LOGS:
         if full := log_snapshots[name].full_text:
             filename = LOG_FILES.get(name, f"{name}.log")
-            bundle[filename] = banner + dump_text + f"\n\n--- full {filename} ---\n" + full
+            bundle[filename] = (
+                banner + dump_text + f"\n\n--- full {filename} ---\n" + full
+            )
     return bundle
 
 
 def build_nous_bundle(bundle: dict[str, str], redact: bool = True) -> bytes:
     """Gzip a :func:`collect_share_bundle` mapping into the Nous envelope (shape parsed by the
     discord-support viewer — keep it stable)."""
-    envelope = {"format": _NOUS_BUNDLE_FORMAT, "redacted": bool(redact),
-                "created": datetime.datetime.now(datetime.UTC).isoformat(),
-                "files": bundle}
+    envelope = {
+        "format": _NOUS_BUNDLE_FORMAT,
+        "redacted": bool(redact),
+        "created": datetime.datetime.now(datetime.UTC).isoformat(),
+        "files": bundle,
+    }
     return gzip.compress(json.dumps(envelope).encode("utf-8"))
 
 
 @dataclass
 class DebugShareResult:
     """Outcome of a ``debug share`` upload, so non-CLI callers can render real links."""
+
     urls: dict  # label -> paste URL (e.g. {"Report": "...", "agent.log": "..."})
     failures: list  # human-readable "label: error" strings for optional uploads
     redacted: bool  # whether force-mode redaction was applied before upload
@@ -499,7 +582,8 @@ class DebugShareResult:
 
 
 def build_debug_share(
-        *, log_lines: int = 200, expiry: int = 1, redact: bool = True) -> DebugShareResult:
+    *, log_lines: int = 200, expiry: int = 1, redact: bool = True
+) -> DebugShareResult:
     """Upload the allowlisted public summary and return its URL.
 
     Backs the CLI ``hermes debug share`` (the System page's ``POST /api/ops/debug-share`` sends
@@ -509,25 +593,36 @@ def build_debug_share(
     callers inside an event loop must run it in a worker thread.
     """
     from hermes_cli.debug_summary import collect_public_summary
-    del redact  # the summary is allowlisted; there is no free text to redact or leave raw
+
+    del (
+        redact
+    )  # the summary is allowlisted; there is no free text to redact or leave raw
     _best_effort_sweep_expired_pastes()
     report = collect_public_summary(log_lines=log_lines)
     # Required: raises so callers can fall back to --local.
     urls = {"Report": upload_to_pastebin(report, expiry_days=expiry)}
     _schedule_auto_delete(list(urls.values()))
-    return DebugShareResult(urls=urls, failures=[], redacted=True,
-                            auto_delete_seconds=_AUTO_DELETE_SECONDS, report=report)
+    return DebugShareResult(
+        urls=urls,
+        failures=[],
+        redacted=True,
+        auto_delete_seconds=_AUTO_DELETE_SECONDS,
+        report=report,
+    )
 
 
 @dataclass(frozen=True)
 class NousShareResult:
     """Outcome of a ``--nous`` upload: what support needs to find the bundle."""
+
     view_url: Optional[str]  # staff-only viewer link (Google-login gated)
     upload_id: Optional[str]  # reference id to quote when no view URL came back
     expires_at: Optional[str]  # ISO timestamp of the 14-day auto-delete
 
 
-def share_debug_bundle_to_nous(*, log_lines: int = 200, redact: bool = True) -> NousShareResult:
+def share_debug_bundle_to_nous(
+    *, log_lines: int = 200, redact: bool = True
+) -> NousShareResult:
     """Collect the report + full logs and upload them to Nous-internal storage.
 
     Shared by ``hermes debug share --nous`` and the Desktop / dashboard System page
@@ -536,14 +631,19 @@ def share_debug_bundle_to_nous(*, log_lines: int = 200, redact: bool = True) -> 
     Blocking network I/O; callers inside an event loop run it in a worker thread.
     """
     from hermes_cli.diagnostics_upload import share_to_nous
+
     _best_effort_sweep_expired_pastes()
     bundle = collect_share_bundle(log_lines=log_lines, redact=redact)
     if redact:
-        logger.info("hermes debug share --nous: applied force-mode redaction before upload")
+        logger.info(
+            "hermes debug share --nous: applied force-mode redaction before upload"
+        )
     res = share_to_nous(build_nous_bundle(bundle, redact=redact))
-    result = NousShareResult(view_url=res.get("viewUrl") or res.get("view_url"),
-                             upload_id=res.get("id"),
-                             expires_at=res.get("expiresAt") or res.get("expires_at"))
+    result = NousShareResult(
+        view_url=res.get("viewUrl") or res.get("view_url"),
+        upload_id=res.get("id"),
+        expires_at=res.get("expiresAt") or res.get("expires_at"),
+    )
     if not result.view_url and not result.upload_id:
         raise RuntimeError("upload succeeded but returned no view URL or id")
     return result
@@ -554,9 +654,12 @@ def _confirm_upload(args) -> bool:
     if bool(getattr(args, "yes", False)):
         return True
     if not sys.stdin.isatty():
-        print("ERROR: Non-interactive mode requires --yes to confirm upload.\n"
-              "       This prevents accidental exposure of personal data.\n"
-              "       Use --local to view the report without uploading.", file=sys.stderr)
+        print(
+            "ERROR: Non-interactive mode requires --yes to confirm upload.\n"
+            "       This prevents accidental exposure of personal data.\n"
+            "       Use --local to view the report without uploading.",
+            file=sys.stderr,
+        )
         sys.exit(1)
     try:
         answer = input("Upload debug report? [y/N] ").strip().lower()
@@ -600,7 +703,9 @@ def run_debug_share(args):
         return _run_debug_share_nous(args, log_lines=log_lines, redact=redact)
     print(_PRIVACY_NOTICE)
     if not redact:
-        print("Note: --no-redact only affects --nous; the public summary never carries log text.\n")
+        print(
+            "Note: --no-redact only affects --nous; the public summary never carries log text.\n"
+        )
     if not _confirm_upload(args):
         return
     print("Collecting debug summary...\nUploading...")
@@ -618,22 +723,30 @@ def run_debug_share(args):
         print(f"\n  (failed to upload: {', '.join(result.failures)})")
     dpaste_urls = [u for u in result.urls.values() if _is_dpaste_url(u)]
     if dpaste_urls:
-        print(f"\n⏱  paste.rs pastes will auto-delete in "
-              f"{result.auto_delete_seconds // 3600} hours.")
-        print(f"⚠️  {len(dpaste_urls)} of {len(result.urls)} upload(s) fell back to "
-              f"dpaste.com: those pastes stay public for {expiry} day(s) and CANNOT be "
-              "deleted with `hermes debug delete`.\n"
-              "\nShare these links with the Hermes team for support.")
+        print(
+            f"\n⏱  paste.rs pastes will auto-delete in "
+            f"{result.auto_delete_seconds // 3600} hours."
+        )
+        print(
+            f"⚠️  {len(dpaste_urls)} of {len(result.urls)} upload(s) fell back to "
+            f"dpaste.com: those pastes stay public for {expiry} day(s) and CANNOT be "
+            "deleted with `hermes debug delete`.\n"
+            "\nShare these links with the Hermes team for support."
+        )
         print(_FULL_LOGS_HINT)
     else:
-        print(f"\n⏱  Pastes will auto-delete in {result.auto_delete_seconds // 3600} hours.\n"
-              "To delete now:  hermes debug delete <url>\n"
-              "\nShare these links with the Hermes team for support.")
+        print(
+            f"\n⏱  Pastes will auto-delete in {result.auto_delete_seconds // 3600} hours.\n"
+            "To delete now:  hermes debug delete <url>\n"
+            "\nShare these links with the Hermes team for support."
+        )
         print(_FULL_LOGS_HINT)
 
 
-_FULL_LOGS_HINT = ("If support needs the full logs, run `hermes debug share --nous` "
-                   "(private Nous storage, not a public paste).")
+_FULL_LOGS_HINT = (
+    "If support needs the full logs, run `hermes debug share --nous` "
+    "(private Nous storage, not a public paste)."
+)
 
 
 _NOUS_PRIVACY_NOTICE = """\
@@ -668,11 +781,15 @@ def run_debug_slash(cmd_original: str = "") -> None:
         # for the report, not consent to publish it (#94876). Only `upload` [+ `nous`] consents,
         # so a refusal that contains the word (`/debug do not upload`) is not consent.
         print(_NOUS_PRIVACY_NOTICE if nous else _PRIVACY_NOTICE)
-        print(f"Nothing was uploaded. Run `/debug {'nous upload' if nous else 'upload'}` to upload, "
-              "or `/debug local` to view the report without uploading.")
+        print(
+            f"Nothing was uploaded. Run `/debug {'nous upload' if nous else 'upload'}` to upload, "
+            "or `/debug local` to view the report without uploading."
+        )
         return
     # The explicit `upload` word is the consent (yes=True); input() would hang in prompt_toolkit.
-    run_debug_share(SimpleNamespace(lines=200, expire=1, local=local, nous=nous, yes=True))
+    run_debug_share(
+        SimpleNamespace(lines=200, expire=1, local=local, nous=nous, yes=True)
+    )
 
 
 def _run_debug_share_nous(args, *, log_lines: int, redact: bool) -> None:
@@ -681,7 +798,9 @@ def _run_debug_share_nous(args, *, log_lines: int, redact: bool) -> None:
     if not _confirm_upload(args):
         return
     if not redact:
-        print("⚠️  --no-redact is set: secrets in your logs will NOT be redacted before upload.\n")
+        print(
+            "⚠️  --no-redact is set: secrets in your logs will NOT be redacted before upload.\n"
+        )
     print("Collecting debug report...\nUploading to Nous diagnostics storage...")
     try:
         res = share_debug_bundle_to_nous(log_lines=log_lines, redact=redact)
@@ -689,30 +808,46 @@ def _run_debug_share_nous(args, *, log_lines: int, redact: bool) -> None:
         from pm.network import edge_block
 
         error = redact_debug_support_text(exc)
-        cause = edge_block(exc) or "The Nous diagnostics service may be unavailable or not yet provisioned"
-        print(f"\nNous upload failed: {error}\n\n{cause}.\n"
-              "Run `hermes debug share --local` to print the report instead, "
-              "or `hermes debug share` to upload to a public paste service.\n", file=sys.stderr)
+        cause = (
+            edge_block(exc)
+            or "The Nous diagnostics service may be unavailable or not yet provisioned"
+        )
+        print(
+            f"\nNous upload failed: {error}\n\n{cause}.\n"
+            "Run `hermes debug share --local` to print the report instead, "
+            "or `hermes debug share` to upload to a public paste service.\n",
+            file=sys.stderr,
+        )
         sys.exit(1)
     print("\nDebug bundle uploaded to Nous (private):")
-    print(f"  View URL  {res.view_url}" if res.view_url
-          else f"  (no view URL returned; upload id: {res.upload_id})")
-    print(f"\n⏱  Auto-deletes at {res.expires_at} (14-day retention)." if res.expires_at
-          else "\n⏱  Auto-deletes after 14 days.")
-    print("\nShare this private link with the Nous team — only Nous staff "
-          "(via Google login) can open it.\n"
-          "\nPick up the discussion in:\n"
-          "  GitHub Issues        https://github.com/NousResearch/hermes-agent/issues\n"
-          "  Nous Portal Support  https://portal.nousresearch.com/help\n"
-          "  Discord              https://discord.gg/NousResearch")
+    print(
+        f"  View URL  {res.view_url}"
+        if res.view_url
+        else f"  (no view URL returned; upload id: {res.upload_id})"
+    )
+    print(
+        f"\n⏱  Auto-deletes at {res.expires_at} (14-day retention)."
+        if res.expires_at
+        else "\n⏱  Auto-deletes after 14 days."
+    )
+    print(
+        "\nShare this private link with the Nous team — only Nous staff "
+        "(via Google login) can open it.\n"
+        "\nPick up the discussion in:\n"
+        "  GitHub Issues        https://github.com/NousResearch/hermes-agent/issues\n"
+        "  Nous Portal Support  https://portal.nousresearch.com/help\n"
+        "  Discord              https://discord.gg/NousResearch"
+    )
 
 
 def run_debug_delete(args):
     """Delete one or more paste URLs uploaded by /debug."""
     urls = getattr(args, "urls", [])
     if not urls:
-        print("Usage: hermes debug delete <url> [<url> ...]\n"
-              "  Deletes paste.rs pastes uploaded by 'hermes debug share'.")
+        print(
+            "Usage: hermes debug delete <url> [<url> ...]\n"
+            "  Deletes paste.rs pastes uploaded by 'hermes debug share'."
+        )
         return
     for url in urls:
         try:
@@ -734,7 +869,8 @@ def run_debug(args):
     """Route debug subcommands (sweeping expired pastes opportunistically on every call)."""
     _best_effort_sweep_expired_pastes()
     handler = {"share": run_debug_share, "delete": run_debug_delete}.get(
-        getattr(args, "debug_command", None))
+        getattr(args, "debug_command", None)
+    )
     if handler is None:
         print(_DEBUG_USAGE)
     else:

@@ -52,12 +52,17 @@ def render_systemd_unit(u: UnitText) -> str:
         # without the ordering the gateway and user@<uid>.service race at boot and the one-shot bus
         # adoption in run_gateway() can miss (#104893).
         ordering_lines = f"After=user@{u.identity.uid}.service\nWants=user@{u.identity.uid}.service\n"
-        env_lines = (f'Environment="HOME={u.identity.home}"\n'
-                     f'Environment="USER={u.identity.username}"\n'
-                     f'Environment="LOGNAME={u.identity.username}"\n')
+        env_lines = (
+            f'Environment="HOME={u.identity.home}"\n'
+            f'Environment="USER={u.identity.username}"\n'
+            f'Environment="LOGNAME={u.identity.username}"\n'
+        )
     systemd_type, watchdog_lines = "simple", ""
     if u.watchdog_seconds > 0:
-        systemd_type, watchdog_lines = "notify", f"NotifyAccess=main\nWatchdogSec={u.watchdog_seconds}s\n"
+        systemd_type, watchdog_lines = (
+            "notify",
+            f"NotifyAccess=main\nWatchdogSec={u.watchdog_seconds}s\n",
+        )
     return f"""[Unit]
 Description={u.description}
 After=network-online.target
@@ -107,7 +112,11 @@ def repair_command(unit_path: Path, *args: str) -> str | None:
     """``hermes gateway <args>`` as root for *unit_path* (``repair_command_prefix``); None when this
     process does not select that unit."""
     prefix = repair_command_prefix(unit_path)
-    return None if prefix is None else f"{prefix} {shlex.join(('hermes', 'gateway', *args))}"
+    return (
+        None
+        if prefix is None
+        else f"{prefix} {shlex.join(('hermes', 'gateway', *args))}"
+    )
 
 
 @functools.cache
@@ -119,8 +128,24 @@ def generated_service_keys() -> frozenset[str]:
     from hermes_cli.gateway_bundled_env import systemd_env_line
 
     env = systemd_env_line("REFERENCE", "1")
-    text = render_systemd_unit(UnitText("", SystemIdentity("u", "g", "/h", 1), 1, "/x", "/w", env, "/p", "/h", env,
-                                        1, 2, "/x", "/x", 1))
+    text = render_systemd_unit(
+        UnitText(
+            "",
+            SystemIdentity("u", "g", "/h", 1),
+            1,
+            "/x",
+            "/w",
+            env,
+            "/p",
+            "/h",
+            env,
+            1,
+            2,
+            "/x",
+            "/x",
+            1,
+        )
+    )
     service = text.split("[Service]\n", 1)[1].split("\n[", 1)[0]
     keys = {line.split("=", 1)[0] for line in service.splitlines() if "=" in line}
     return frozenset(keys | set(_SYSTEMD_OPTIONAL_DIRECTIVES))
@@ -149,7 +174,10 @@ def _unit_lines(text: str):
 
 _IDENTITY_KEYS = {"user": "User", "dynamicuser": "DynamicUser"}
 _SYSTEMD_FALSE = ("0", "no", "false", "off")
-_FALSE_ONLY_KEYS = ("DynamicUser", "PrivateUsers")  # accepted without User= only as a clean false
+_FALSE_ONLY_KEYS = (
+    "DynamicUser",
+    "PrivateUsers",
+)  # accepted without User= only as a clean false
 
 
 def unit_service_user(unit_path: Path) -> tuple[bool, str | None]:
@@ -182,15 +210,26 @@ def unit_service_user(unit_path: Path) -> tuple[bool, str | None]:
         continued = continued or marked
         key, value = key.strip(), value.strip()
         ident = key.lower().replace(" ", "").replace("\t", "")
-        if not sep or ident in _IDENTITY_KEYS and (key != _IDENTITY_KEYS[ident] or marked) or (
-                key == "User" and set(value) & set(" \t\"'%\\")):
+        if (
+            not sep
+            or ident in _IDENTITY_KEYS
+            and (key != _IDENTITY_KEYS[ident] or marked)
+            or (key == "User" and set(value) & set(" \t\"'%\\"))
+        ):
             return False, (value.strip("\"'") or None) if ident == "user" else None
         if key == "User":
             user = value or None
         values[key] = value.lower()
     foreign = set(values) - generated_service_keys() - set(_FALSE_ONLY_KEYS)
-    if values.get("DynamicUser", "no") not in _SYSTEMD_FALSE or user is None and (
-            continued or foreign or any(values.get(k, "no") not in _SYSTEMD_FALSE for k in _FALSE_ONLY_KEYS)):
+    if (
+        values.get("DynamicUser", "no") not in _SYSTEMD_FALSE
+        or user is None
+        and (
+            continued
+            or foreign
+            or any(values.get(k, "no") not in _SYSTEMD_FALSE for k in _FALSE_ONLY_KEYS)
+        )
+    ):
         return False, None
     return True, user
 
@@ -212,11 +251,20 @@ def _passwd(account: str):
     import pwd  # windows-footgun: ok — system units are Linux systemd only
 
     from hermes_cli import gateway_service_owner as owner
+
     operation = owner._operation.get()
-    memo = vars(operation).setdefault("account_identities", {}) if operation is not None else {}
+    memo = (
+        vars(operation).setdefault("account_identities", {})
+        if operation is not None
+        else {}
+    )
     if account not in memo:
         try:
-            memo[account] = pwd.getpwuid(int(account)) if account.isdigit() else pwd.getpwnam(account)
+            memo[account] = (
+                pwd.getpwuid(int(account))
+                if account.isdigit()
+                else pwd.getpwnam(account)
+            )
         except KeyError:
             memo[account] = None
     return memo[account]
@@ -228,6 +276,7 @@ def account_identity(account: str) -> tuple[str, str, str, int]:
     unit being written needs it (``generate_systemd_unit`` refuses then), never a home or uid reader.
     ``ValueError`` when the account has no entry."""
     import grp
+
     if (entry := _passwd(account)) is None:
         raise ValueError(f"Unknown user: {account}")
     try:
@@ -257,6 +306,7 @@ def resolved_unit_account(unit_path: Path) -> tuple[str, int] | None:
     when the account is unknown, has no entry here (a retired name, a bare uid) or its primary group has
     none (``Group=`` cannot be rendered): such a unit is kept as installed, never regenerated."""
     from hermes_cli import gateway as gw
+
     if (account := installed_unit_account(unit_path)) is None:
         return None
     try:

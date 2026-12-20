@@ -3,11 +3,17 @@
 The card's title + body is the goal; the /goal judge (``hermes_cli.goals.manager.judge_goal``) grades each
 turn, and the worker ends the loop itself through kanban_complete / kanban_block / review hand-off.
 """
+
 from __future__ import annotations
 
 from typing import Any
 
-from hermes_cli.goals.manager import BLOCKED_VERDICTS, DEFAULT_MAX_TURNS, _truncate, judge_goal
+from hermes_cli.goals.manager import (
+    BLOCKED_VERDICTS,
+    DEFAULT_MAX_TURNS,
+    _truncate,
+    judge_goal,
+)
 
 # Fed to a kanban goal-mode worker that hasn't completed/blocked its task yet: short, and points it
 # back at the lifecycle contract (it already has the full task body).
@@ -37,11 +43,27 @@ KANBAN_GOAL_FINALIZE_TEMPLATE = (
 # Worker-driven terminal task statuses → loop outcome. The card's own acceptance criteria are the
 # goal; the worker already has the full task body, so these outcomes stop the loop cleanly.
 _KANBAN_TERMINAL_STATUSES = {
-    "done": ("completed_by_worker", "worker completed the task", "task {task_id} completed by worker after {turns} turn(s)"),
-    "blocked": ("blocked_by_worker", "worker blocked the task", "task {task_id} blocked by worker after {turns} turn(s)"),
+    "done": (
+        "completed_by_worker",
+        "worker completed the task",
+        "task {task_id} completed by worker after {turns} turn(s)",
+    ),
+    "blocked": (
+        "blocked_by_worker",
+        "worker blocked the task",
+        "task {task_id} blocked by worker after {turns} turn(s)",
+    ),
     # kanban_request_review is a legitimate terminator: implementation done, awaiting a reviewer.
-    "review": ("review_requested_by_worker", "worker requested review", "task {task_id} handed off for review by worker after {turns} turn(s)"),
-    "changes_requested": ("changes_requested_by_reviewer", "reviewer requested changes", "reviewer returned task {task_id} for changes after {turns} turn(s)"),
+    "review": (
+        "review_requested_by_worker",
+        "worker requested review",
+        "task {task_id} handed off for review by worker after {turns} turn(s)",
+    ),
+    "changes_requested": (
+        "changes_requested_by_reviewer",
+        "reviewer requested changes",
+        "reviewer returned task {task_id} for changes after {turns} turn(s)",
+    ),
 }
 
 
@@ -85,7 +107,7 @@ def run_kanban_goal_loop(
         max_turns = DEFAULT_MAX_TURNS
 
     last_response = first_response or ""
-    turns_used = 1   # the first turn already consumed one unit of budget
+    turns_used = 1  # the first turn already consumed one unit of budget
     nudged_to_finalize = False
 
     while True:
@@ -98,26 +120,41 @@ def run_kanban_goal_loop(
         terminal = _KANBAN_TERMINAL_STATUSES.get(status)
         if terminal is not None:
             outcome, reason, log_fmt = terminal
-            _log("kanban goal loop: " + log_fmt.format(task_id=task_id, turns=turns_used))
+            _log(
+                "kanban goal loop: " + log_fmt.format(task_id=task_id, turns=turns_used)
+            )
             return _result(outcome, reason)
         if status not in ("running", "ready"):
             # Reclaimed / archived / unexpected — let the dispatcher own it.
             _log(f"kanban goal loop: task {task_id} status={status!r}; stopping")
             return _result("stopped", f"status={status}")
 
-        from agent.portal_tags import get_affinity_scope, reset_affinity_scope, set_affinity_scope
-        affinity_token = None if get_affinity_scope() else set_affinity_scope(f"kanban:{task_id}")
+        from agent.portal_tags import (
+            get_affinity_scope,
+            reset_affinity_scope,
+            set_affinity_scope,
+        )
+
+        affinity_token = (
+            None if get_affinity_scope() else set_affinity_scope(f"kanban:{task_id}")
+        )
         try:
-            verdict, reason, _parse_failed, _wait, _transport_failed = judge_goal(goal_text, last_response)
+            verdict, reason, _parse_failed, _wait, _transport_failed = judge_goal(
+                goal_text, last_response
+            )
         finally:
             if affinity_token is not None:
                 reset_affinity_scope(affinity_token)
         if _transport_failed:
-            _log(f"kanban goal loop: judge transport failed on turn {turns_used}; stopping")
+            _log(
+                f"kanban goal loop: judge transport failed on turn {turns_used}; stopping"
+            )
             return _result("stopped", "judge transport failure")
         if verdict == "wait":
             verdict = "continue"
-        _log(f"kanban goal loop: turn {turns_used}/{max_turns} verdict={verdict} reason={_truncate(reason, 120)}")
+        _log(
+            f"kanban goal loop: turn {turns_used}/{max_turns} verdict={verdict} reason={_truncate(reason, 120)}"
+        )
 
         if verdict in BLOCKED_VERDICTS:
             # Unachievable, or waiting on a user a headless worker lacks, is NOT done: block the card with
@@ -129,7 +166,9 @@ def run_kanban_goal_loop(
         if verdict == "done":
             if nudged_to_finalize:
                 # Already asked once to call kanban_complete — block for review rather than spin.
-                _log(f"kanban goal loop: task {task_id} judged done but worker won't finalize; blocking")
+                _log(
+                    f"kanban goal loop: task {task_id} judged done but worker won't finalize; blocking"
+                )
                 _block(
                     f"Goal-mode worker's output looked complete but it never "
                     f"called kanban_complete after a finalize nudge ({reason})."
@@ -138,11 +177,15 @@ def run_kanban_goal_loop(
             prompt = KANBAN_GOAL_FINALIZE_TEMPLATE.format(reason=_truncate(reason, 400))
             nudged_to_finalize = True
         else:
-            prompt = KANBAN_GOAL_CONTINUATION_TEMPLATE.format(reason=_truncate(reason, 400))
+            prompt = KANBAN_GOAL_CONTINUATION_TEMPLATE.format(
+                reason=_truncate(reason, 400)
+            )
 
         # Budget check BEFORE spending another turn.
         if turns_used >= max_turns:
-            _log(f"kanban goal loop: task {task_id} exhausted {turns_used}/{max_turns} turns; blocking")
+            _log(
+                f"kanban goal loop: task {task_id} exhausted {turns_used}/{max_turns} turns; blocking"
+            )
             _block(
                 f"Goal-mode worker exhausted its turn budget "
                 f"({turns_used}/{max_turns}) without completing the task. "
@@ -165,9 +208,15 @@ def run_kanban_goal_loop(
             _log(f"kanban goal loop: run_turn failed ({exc}); stopping")
             return _result("stopped", f"run_turn error: {type(exc).__name__}")
         if failed:
-            _log(f"kanban goal loop: worker failed on turn {turns_used} (reason={failure_reason}); stopping")
+            _log(
+                f"kanban goal loop: worker failed on turn {turns_used} (reason={failure_reason}); stopping"
+            )
             return _result("stopped", f"worker failed: {failure_reason}")
         turns_used += 1
 
 
-__all__ = ["KANBAN_GOAL_CONTINUATION_TEMPLATE", "KANBAN_GOAL_FINALIZE_TEMPLATE", "run_kanban_goal_loop"]
+__all__ = [
+    "KANBAN_GOAL_CONTINUATION_TEMPLATE",
+    "KANBAN_GOAL_FINALIZE_TEMPLATE",
+    "run_kanban_goal_loop",
+]

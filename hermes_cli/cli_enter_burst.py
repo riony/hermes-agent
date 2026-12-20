@@ -32,7 +32,10 @@ def note_text_change(cli) -> float:
     """
     now = monotonic()
     held = getattr(cli, "_tui_held_enter", None) is not None
-    if held or now - getattr(cli, "_tui_paste_burst_at", float("-inf")) < BURST_END_QUIET_S:
+    if (
+        held
+        or now - getattr(cli, "_tui_paste_burst_at", float("-inf")) < BURST_END_QUIET_S
+    ):
         cli._tui_paste_burst_at = now
         cli._tui_held_enter = None
     return now
@@ -47,14 +50,21 @@ def handle_burst_enter(cli, event, buf) -> bool:
     now = monotonic()
     if now - getattr(cli, "_tui_last_text_change", 0.0) >= RAPID_INPUT_ENTER_WINDOW_S:
         return False
-    pasted_newline_before = now - getattr(cli, "_tui_paste_burst_at", float("-inf")) < BURST_END_QUIET_S
+    pasted_newline_before = (
+        now - getattr(cli, "_tui_paste_burst_at", float("-inf")) < BURST_END_QUIET_S
+    )
     cli._tui_paste_burst_at = now
     before = buf.document  # the newline lands at the cursor, not necessarily at the end
     buf.insert_text("\n")
     app = event.app
     key_processor = getattr(app, "key_processor", None)
     loop = getattr(app, "loop", None)
-    if key_processor is None or loop is None or key_processor.input_queue or pasted_newline_before:
+    if (
+        key_processor is None
+        or loop is None
+        or key_processor.input_queue
+        or pasted_newline_before
+    ):
         return True  # inside (or the tail of) a multi-line paste
     with_newline = buf.document
     changed_at = getattr(cli, "_tui_last_text_change", 0.0)
@@ -63,7 +73,11 @@ def handle_burst_enter(cli, event, buf) -> bool:
     def _settle() -> None:
         if cli._tui_held_enter is held:
             cli._tui_held_enter = None
-        if not app.is_running or buf.document != with_newline or cli._tui_last_text_change != changed_at:
+        if (
+            not app.is_running
+            or buf.document != with_newline
+            or cli._tui_last_text_change != changed_at
+        ):
             return  # more input arrived (or the buffer was edited): the newline stays
         buf.document = before
         cli._tui_submit_buffer(event, buf)

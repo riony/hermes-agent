@@ -4,6 +4,7 @@ Writes ``<root>/gateway-connections.json`` via :mod:`hermes_cli.gateway_connecti
 added here appear in Desktop and Webapp (Settings -> Machines) and SSH machines with agent access
 enabled are available to the agent via ``device="<id>"``.
 """
+
 from __future__ import annotations
 
 import json
@@ -32,10 +33,7 @@ from hermes_cli.gateway_connections_ssh_transport import (
 )
 from tools.user_device.machines import machine_target
 
-_PROBE_SCRIPT = (
-    "uname -s; uname -m; hostname; "
-    "command -v hermes 2>/dev/null || true"
-)
+_PROBE_SCRIPT = "uname -s; uname -m; hostname; command -v hermes 2>/dev/null || true"
 
 
 def _validate_port(port: object) -> int:
@@ -44,11 +42,15 @@ def _validate_port(port: object) -> int:
     return port
 
 
-def parse_ssh_target(raw: str, *, explicit_port: Optional[int] = None) -> dict[str, Any]:
+def parse_ssh_target(
+    raw: str, *, explicit_port: Optional[int] = None
+) -> dict[str, Any]:
     """Parse ``ssh://[user@]host[:port]`` or ``[user@]host[:port]`` into validated SSH fields."""
     text = str(raw or "").strip()
     if not text:
-        raise ConnectionStoreError("SSH target is required (e.g. ssh://user@host or devbox).")
+        raise ConnectionStoreError(
+            "SSH target is required (e.g. ssh://user@host or devbox)."
+        )
     if explicit_port is not None:
         _validate_port(explicit_port)
     if "://" in text:
@@ -57,18 +59,28 @@ def parse_ssh_target(raw: str, *, explicit_port: Optional[int] = None) -> dict[s
         except ValueError as exc:
             raise ConnectionStoreError(f"Invalid SSH target: {exc}") from exc
         if parts.scheme.lower() != "ssh":
-            raise ConnectionStoreError(f"Expected an ssh:// target, got {parts.scheme}://.")
+            raise ConnectionStoreError(
+                f"Expected an ssh:// target, got {parts.scheme}://."
+            )
         if parts.password is not None:
-            raise ConnectionStoreError("Do not put a password in an ssh:// target; use SSH keys or ssh-agent.")
+            raise ConnectionStoreError(
+                "Do not put a password in an ssh:// target; use SSH keys or ssh-agent."
+            )
         if parts.path not in ("", "/") or parts.query or parts.fragment:
-            raise ConnectionStoreError("SSH target must not include a path, query, or fragment.")
+            raise ConnectionStoreError(
+                "SSH target must not include a path, query, or fragment."
+            )
         try:
             url_port = parts.port
         except ValueError as exc:
             raise ConnectionStoreError(f"Invalid SSH port in target: {exc}") from exc
         host = parts.hostname or ""
         user = parts.username or ""
-        port = explicit_port if explicit_port is not None else (_validate_port(url_port) if url_port is not None else 22)
+        port = (
+            explicit_port
+            if explicit_port is not None
+            else (_validate_port(url_port) if url_port is not None else 22)
+        )
     else:
         cleaned = re.sub(r"^ssh\s+", "", text, flags=re.IGNORECASE).strip()
         host, user, parsed_port = _split_ssh_host(cleaned)
@@ -76,7 +88,11 @@ def parse_ssh_target(raw: str, *, explicit_port: Optional[int] = None) -> dict[s
             raise ConnectionStoreError("SSH target needs a host.")
         if parsed_port is not None:
             _validate_port(parsed_port)
-        port = explicit_port if explicit_port is not None else (parsed_port if parsed_port is not None else 22)
+        port = (
+            explicit_port
+            if explicit_port is not None
+            else (parsed_port if parsed_port is not None else 22)
+        )
     try:
         validate_ssh_target(host, user, port)
     except SshReachError as exc:
@@ -115,12 +131,18 @@ def _format_target(entry: dict[str, Any]) -> str:
 
 def _probe_summary(res: dict[str, Any]) -> str:
     if res["ok"]:
-        hermes_note = f"hermes: {res['hermes_path']}" if res["hermes_installed"] else "hermes: not on PATH"
+        hermes_note = (
+            f"hermes: {res['hermes_path']}"
+            if res["hermes_installed"]
+            else "hermes: not on PATH"
+        )
         return f"{res['os']} {res['arch']} ({res['hostname']}) · {hermes_note}"
     return f"[{res['error_kind']}] {res['error']}"
 
 
-def probe_ssh_machine(entry: dict[str, Any], *, timeout_s: float = 15.0) -> dict[str, Any]:
+def probe_ssh_machine(
+    entry: dict[str, Any], *, timeout_s: float = 15.0
+) -> dict[str, Any]:
     """Non-interactive SSH reachability probe returning OS, arch, hostname, and remote Hermes path."""
     endpoint = SshEndpoint(
         host=str(entry.get("host") or ""),
@@ -140,10 +162,20 @@ def probe_ssh_machine(entry: dict[str, Any], *, timeout_s: float = 15.0) -> dict
         result = run_ssh(ssh_binary, args, timeout_s=timeout_s + 5.0)
     except _SshTimeout as exc:
         kind = exc.stderr_kind if exc.stderr_kind != "unknown" else "timeout"
-        return {**base, "ok": False, "error_kind": kind, "error": ssh_error_message(kind, endpoint)}
+        return {
+            **base,
+            "ok": False,
+            "error_kind": kind,
+            "error": ssh_error_message(kind, endpoint),
+        }
     if not result.ok:
         kind = classify_ssh_error(result.stderr)
-        return {**base, "ok": False, "error_kind": kind, "error": ssh_error_message(kind, endpoint, result.stderr)}
+        return {
+            **base,
+            "ok": False,
+            "error_kind": kind,
+            "error": ssh_error_message(kind, endpoint, result.stderr),
+        }
     lines = [line.strip() for line in result.stdout.splitlines()]
     remote_os = lines[0] if len(lines) > 0 else ""
     arch = lines[1] if len(lines) > 1 else ""
@@ -175,21 +207,25 @@ def _cmd_list(args) -> int:
     for entry in reg["connections"]:
         is_primary = entry["id"] == reg["primary"]
         agent_exec = entry["kind"] == "ssh" and entry.get("agentExec") is True
-        rows.append({
-            "id": entry["id"],
-            "label": entry["label"],
-            "kind": entry["kind"],
-            "target": _format_target(entry),
-            "primary": is_primary,
-            "agent_exec": agent_exec,
-        })
+        rows.append(
+            {
+                "id": entry["id"],
+                "label": entry["label"],
+                "kind": entry["kind"],
+                "target": _format_target(entry),
+                "primary": is_primary,
+                "agent_exec": agent_exec,
+            }
+        )
         flags = []
         if is_primary:
             flags.append("primary")
         if entry["kind"] == "ssh":
             flags.append("agent:on" if agent_exec else "agent:off")
         suffix = f"  [{', '.join(flags)}]" if flags else ""
-        lines.append(f"{entry['id']:<18} {entry['kind']:<7} {_format_target(entry)}{suffix}")
+        lines.append(
+            f"{entry['id']:<18} {entry['kind']:<7} {_format_target(entry)}{suffix}"
+        )
     _emit({"primary": reg["primary"], "machines": rows}, as_json=args.json, lines=lines)
     return 0
 
@@ -242,9 +278,12 @@ def _cmd_remove(args) -> int:
 def _cmd_set_agent(args, *, allow: bool) -> int:
     entry = _resolve_entry(args.name)
     if entry["kind"] != "ssh":
-        raise ConnectionStoreError(f'Machine "{entry["label"]}" is {entry["kind"]}, not an SSH machine.')
-    updated, _reg = store.save_connection({"id": entry["id"], "kind": "ssh", "label": entry["label"],
-                                           "agentExec": allow})
+        raise ConnectionStoreError(
+            f'Machine "{entry["label"]}" is {entry["kind"]}, not an SSH machine.'
+        )
+    updated, _reg = store.save_connection(
+        {"id": entry["id"], "kind": "ssh", "label": entry["label"], "agentExec": allow}
+    )
     state = "enabled" if allow else "disabled"
     _emit(
         {"machine": updated, "agent_exec": allow},
@@ -258,10 +297,14 @@ def _cmd_test(args) -> int:
     if args.name:
         entries = [_resolve_entry(args.name)]
         if entries[0]["kind"] != "ssh":
-            raise ConnectionStoreError(f'Machine "{entries[0]["label"]}" is {entries[0]["kind"]}; '
-                                       "`hermes machines test` probes SSH machines.")
+            raise ConnectionStoreError(
+                f'Machine "{entries[0]["label"]}" is {entries[0]["kind"]}; '
+                "`hermes machines test` probes SSH machines."
+            )
     else:
-        entries = [c for c in store.read_registry()["connections"] if c.get("kind") == "ssh"]
+        entries = [
+            c for c in store.read_registry()["connections"] if c.get("kind") == "ssh"
+        ]
         if not entries:
             _emit({"results": []}, as_json=args.json, lines=["No SSH machines saved."])
             return 0
@@ -285,28 +328,59 @@ def register_cli(parser) -> None:
 
     p_add = subs.add_parser("add", help="Add an SSH machine to the shared registry")
     p_add.add_argument("label", help="Unique machine name (e.g. devbox, homelab)")
-    p_add.add_argument("target", help="SSH destination (ssh://[user@]host[:port] or [user@]host[:port])")
+    p_add.add_argument(
+        "target",
+        help="SSH destination (ssh://[user@]host[:port] or [user@]host[:port])",
+    )
     p_add.add_argument("--key", default="", help="Path to an SSH private key")
-    p_add.add_argument("--port", type=int, default=None, help="SSH port (overrides port in target)")
-    p_add.add_argument("--hermes-path", default="", help="Path to hermes on the remote machine")
-    p_add.add_argument("--remote-profile", dest="remote_profile", default="", help="Remote Hermes profile name")
-    p_add.add_argument("--no-agent", action="store_true", help="Save without enabling agent tool access")
-    p_add.add_argument("--no-test", action="store_true", help="Skip the SSH reachability probe after saving")
+    p_add.add_argument(
+        "--port", type=int, default=None, help="SSH port (overrides port in target)"
+    )
+    p_add.add_argument(
+        "--hermes-path", default="", help="Path to hermes on the remote machine"
+    )
+    p_add.add_argument(
+        "--remote-profile",
+        dest="remote_profile",
+        default="",
+        help="Remote Hermes profile name",
+    )
+    p_add.add_argument(
+        "--no-agent",
+        action="store_true",
+        help="Save without enabling agent tool access",
+    )
+    p_add.add_argument(
+        "--no-test",
+        action="store_true",
+        help="Skip the SSH reachability probe after saving",
+    )
     add_json_flag(p_add, "Output JSON")
 
     p_rm = subs.add_parser("remove", aliases=["rm"], help="Remove a saved machine")
     p_rm.add_argument("name", help="Machine id or label")
     add_json_flag(p_rm, "Output JSON")
 
-    p_test = subs.add_parser("test", aliases=["check"], help="Test SSH reachability for saved machine(s)")
-    p_test.add_argument("name", nargs="?", default=None, help="Machine id or label (omit to test all SSH machines)")
+    p_test = subs.add_parser(
+        "test", aliases=["check"], help="Test SSH reachability for saved machine(s)"
+    )
+    p_test.add_argument(
+        "name",
+        nargs="?",
+        default=None,
+        help="Machine id or label (omit to test all SSH machines)",
+    )
     add_json_flag(p_test, "Output JSON")
 
-    p_allow = subs.add_parser("allow", help="Allow the agent to run tools on a saved SSH machine")
+    p_allow = subs.add_parser(
+        "allow", help="Allow the agent to run tools on a saved SSH machine"
+    )
     p_allow.add_argument("name", help="Machine id or label")
     add_json_flag(p_allow, "Output JSON")
 
-    p_deny = subs.add_parser("deny", help="Disable agent tool access on a saved SSH machine")
+    p_deny = subs.add_parser(
+        "deny", help="Disable agent tool access on a saved SSH machine"
+    )
     p_deny.add_argument("name", help="Machine id or label")
     add_json_flag(p_deny, "Output JSON")
 
@@ -335,9 +409,17 @@ def machines_command(args) -> None:
         sys.exit(2)
     try:
         rc = handler(args)
-    except (ConnectionStoreError, store.NoSuchConnection, store.ConnectionStoreBusy) as exc:
+    except (
+        ConnectionStoreError,
+        store.NoSuchConnection,
+        store.ConnectionStoreBusy,
+    ) as exc:
         if args.json:
-            print(json.dumps({"ok": False, "error": str(exc)}, indent=2, ensure_ascii=False))
+            print(
+                json.dumps(
+                    {"ok": False, "error": str(exc)}, indent=2, ensure_ascii=False
+                )
+            )
         else:
             print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)

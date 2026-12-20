@@ -33,7 +33,10 @@ _log = logging.getLogger("hermes_cli.web_server")
 # Windows uses win_pty_bridge (pywinpty/ConPTY); same surface, no handler guards.
 try:
     if sys.platform.startswith("win"):
-        from hermes_cli.win_pty_bridge import WinPtyBridge as PtyBridge, PtyUnavailableError
+        from hermes_cli.win_pty_bridge import (
+            WinPtyBridge as PtyBridge,
+            PtyUnavailableError,
+        )
     else:
         from hermes_cli.pty_bridge import PtyBridge, PtyUnavailableError
     _PTY_BRIDGE_AVAILABLE = True
@@ -43,6 +46,8 @@ except ImportError:  # pragma: no cover - pywinpty / ptyprocess missing
 
     class PtyUnavailableError(RuntimeError):  # type: ignore[no-redef]
         """Stub when the platform PTY bridge cannot be imported."""
+
+
 _RESIZE_RE = re.compile(rb"\x1b\[RESIZE:(\d+);(\d+)\]")
 _PTY_READ_CHUNK_TIMEOUT = 0.2
 
@@ -51,7 +56,11 @@ _PTY_READ_CHUNK_TIMEOUT = 0.2
 # A positive sleep lets other coroutines run and keeps dashboard idle CPU low (#42627).
 _PTY_IDLE_BACKOFF = 0.05
 PTY_REGISTRY = PtySessionRegistry(
-    ttl=30 * 60, max_sessions=16, buffer_cap=1 * 1024 * 1024, read_timeout=_PTY_READ_CHUNK_TIMEOUT)
+    ttl=30 * 60,
+    max_sessions=16,
+    buffer_cap=1 * 1024 * 1024,
+    read_timeout=_PTY_READ_CHUNK_TIMEOUT,
+)
 
 
 async def _close_stalled_pty_input(ws: WebSocket, *, path: str) -> None:
@@ -76,7 +85,9 @@ async def _legacy_pump(ws: WebSocket, bridge) -> None:
     async def pump_pty_to_ws() -> None:
         try:
             while True:
-                chunk = await loop.run_in_executor(None, bridge.read, _PTY_READ_CHUNK_TIMEOUT)
+                chunk = await loop.run_in_executor(
+                    None, bridge.read, _PTY_READ_CHUNK_TIMEOUT
+                )
                 if chunk is None:  # EOF
                     return
                 if not chunk:  # no data this tick; yield control and retry
@@ -142,6 +153,7 @@ def _ws_client_reason(ws: WebSocket) -> Optional[str]:
     (:func:`hermes_cli.web_server_boundary.ws_client_reason` on the dashboard app state)."""
     from hermes_cli.web_server import app
     from hermes_cli.web_server_boundary import ws_client_reason
+
     return ws_client_reason(ws, app.state)
 
 
@@ -155,6 +167,7 @@ def _ws_host_origin_reason(ws: WebSocket) -> Optional[str]:
     (:func:`hermes_cli.web_server_boundary.ws_host_origin_reason` on the dashboard app state)."""
     from hermes_cli.web_server import app
     from hermes_cli.web_server_boundary import ws_host_origin_reason
+
     return ws_host_origin_reason(ws, app.state)
 
 
@@ -188,23 +201,28 @@ def _ws_request_view(ws: WebSocket, app) -> Request:
     """
     from fastapi import Request
 
-    return Request({
-        "type": "http",
-        "app": app,
-        "headers": [(k.lower().encode("latin-1"), v.encode("latin-1"))
-                    for k, v in getattr(ws.headers, "items", dict)()],
-        "client": (ws.client.host, 0) if ws.client else None,
-        "server": None,
-        "scheme": "ws",
-        "method": "GET",
-        "path": ws.url.path,
-        "query_string": b"",
-        "root_path": "",
-    })
+    return Request(
+        {
+            "type": "http",
+            "app": app,
+            "headers": [
+                (k.lower().encode("latin-1"), v.encode("latin-1"))
+                for k, v in getattr(ws.headers, "items", dict)()
+            ],
+            "client": (ws.client.host, 0) if ws.client else None,
+            "server": None,
+            "scheme": "ws",
+            "method": "GET",
+            "path": ws.url.path,
+            "query_string": b"",
+            "root_path": "",
+        }
+    )
 
 
-def _ws_auth_reason(ws: WebSocket, *, allow_internal: bool = False,
-                    socket: Optional[str] = None) -> tuple[Optional[str], str]:
+def _ws_auth_reason(
+    ws: WebSocket, *, allow_internal: bool = False, socket: Optional[str] = None
+) -> tuple[Optional[str], str]:
     """Validate WS-upgrade auth; return ``(reason, credential)``.
 
     ``reason`` is None when accepted, else a short token (``no_credential``,
@@ -238,20 +256,36 @@ def _ws_auth_reason(ws: WebSocket, *, allow_internal: bool = False,
     streams instead take the ``interactive`` grant of the Desktop's ``/api/ws`` dial,
     in its gateway subprotocol (``redeem_audio_ws``), stamped on ``_hermes_native_grant``.
     """
-    from hermes_cli.dashboard_auth.native_http import HEADER, authenticate_native_ws, redeem_audio_ws
+    from hermes_cli.dashboard_auth.native_http import (
+        HEADER,
+        authenticate_native_ws,
+        redeem_audio_ws,
+    )
     from hermes_cli.web_server import _SESSION_TOKEN, app
     from hermes_cli.web_server_boundary import _PLUGIN_WS_PROTOCOL
     from hermes_cli.browser_credential import generation_of
     from hermes_cli.web_session_sockets import (
-        OWN_TICKET_SOCKETS, authenticate_plugin_ws, gate_admitted_plugin_ws, track)
+        OWN_TICKET_SOCKETS,
+        authenticate_plugin_ws,
+        gate_admitted_plugin_ws,
+        track,
+    )
+
     auth_required = bool(getattr(app.state, "auth_required", False))
     # The Webapp's own rules (socket tickets on the loopback gate, the server's credential only where
     # its spawned clients dial) apply on its listener; the standalone dashboard and serve keep main's.
     webapp = getattr(app.state, "ui_surface", None) == "webapp"
     if socket in OWN_TICKET_SOCKETS:
         # No standing credential (the session token, a native grant, a login's access token) opens it.
-        reject = functools.partial(_audit_ws_rejection, ws) if auth_required else _ignore_rejection
-        return _consume_ws_ticket(ws, reject, socket, auth_required=auth_required) or ("no_credential", "none")
+        reject = (
+            functools.partial(_audit_ws_rejection, ws)
+            if auth_required
+            else _ignore_rejection
+        )
+        return _consume_ws_ticket(ws, reject, socket, auth_required=auth_required) or (
+            "no_credential",
+            "none",
+        )
     if HEADER in ws.headers:
         grant = authenticate_native_ws(ws)
         if grant is None:
@@ -277,7 +311,10 @@ def _ws_auth_reason(ws: WebSocket, *, allow_internal: bool = False,
         # Lazy import — keeps this function importable in test harnesses
         # that don't bring in the dashboard_auth layer.
         from hermes_cli.dashboard_auth.audit import AuditEvent, audit_log
-        from hermes_cli.dashboard_auth.ws_tickets import TicketInvalid, consume_internal_credential
+        from hermes_cli.dashboard_auth.ws_tickets import (
+            TicketInvalid,
+            consume_internal_credential,
+        )
 
         _reject = functools.partial(_audit_ws_rejection, ws)
 
@@ -288,7 +325,9 @@ def _ws_auth_reason(ws: WebSocket, *, allow_internal: bool = False,
             # Only identity fields are carried — bookkeeping such as
             # ``minted_at`` is not part of the identity contract.
             ws._hermes_auth_identity = {
-                "user_id": info.get("user_id"), "provider": info.get("provider")}
+                "user_id": info.get("user_id"),
+                "provider": info.get("provider"),
+            }
             if info.get("issuer"):
                 ws._hermes_auth_identity["issuer"] = info["issuer"]
 
@@ -335,10 +374,12 @@ def _ws_auth_reason(ws: WebSocket, *, allow_internal: bool = False,
                 _reject(f"session token verify unavailable: {exc}")
                 return "token_unavailable", "token"
             if session is not None:
-                _stamp_identity({
-                    "user_id": getattr(session, "user_id", None),
-                    "provider": getattr(session, "provider", None),
-                })
+                _stamp_identity(
+                    {
+                        "user_id": getattr(session, "user_id", None),
+                        "provider": getattr(session, "provider", None),
+                    }
+                )
                 audit_log(
                     AuditEvent.TOKEN_AUTH_SUCCESS,
                     provider=getattr(session, "provider", None),
@@ -369,6 +410,7 @@ def _ws_auth_reason(ws: WebSocket, *, allow_internal: bool = False,
         track(ws, generation_of(token))
         return None, "token"
     from hermes_cli.web_server_boundary import matches_loopback_session_token
+
     if matches_loopback_session_token(token, "", app.state):
         return None, "token"
     return "token_mismatch", "token"
@@ -381,12 +423,18 @@ def _ignore_rejection(reason: str) -> None:
 def _audit_ws_rejection(ws: WebSocket, reason: str) -> None:
     """The gated gate's audit record of a refused upgrade credential."""
     from hermes_cli.dashboard_auth.audit import AuditEvent, audit_log
-    audit_log(AuditEvent.WS_TICKET_REJECTED, reason=reason, ip=(ws.client.host if ws.client else ""),
-              path=ws.url.path)
+
+    audit_log(
+        AuditEvent.WS_TICKET_REJECTED,
+        reason=reason,
+        ip=(ws.client.host if ws.client else ""),
+        path=ws.url.path,
+    )
 
 
-def _consume_ws_ticket(ws: WebSocket, reject, socket: Optional[str] = None, *,
-                       auth_required: bool = False) -> Optional[tuple[Optional[str], str]]:
+def _consume_ws_ticket(
+    ws: WebSocket, reject, socket: Optional[str] = None, *, auth_required: bool = False
+) -> Optional[tuple[Optional[str], str]]:
     """A one-use ticket offered as the ``hermes-gateway-ticket.`` subprotocol or ``?ticket=``:
     ``(reason, credential)`` once judged, or None when the upgrade presents none. An accepted ticket
     stamps the server-minted identity onto the socket; the client never supplies it through RPC
@@ -394,6 +442,7 @@ def _consume_ws_ticket(ws: WebSocket, reject, socket: Optional[str] = None, *,
     session-token ticket, or a Webapp login's ticket, opens is tracked so signing out closes it."""
     from hermes_cli.dashboard_auth.ws_tickets import TicketInvalid, consume_ticket
     from hermes_cli.web_session_sockets import admitted_with, ticket_refusal, track
+
     protocol_ticket, protocol_reason = _gateway_ws_ticket_from_subprotocol(ws)
     if protocol_reason == "invalid":
         return "ticket_invalid", "ticket-subprotocol"
@@ -415,7 +464,10 @@ def _consume_ws_ticket(ws: WebSocket, reject, socket: Optional[str] = None, *,
         reject("display ticket presented as a gateway login")
         return "ticket_invalid", "ticket"
     # Only identity fields are carried; bookkeeping such as ``minted_at`` is not part of it.
-    ws._hermes_auth_identity = {"user_id": info.get("user_id"), "provider": info.get("provider")}
+    ws._hermes_auth_identity = {
+        "user_id": info.get("user_id"),
+        "provider": info.get("provider"),
+    }
     if info.get("issuer"):
         ws._hermes_auth_identity["issuer"] = info["issuer"]
     if info.get("profile_home"):
@@ -430,7 +482,9 @@ def _consume_ws_ticket(ws: WebSocket, reject, socket: Optional[str] = None, *,
     return None, "ticket-subprotocol"
 
 
-def _ws_auth_ok(ws: WebSocket, *, allow_internal: bool = False, socket: Optional[str] = None) -> bool:
+def _ws_auth_ok(
+    ws: WebSocket, *, allow_internal: bool = False, socket: Optional[str] = None
+) -> bool:
     """True when the WS-upgrade credential is accepted. See _ws_auth_reason."""
     return _ws_auth_reason(ws, allow_internal=allow_internal, socket=socket)[0] is None
 
@@ -438,6 +492,7 @@ def _ws_auth_ok(ws: WebSocket, *, allow_internal: bool = False, socket: Optional
 def _ws_auth_mode() -> str:
     """Short label for the active WS auth mode — logged on every connection."""
     from hermes_cli.web_server import app
+
     if getattr(app.state, "auth_required", False):
         return "gated"
     bound_host = (getattr(app.state, "bound_host", "") or "").strip().lower()
@@ -464,6 +519,7 @@ async def _ws_gate(ws: WebSocket, kind: str) -> Optional[tuple[str, str, str]]:
     once every gate passes, or None after closing the socket.
     """
     from hermes_cli.web_server import _DASHBOARD_EMBEDDED_CHAT_ENABLED
+
     peer = ws.client.host if ws.client else "?"
     if not _DASHBOARD_EMBEDDED_CHAT_ENABLED:
         _log.info("%s refused: embedded chat disabled peer=%s", kind, peer)
@@ -473,7 +529,14 @@ async def _ws_gate(ws: WebSocket, kind: str) -> Optional[tuple[str, str, str]]:
     auth_reason, cred = _ws_auth_reason(ws, socket=kind)
     mode = _ws_auth_mode()
     if auth_reason is not None:
-        _log.warning("%s auth rejected reason=%s mode=%s cred=%s peer=%s", kind, auth_reason, mode, cred, peer)
+        _log.warning(
+            "%s auth rejected reason=%s mode=%s cred=%s peer=%s",
+            kind,
+            auth_reason,
+            mode,
+            cred,
+            peer,
+        )
         await ws.close(code=4401, reason=_ws_close_reason(f"auth: {auth_reason}"))
         return None
 
@@ -491,19 +554,27 @@ async def _ws_gate(ws: WebSocket, kind: str) -> Optional[tuple[str, str, str]]:
     return peer, mode, cred
 
 
-async def _pty_fail(ws: WebSocket, exc: BaseException, *, surface: str = "Chat") -> None:
+async def _pty_fail(
+    ws: WebSocket, exc: BaseException, *, surface: str = "Chat"
+) -> None:
     """Tell the user why chat could not start, then close 1011 so the SPA renders
     "Start new session". The raw exception goes to the server log only."""
     from hermes_cli.web_routers.chat_ws_errors import chat_start_failure_message
+
     _log.warning("pty start failed: %s: %s", type(exc).__name__, exc)
-    await ws.send_text(f"\r\n\x1b[31m{chat_start_failure_message(exc, surface=surface)}\x1b[0m\r\n")
+    await ws.send_text(
+        f"\r\n\x1b[31m{chat_start_failure_message(exc, surface=surface)}\x1b[0m\r\n"
+    )
     await ws.close(code=1011)
 
 
 def _resolve_chat_argv(
-    resume: Optional[str] = None, sidecar_url: Optional[str] = None, profile: Optional[str] = None,
+    resume: Optional[str] = None,
+    sidecar_url: Optional[str] = None,
+    profile: Optional[str] = None,
     active_session_file: Optional[str] = None,
-    workspace_cwd: Optional[str] = None) -> tuple[list[str], Optional[str], Optional[dict]]:
+    workspace_cwd: Optional[str] = None,
+) -> tuple[list[str], Optional[str], Optional[dict]]:
     """Resolve the argv + cwd + env for the chat PTY (what ``hermes --tui`` runs).
 
     Tests monkeypatch this with a tiny fake command.  Env contract: resume goes
@@ -519,8 +590,14 @@ def _resolve_chat_argv(
     passes as the explicit ``cwd`` of ``session.create`` when attached to the
     in-memory gateway, whose own cwd is the dashboard's launch dir).
     """
-    from hermes_cli.web_server_profiles import _config_profile_scope, _resolve_profile_dir
-    from hermes_cli.web_server_sessions import _open_session_db_for_profile, _session_latest_descendant
+    from hermes_cli.web_server_profiles import (
+        _config_profile_scope,
+        _resolve_profile_dir,
+    )
+    from hermes_cli.web_server_sessions import (
+        _open_session_db_for_profile,
+        _session_latest_descendant,
+    )
     from hermes_cli.main import PROJECT_ROOT
     from hermes_cli.main_tui_launch import _apply_tui_python_env, _make_tui_argv
 
@@ -535,19 +612,30 @@ def _resolve_chat_argv(
     # another profile is Hermes for that profile and loads its own .env and sources:
     # it gets none of the launch profile's residue or credentials, and HOME and scratch
     # follow that profile's.  Bridged terminal settings are settled below, by the launch config's ownership.
-    from terminal_backends.local import build_subprocess_env, hermes_subprocess_env, strip_launch_profile_env
+    from terminal_backends.local import (
+        build_subprocess_env,
+        hermes_subprocess_env,
+        strip_launch_profile_env,
+    )
+
     env = build_subprocess_env(scrub_secrets=False, inherit_profile_home=True)
     foreign = profile_dir is not None and not is_process_home(profile_dir)
     if foreign:
         env = hermes_subprocess_env(
-            base_env=strip_launch_profile_env(env, profile_dir, routed=True, bridged_terminal=False))
+            base_env=strip_launch_profile_env(
+                env, profile_dir, routed=True, bridged_terminal=False
+            )
+        )
     if profile_dir is not None:
         env["HERMES_HOME"] = str(profile_dir)
     if foreign:
         apply_subprocess_home_env(env)
     try:
         from hermes_cli.config import (
-            apply_terminal_config_to_env, read_raw_config, terminal_config_owned_env_vars)
+            apply_terminal_config_to_env,
+            read_raw_config,
+            terminal_config_owned_env_vars,
+        )
 
         if profile_dir is not None:
             # Drop only the terminal keys the launch profile owns before applying
@@ -562,7 +650,9 @@ def _resolve_chat_argv(
         else:
             apply_terminal_config_to_env(env=env)
     except Exception:
-        _log.warning("Failed to apply terminal config bridge for dashboard chat", exc_info=True)
+        _log.warning(
+            "Failed to apply terminal config bridge for dashboard chat", exc_info=True
+        )
     if workspace_cwd:
         env["HERMES_CWD"] = workspace_cwd
         env["HERMES_TUI_CWD"] = workspace_cwd
@@ -612,6 +702,7 @@ def _resolve_client_ws_host() -> Optional[str]:
     """Host the in-container WS client should dial: ``HERMES_DASHBOARD_WS_HOST``
     wins always; a wildcard bind becomes ``127.0.0.1``; others verbatim."""
     from hermes_cli.web_server import app
+
     explicit = os.environ.get("HERMES_DASHBOARD_WS_HOST", "").strip()
     if explicit:
         return explicit
@@ -630,11 +721,16 @@ def _server_internal_ws_url(path: str, **extra_qs) -> Optional[str]:
     reconnect, and a 30s-TTL ticket can expire before a slow cold boot dials.
     """
     from hermes_cli.web_server import _SESSION_TOKEN, app
+
     host = _resolve_client_ws_host()
     port = getattr(app.state, "bound_port", None)
     if not host or not port:
         return None
-    netloc = f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
+    netloc = (
+        f"[{host}]:{port}"
+        if ":" in host and not host.startswith("[")
+        else f"{host}:{port}"
+    )
     if getattr(app.state, "auth_required", False):
         from hermes_cli.dashboard_auth.ws_tickets import internal_ws_credential
 
@@ -655,12 +751,16 @@ def _build_sidecar_url(channel: str) -> Optional[str]:
 
 
 async def _resolve_chat_argv_async(
-    resume: Optional[str] = None, sidecar_url: Optional[str] = None, profile: Optional[str] = None,
+    resume: Optional[str] = None,
+    sidecar_url: Optional[str] = None,
+    profile: Optional[str] = None,
     active_session_file: Optional[str] = None,
-    workspace_cwd: Optional[str] = None) -> tuple[list[str], Optional[str], Optional[dict]]:
+    workspace_cwd: Optional[str] = None,
+) -> tuple[list[str], Optional[str], Optional[dict]]:
     """Resolve chat argv off the event loop (it may run ``npm run build``); the
     async lock keeps one-build-at-a-time without parking worker threads."""
     from hermes_cli.web_server import _get_chat_argv_lock, app
+
     kwargs = {"resume": resume, "sidecar_url": sidecar_url, "profile": profile}
     if active_session_file is not None:
         kwargs["active_session_file"] = active_session_file
@@ -674,6 +774,7 @@ async def _resolve_chat_argv_async(
 def _active_session_file_for_channel(app: FastAPI, channel: str) -> Path:
     """Return the per-channel file where a dashboard TUI writes its active sid."""
     from hermes_cli.web_server import _get_pty_active_session_files
+
     files = _get_pty_active_session_files(app)
     if files.get(channel) is None:
         fd, raw_path = tempfile.mkstemp(prefix="hermes-pty-active-", suffix=".json")
@@ -696,10 +797,15 @@ def _get_console_executor() -> concurrent.futures.ThreadPoolExecutor:
         with _console_executor_lock:
             if _console_executor is None:
                 _console_executor = concurrent.futures.ThreadPoolExecutor(
-                    max_workers=_CONSOLE_EXECUTOR_MAX_WORKERS, thread_name_prefix="hermes-console")
+                    max_workers=_CONSOLE_EXECUTOR_MAX_WORKERS,
+                    thread_name_prefix="hermes-console",
+                )
                 # Tear down on interpreter exit without waiting on in-flight
                 # workers: a stuck 60s console command must not block shutdown.
                 atexit.register(
-                    lambda: _console_executor
-                    and _console_executor.shutdown(wait=False, cancel_futures=True))
+                    lambda: (
+                        _console_executor
+                        and _console_executor.shutdown(wait=False, cancel_futures=True)
+                    )
+                )
     return _console_executor

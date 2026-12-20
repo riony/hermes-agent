@@ -18,11 +18,17 @@ from pathlib import Path
 from typing import Any
 
 
-def decode_dotenv_bytes(raw: bytes, *, decode_utf16: bool = True, strip_nul: bool = True) -> str:
+def decode_dotenv_bytes(
+    raw: bytes, *, decode_utf16: bool = True, strip_nul: bool = True
+) -> str:
     """Decode raw ``.env`` bytes: handle UTF-16 BOM, strip UTF-8 BOM, fall back to latin-1, strip NULs."""
-    if decode_utf16 and (raw.startswith(codecs.BOM_UTF16_LE) or raw.startswith(codecs.BOM_UTF16_BE)):
+    if decode_utf16 and (
+        raw.startswith(codecs.BOM_UTF16_LE) or raw.startswith(codecs.BOM_UTF16_BE)
+    ):
         try:
-            with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-16", newline=None) as f:
+            with io.TextIOWrapper(
+                io.BytesIO(raw), encoding="utf-16", newline=None
+            ) as f:
                 text = f.read()
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
@@ -44,18 +50,25 @@ def parse_dotenv_text(text: str) -> list[tuple[str, str | None]]:
     # only ``load_dotenv``, and ``gateway.run`` imports env_loader at import time.
     from dotenv.main import DotEnv
 
-    return list(DotEnv(dotenv_path=None, stream=io.StringIO(text), interpolate=False).parse())
+    return list(
+        DotEnv(dotenv_path=None, stream=io.StringIO(text), interpolate=False).parse()
+    )
 
 
 def parse_dotenv_file(
-    path: Path, *, decode_utf16: bool = True, strip_nul: bool = True,
+    path: Path,
+    *,
+    decode_utf16: bool = True,
+    strip_nul: bool = True,
 ) -> list[tuple[str, str | None]]:
     """``(name, raw value)`` assignments of one dotenv file, uninterpolated, in file order.
 
     Raises ``OSError`` when *path* is missing or unreadable.
     """
     raw = path.read_bytes()
-    return parse_dotenv_text(decode_dotenv_bytes(raw, decode_utf16=decode_utf16, strip_nul=strip_nul))
+    return parse_dotenv_text(
+        decode_dotenv_bytes(raw, decode_utf16=decode_utf16, strip_nul=strip_nul)
+    )
 
 
 def resolve_dotenv_assignments(
@@ -85,7 +98,9 @@ def resolve_dotenv_assignments(
     resolved_values: dict[str, str] = {}
     live_values: dict[str, str] = {}
     for name, value in assignments:
-        if value is None:  # bare key (no '='): keep None only if unset, never erase prior or mask lookup_env
+        if (
+            value is None
+        ):  # bare key (no '='): keep None only if unset, never erase prior or mask lookup_env
             resolved.setdefault(name, None)
             continue
         live_val: str | None = None
@@ -97,7 +112,11 @@ def resolve_dotenv_assignments(
             if live_val is not None:
                 resolved_values[name] = live_val
         else:
-            overlay = {**lookup_env, **resolved_values} if override else {**resolved_values, **lookup_env}
+            overlay = (
+                {**lookup_env, **resolved_values}
+                if override
+                else {**resolved_values, **lookup_env}
+            )
             val = expand(value, overlay)
             resolved[name] = resolved_values[name] = val
     if live_env is not None:
@@ -106,7 +125,10 @@ def resolve_dotenv_assignments(
 
 
 def load_dotenv_dict(
-    path: Path, *, lookup_env: Mapping[str, str], override: bool = True,
+    path: Path,
+    *,
+    lookup_env: Mapping[str, str],
+    override: bool = True,
 ) -> dict[str, str]:
     """Read *path* and resolve ``${VAR}`` / ``${VAR:-default}`` against *lookup_env*.
 
@@ -127,7 +149,9 @@ def outside_env_reads(assignments: list[tuple[str, str | None]]) -> dict[str, se
 
     outside: dict[str, set[str]] = {}
     for name, value in assignments:
-        if value is None:  # bare key (no '='): skipped by resolve_dotenv_assignments, never shadows env
+        if (
+            value is None
+        ):  # bare key (no '='): skipped by resolve_dotenv_assignments, never shadows env
             continue
         reads: set[str] = set()
         for atom in parse_variables(value):
@@ -146,12 +170,17 @@ def parse_dotenv_bindings_text(text: str) -> list[Any]:
 
 def dotenv_bindings(raw: bytes) -> list[Any]:
     """*raw*'s assignments, comments and errors in file order (latin-1 decoded, UTF-8 BOM stripped)."""
-    return parse_dotenv_bindings_text(raw.decode("latin-1").removeprefix("\u00ef\u00bb\u00bf"))
+    return parse_dotenv_bindings_text(
+        raw.decode("latin-1").removeprefix("\u00ef\u00bb\u00bf")
+    )
 
 
 def dotenv_multiline(raw: bytes) -> bool:
     """Whether *raw* holds a quoted value spanning multiple lines."""
-    return any(b.key is not None and not b.error and "\n" in b.original.string.strip() for b in dotenv_bindings(raw))
+    return any(
+        b.key is not None and not b.error and "\n" in b.original.string.strip()
+        for b in dotenv_bindings(raw)
+    )
 
 
 def dotenv_assigned(raw: bytes) -> list[str]:
@@ -162,6 +191,8 @@ def dotenv_assigned(raw: bytes) -> list[str]:
 def dotenv_has_quoted_name(raw: bytes, key: str) -> bool:
     """Whether *raw* assigns *key* under a single-quoted name (``'KEY'=value``)."""
     return any(
-        b.key == key and not b.error and b.original.string.strip().removeprefix("export").lstrip()[:1] == "'"
+        b.key == key
+        and not b.error
+        and b.original.string.strip().removeprefix("export").lstrip()[:1] == "'"
         for b in dotenv_bindings(raw)
     )

@@ -50,18 +50,22 @@ class ReleaseHolder:
 
     def holder_line(self) -> str:
         """The machine-read line windows.ps1 hands to the Desktop (pid + start time identify it)."""
-        return (f"{HOLDER_LINE_PREFIX}{self.name} (pid {self.pid}, started {self.create_time:.3f}, "
-                f"{self.exe or 'path unreadable'})")
+        return (
+            f"{HOLDER_LINE_PREFIX}{self.name} (pid {self.pid}, started {self.create_time:.3f}, "
+            f"{self.exe or 'path unreadable'})"
+        )
 
 
 @dataclass(frozen=True)
 class HolderConsent:
     """The processes the user agreed to close, as (pid, start time, normalized exe)."""
+
     holders: frozenset[tuple[int, float, str]] = frozenset()
 
     def covers(self, holder: ReleaseHolder) -> bool:
         return bool(holder.exe) and any(
-            pid == holder.pid and abs(start - holder.create_time) <= _START_TIME_TOLERANCE_S
+            pid == holder.pid
+            and abs(start - holder.create_time) <= _START_TIME_TOLERANCE_S
             and exe == _norm(holder.exe)
             for pid, start, exe in self.holders
         )
@@ -103,8 +107,11 @@ def find_release_cwd_holders(folder: Path) -> list[ReleaseHolder]:
     root = _release_root(folder)
     try:
         import psutil
+
         procs = psutil.process_iter(["pid", "name"])
-    except Exception:  # health: allow BLE001 -- diagnostics on a failure path; no psutil = no names
+    except (
+        Exception
+    ):  # health: allow BLE001 -- diagnostics on a failure path; no psutil = no names
         return []
     if root is None:
         return []
@@ -117,11 +124,17 @@ def find_release_cwd_holders(folder: Path) -> list[ReleaseHolder]:
             cwd = proc.cwd()
             if not cwd or not _inside(_norm(cwd), root):
                 continue
-            holders.append(ReleaseHolder(
-                pid=int(proc.pid), name=proc.info.get("name") or "unknown program",
-                exe=_exe_or_empty(proc), create_time=float(proc.create_time()),
-            ))
-        except Exception:  # health: allow BLE001 -- psutil raises per-process (gone, denied, zombie)
+            holders.append(
+                ReleaseHolder(
+                    pid=int(proc.pid),
+                    name=proc.info.get("name") or "unknown program",
+                    exe=_exe_or_empty(proc),
+                    create_time=float(proc.create_time()),
+                )
+            )
+        except (
+            Exception
+        ):  # health: allow BLE001 -- psutil raises per-process (gone, denied, zombie)
             continue
     return holders
 
@@ -142,16 +155,21 @@ def take_consent(release_dir: Path, run_id: Optional[str]) -> HolderConsent:
             return NO_CONSENT
         holders = frozenset(
             (int(h["pid"]), float(h["start_time"]), _norm(h["exe"]))
-            for h in data["holders"] if isinstance(h.get("exe"), str) and h["exe"]
+            for h in data["holders"]
+            if isinstance(h.get("exe"), str) and h["exe"]
         )
     except (ValueError, TypeError, KeyError, AttributeError):
         return NO_CONSENT
     return HolderConsent(holders)
 
 
-def _ask_at_terminal(holders: list[ReleaseHolder], input_fn: Callable[[str], str]) -> bool:
+def _ask_at_terminal(
+    holders: list[ReleaseHolder], input_fn: Callable[[str], str]
+) -> bool:
     """Only a person at a terminal can answer; a hidden hand-off or a pipe never consents."""
-    if not holders or not (sys.stdin and sys.stdin.isatty() and sys.stdout and sys.stdout.isatty()):
+    if not holders or not (
+        sys.stdin and sys.stdin.isatty() and sys.stdout and sys.stdout.isatty()
+    ):
         return False
     names = ", ".join(h.describe() for h in holders)
     try:
@@ -167,20 +185,29 @@ def close_holders(holders: list[ReleaseHolder], folder: Path) -> list[int]:
     root = _release_root(folder)
     try:
         import psutil
+
         ancestors = {p.pid for p in psutil.Process(os.getpid()).parents()}
-    except Exception:  # health: allow BLE001 -- no process table means nothing can be verified
+    except (
+        Exception
+    ):  # health: allow BLE001 -- no process table means nothing can be verified
         return []
     targets = []
     for holder in holders:
         try:
             proc = psutil.Process(holder.pid)
-            if proc.pid in ancestors or abs(proc.create_time() - holder.create_time) > _START_TIME_TOLERANCE_S:
+            if (
+                proc.pid in ancestors
+                or abs(proc.create_time() - holder.create_time)
+                > _START_TIME_TOLERANCE_S
+            ):
                 continue
             if root is None or not _inside(_norm(proc.cwd()), root):
                 continue
             proc.terminate()
             targets.append(proc)
-        except Exception:  # health: allow BLE001 -- gone or denied: it is not closed by us
+        except (
+            Exception
+        ):  # health: allow BLE001 -- gone or denied: it is not closed by us
             continue
     if targets:
         with contextlib.suppress(Exception):
@@ -194,7 +221,10 @@ def close_holders(holders: list[ReleaseHolder], folder: Path) -> list[int]:
 
 
 def release_after_refused_rename(
-    folder: Path, *, consent: HolderConsent = NO_CONSENT, input_fn: Callable[[str], str] = input,
+    folder: Path,
+    *,
+    consent: HolderConsent = NO_CONSENT,
+    input_fn: Callable[[str], str] = input,
 ) -> tuple[list[ReleaseHolder], list[int]]:
     """After Windows refused to rename ``folder``: name every cwd holder inside it, then close
     the ones covered by ``consent`` (taken at the start of this swap attempt) or agreed to at the
@@ -212,14 +242,18 @@ def release_after_refused_rename(
     closable = [h for h in holders if h.exe]
     for holder in holders:
         if not holder.exe:
-            print(f"  Close {holder.name} (pid {holder.pid}) yourself: Hermes cannot close it.")
+            print(
+                f"  Close {holder.name} (pid {holder.pid}) yourself: Hermes cannot close it."
+            )
     if not chosen and _ask_at_terminal(closable, input_fn):
         chosen = closable
     if not chosen:
         return holders, []
     closed = close_holders(chosen, folder)
     if closed:
-        print(f"  ✓ Closed with your consent: {', '.join(h.describe() for h in chosen if h.pid in closed)}")
+        print(
+            f"  ✓ Closed with your consent: {', '.join(h.describe() for h in chosen if h.pid in closed)}"
+        )
     return holders, closed
 
 

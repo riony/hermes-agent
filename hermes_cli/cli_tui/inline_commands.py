@@ -42,8 +42,14 @@ _ROUTES = (
 
 def enter_inline_command(cli, event, text: str, has_images: bool) -> bool:
     """Run *text* now when a route claims it; True when handled (False: the caller queues it)."""
-    run = next((route for predicate, route in _ROUTES if getattr(cli, predicate)(text, has_images=has_images)),
-               None)
+    run = next(
+        (
+            route
+            for predicate, route in _ROUTES
+            if getattr(cli, predicate)(text, has_images=has_images)
+        ),
+        None,
+    )
     if run is None:
         return False
     run(cli, event, text)

@@ -40,15 +40,16 @@ DEFAULT_BROWSER_CDP_URL = f"http://127.0.0.1:{DEFAULT_BROWSER_CDP_PORT}"
 @dataclass(frozen=True)
 class _Browser:
     """Per-browser install/profile locations for one Chromium-family product."""
+
     key: str
     mac_app: str
-    mac_support: tuple[str, ...]          # under ~/Library/Application Support
-    win_bins: tuple[str, ...]             # shutil.which names on Windows
+    mac_support: tuple[str, ...]  # under ~/Library/Application Support
+    win_bins: tuple[str, ...]  # shutil.which names on Windows
     win_install: tuple[tuple[str, ...], ...]  # under Program Files / LOCALAPPDATA
-    win_profile: tuple[str, ...]          # under LOCALAPPDATA
-    linux_bins: tuple[str, ...]           # shutil.which names on Linux
-    linux_paths: tuple[str, ...]          # known absolute install paths
-    linux_config: str                     # under $XDG_CONFIG_HOME
+    win_profile: tuple[str, ...]  # under LOCALAPPDATA
+    linux_bins: tuple[str, ...]  # shutil.which names on Linux
+    linux_paths: tuple[str, ...]  # known absolute install paths
+    linux_config: str  # under $XDG_CONFIG_HOME
     # PATH names tried by chromium_executable() when they differ from linux_bins
     # (channel/alias binaries are launch candidates only).
     linux_exec: tuple[str, ...] | None = None
@@ -64,50 +65,89 @@ class _Browser:
 # win_profile / linux_bins / linux_paths / linux_config [, linux_exec].
 _BROWSERS = (
     _Browser(
-        "chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        ("Google", "Chrome"), ("chrome.exe", "chrome"),
+        "chrome",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        ("Google", "Chrome"),
+        ("chrome.exe", "chrome"),
         (("Google", "Chrome", "Application", "chrome.exe"),),
         ("Google", "Chrome", "User Data"),
         ("google-chrome", "google-chrome-stable"),
-        ("/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"),
-        "google-chrome"),
+        (
+            "/opt/google/chrome/chrome",
+            "/usr/bin/google-chrome",
+            "/usr/bin/google-chrome-stable",
+        ),
+        "google-chrome",
+    ),
     _Browser(
-        "chromium", "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        ("Chromium",), ("chromium.exe", "chromium"),
-        (("Chromium", "Application", "chrome.exe"), ("Chromium", "Application", "chromium.exe")),
+        "chromium",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        ("Chromium",),
+        ("chromium.exe", "chromium"),
+        (
+            ("Chromium", "Application", "chrome.exe"),
+            ("Chromium", "Application", "chromium.exe"),
+        ),
         ("Chromium", "User Data"),
         ("chromium-browser", "chromium"),
         ("/usr/bin/chromium-browser", "/usr/bin/chromium"),
-        "chromium"),
+        "chromium",
+    ),
     _Browser(
-        "brave", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-        ("BraveSoftware", "Brave-Browser"), ("brave.exe", "brave"),
+        "brave",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        ("BraveSoftware", "Brave-Browser"),
+        ("brave.exe", "brave"),
         (("BraveSoftware", "Brave-Browser", "Application", "brave.exe"),),
         ("BraveSoftware", "Brave-Browser", "User Data"),
         ("brave-browser", "brave-browser-stable", "brave"),
-        ("/usr/bin/brave-browser", "/usr/bin/brave-browser-stable", "/usr/bin/brave",
-         "/snap/bin/brave", "/opt/brave.com/brave/brave-browser", "/opt/brave.com/brave/brave",
-         "/opt/brave-bin/brave"),
-        "BraveSoftware/Brave-Browser"),
+        (
+            "/usr/bin/brave-browser",
+            "/usr/bin/brave-browser-stable",
+            "/usr/bin/brave",
+            "/snap/bin/brave",
+            "/opt/brave.com/brave/brave-browser",
+            "/opt/brave.com/brave/brave",
+            "/opt/brave-bin/brave",
+        ),
+        "BraveSoftware/Brave-Browser",
+    ),
     _Browser(
-        "brave-origin", "/Applications/Brave Origin.app/Contents/MacOS/Brave Origin",
-        ("BraveSoftware", "Brave-Origin"), ("brave-origin.exe", "brave-origin"),
-        (("BraveSoftware", "Brave-Origin", "Application", "brave.exe"),
-         ("BraveSoftware", "Brave-Origin", "Application", "brave-origin.exe")),
+        "brave-origin",
+        "/Applications/Brave Origin.app/Contents/MacOS/Brave Origin",
+        ("BraveSoftware", "Brave-Origin"),
+        ("brave-origin.exe", "brave-origin"),
+        (
+            ("BraveSoftware", "Brave-Origin", "Application", "brave.exe"),
+            ("BraveSoftware", "Brave-Origin", "Application", "brave-origin.exe"),
+        ),
         ("BraveSoftware", "Brave-Origin", "User Data"),
         ("brave-origin", "brave-origin-nightly"),
-        ("/usr/bin/brave-origin", "/opt/brave.com/brave-origin/brave-origin",
-         "/opt/brave.com/brave-origin-nightly/brave-origin"),
-        "BraveSoftware/Brave-Origin", linux_exec=("brave-origin",)),
+        (
+            "/usr/bin/brave-origin",
+            "/opt/brave.com/brave-origin/brave-origin",
+            "/opt/brave.com/brave-origin-nightly/brave-origin",
+        ),
+        "BraveSoftware/Brave-Origin",
+        linux_exec=("brave-origin",),
+    ),
     _Browser(
-        "edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        ("Microsoft Edge",), ("msedge.exe", "msedge"),
+        "edge",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        ("Microsoft Edge",),
+        ("msedge.exe", "msedge"),
         (("Microsoft", "Edge", "Application", "msedge.exe"),),
         ("Microsoft", "Edge", "User Data"),
         ("microsoft-edge", "microsoft-edge-stable", "msedge"),
-        ("/usr/bin/microsoft-edge", "/usr/bin/microsoft-edge-stable",
-         "/opt/microsoft/msedge/microsoft-edge", "/opt/microsoft/msedge/msedge"),
-        "microsoft-edge", linux_exec=("microsoft-edge", "microsoft-edge-stable")),
+        (
+            "/usr/bin/microsoft-edge",
+            "/usr/bin/microsoft-edge-stable",
+            "/opt/microsoft/msedge/microsoft-edge",
+            "/opt/microsoft/msedge/msedge",
+        ),
+        "microsoft-edge",
+        linux_exec=("microsoft-edge", "microsoft-edge-stable"),
+    ),
 )
 _BROWSER_BY_KEY = {b.key: b for b in _BROWSERS}
 
@@ -123,56 +163,100 @@ _BROWSER_BY_KEY = {b.key: b for b in _BROWSERS}
 # Windows UserChoice ProgId prefixes → key. Case-insensitive PREFIX match so
 # version suffixes (``ChromeHTML.X``) still resolve.
 _WINDOWS_PROGID_MAP = (
-    ("chromehtml", "chrome"), ("msedgehtm", "edge"),
+    ("chromehtml", "chrome"),
+    ("msedgehtm", "edge"),
     ("braveohtml", "brave-origin"),  # Brave Origin stable (brave-core install_static)
-    ("bravehtml", "brave"), ("chromiumhtm", "chromium"))
+    ("bravehtml", "brave"),
+    ("chromiumhtm", "chromium"),
+)
 
 # ``ChromeBHTML`` = Beta, ``ChromeDHTML`` = Dev, ``ChromeSSHTML`` = Canary (SxS);
 # ``MSEdge[BDC]HTML`` = Edge channels; Brave Origin Beta=BraveOBHTML, Dev=BraveODHTML,
 # Nightly/SxS=BraveOSHTM (no trailing L — 10-char cap).
 _WINDOWS_CHANNEL_PROGIDS = (
-    "chromebhtml", "chromedhtml", "chromesshtml", "chromecanaryhtml",
-    "msedgebhtml", "msedgedhtml", "msedgechtml",
-    "bravebetahtml", "bravenightlyhtml",
-    "braveobhtml", "braveodhtml", "braveoshtm")
+    "chromebhtml",
+    "chromedhtml",
+    "chromesshtml",
+    "chromecanaryhtml",
+    "msedgebhtml",
+    "msedgedhtml",
+    "msedgechtml",
+    "bravebetahtml",
+    "bravenightlyhtml",
+    "braveobhtml",
+    "braveodhtml",
+    "braveoshtm",
+)
 
 # Linux xdg default-web-browser .desktop name fragments → key (SUBSTRING match),
 # including Flatpak application ids (``com.google.Chrome.desktop``).
 _LINUX_DESKTOP_MAP = (
-    ("google-chrome", "chrome"), ("com.google.chrome", "chrome"), ("chromium", "chromium"),
+    ("google-chrome", "chrome"),
+    ("com.google.chrome", "chrome"),
+    ("chromium", "chromium"),
     # ORDER MATTERS: ``brave-origin.desktop`` contains the bare ``brave`` fragment,
     # so the substring scan must hit the Origin entry first (#95549).
-    ("brave-origin", "brave-origin"), ("brave", "brave"),
-    ("microsoft-edge", "edge"), ("com.microsoft.edge", "edge"), ("msedge", "edge"))
+    ("brave-origin", "brave-origin"),
+    ("brave", "brave"),
+    ("microsoft-edge", "edge"),
+    ("com.microsoft.edge", "edge"),
+    ("msedge", "edge"),
+)
 
 _LINUX_CHANNEL_FRAGMENTS = (
-    "google-chrome-beta", "google-chrome-unstable", "google-chrome-canary",
-    "com.google.chrome.beta", "com.google.chrome.dev", "com.google.chrome.canary",
-    "microsoft-edge-beta", "microsoft-edge-dev", "microsoft-edge-canary",
-    "brave-browser-beta", "brave-browser-nightly", "brave-browser-dev",
-    "brave-origin-beta", "brave-origin-nightly", "brave-origin-dev")
+    "google-chrome-beta",
+    "google-chrome-unstable",
+    "google-chrome-canary",
+    "com.google.chrome.beta",
+    "com.google.chrome.dev",
+    "com.google.chrome.canary",
+    "microsoft-edge-beta",
+    "microsoft-edge-dev",
+    "microsoft-edge-canary",
+    "brave-browser-beta",
+    "brave-browser-nightly",
+    "brave-browser-dev",
+    "brave-origin-beta",
+    "brave-origin-nightly",
+    "brave-origin-dev",
+)
 
 # Where sandboxed Linux packages keep the profile instead of $XDG_CONFIG_HOME.
-_LINUX_FLATPAK_IDS = {"chrome": "com.google.Chrome", "chromium": "org.chromium.Chromium",
-                      "brave": "com.brave.Browser", "edge": "com.microsoft.Edge"}
+_LINUX_FLATPAK_IDS = {
+    "chrome": "com.google.Chrome",
+    "chromium": "org.chromium.Chromium",
+    "brave": "com.brave.Browser",
+    "edge": "com.microsoft.Edge",
+}
 _LINUX_SNAP_PROFILE_PARTS = {
     "chromium": ("snap", "chromium", "common", "chromium"),
-    "brave": ("snap", "brave", "current", ".config", "BraveSoftware", "Brave-Browser")}
+    "brave": ("snap", "brave", "current", ".config", "BraveSoftware", "Brave-Browser"),
+}
 
 # macOS LaunchServices bundle-id → key. EXACT match (not prefix): ``com.google.chrome.beta``
 # must not be read as ``com.google.chrome``, nor ``com.brave.browser.origin`` (Homebrew
 # cask id for Brave Origin) as plain ``com.brave.browser``.
 _DARWIN_BUNDLE_MAP = (
-    ("com.google.chrome", "chrome"), ("com.microsoft.edgemac", "edge"),
-    ("com.brave.browser", "brave"), ("com.brave.browser.origin", "brave-origin"),
-    ("org.chromium.chromium", "chromium"))
+    ("com.google.chrome", "chrome"),
+    ("com.microsoft.edgemac", "edge"),
+    ("com.brave.browser", "brave"),
+    ("com.brave.browser.origin", "brave-origin"),
+    ("org.chromium.chromium", "chromium"),
+)
 
 _DARWIN_CHANNEL_BUNDLES = (
-    "com.google.chrome.beta", "com.google.chrome.dev", "com.google.chrome.canary",
-    "com.microsoft.edgemac.beta", "com.microsoft.edgemac.dev", "com.microsoft.edgemac.canary",
-    "com.brave.browser.beta", "com.brave.browser.nightly",
-    "com.brave.browser.origin.beta", "com.brave.browser.origin.dev",
-    "com.brave.browser.origin.nightly")
+    "com.google.chrome.beta",
+    "com.google.chrome.dev",
+    "com.google.chrome.canary",
+    "com.microsoft.edgemac.beta",
+    "com.microsoft.edgemac.dev",
+    "com.microsoft.edgemac.canary",
+    "com.brave.browser.beta",
+    "com.brave.browser.nightly",
+    "com.brave.browser.origin.beta",
+    "com.brave.browser.origin.dev",
+    "com.brave.browser.origin.nightly",
+)
 
 # Sentinel for a recognized-but-unsupported Chromium CHANNEL default. Distinct from
 # None (non-Chromium) so the caller can give a channel-specific message.
@@ -199,8 +283,11 @@ def real_profile_data_dir(browser: str, system: str | None = None) -> str | None
     if browser in _LINUX_SNAP_PROFILE_PARTS:
         candidates.append(posixpath.join(home, *_LINUX_SNAP_PROFILE_PARTS[browser]))
     if browser in _LINUX_FLATPAK_IDS:
-        candidates.append(posixpath.join(home, ".var", "app", _LINUX_FLATPAK_IDS[browser], "config",
-                                         *linux_parts))
+        candidates.append(
+            posixpath.join(
+                home, ".var", "app", _LINUX_FLATPAK_IDS[browser], "config", *linux_parts
+            )
+        )
     return next((c for c in candidates if os.path.isdir(c)), candidates[0])
 
 
@@ -220,8 +307,11 @@ def chromium_executable(browser: str, system: str | None = None) -> str | None:
         bases = [
             os.environ.get("PROGRAMFILES", r"C:\Program Files"),
             os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
-            os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))]
-        return _first_present(os.path.join(base, *parts) for base in bases for parts in b.win_install)
+            os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")),
+        ]
+        return _first_present(
+            os.path.join(base, *parts) for base in bases for parts in b.win_install
+        )
     # Linux: PATH lookup first, then the known absolute install paths.
     found = next(filter(None, map(shutil.which, b.linux_exec or b.linux_bins)), None)
     return found or _first_present(b.linux_paths)
@@ -235,7 +325,9 @@ def _classify_default(value: str, channels, table, match) -> str | None:
     return next((browser for frag, browser in table if match(value, frag)), None)
 
 
-_WINDOWS_HTTPS_ASSOC = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https"
+_WINDOWS_HTTPS_ASSOC = (
+    r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https"
+)
 
 
 def _windows_shell_progid(scheme: str) -> str | None:
@@ -245,8 +337,14 @@ def _windows_shell_progid(scheme: str) -> str | None:
         from ctypes import wintypes
 
         query = ctypes.WinDLL("shlwapi", use_last_error=True).AssocQueryStringW
-        query.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR,
-                          wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        query.argtypes = [
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
         query.restype = ctypes.c_long
         buf = ctypes.create_unicode_buffer(256)
         size = wintypes.DWORD(len(buf))
@@ -267,7 +365,9 @@ def _windows_registry_progid() -> str | None:
         return None
     for sub in (r"UserChoiceLatest\ProgId", "UserChoice"):
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"{_WINDOWS_HTTPS_ASSOC}\{sub}") as key:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, rf"{_WINDOWS_HTTPS_ASSOC}\{sub}"
+            ) as key:
                 prog_id, _ = winreg.QueryValueEx(key, "ProgId")
         except OSError:
             continue
@@ -280,14 +380,22 @@ def _detect_default_windows() -> str | None:
     prog_id = _windows_shell_progid("https") or _windows_registry_progid()
     if not prog_id:
         return None
-    return _classify_default(prog_id.lower(), _WINDOWS_CHANNEL_PROGIDS,
-                             _WINDOWS_PROGID_MAP, str.startswith)
+    return _classify_default(
+        prog_id.lower(), _WINDOWS_CHANNEL_PROGIDS, _WINDOWS_PROGID_MAP, str.startswith
+    )
 
 
 def _run_stdout(argv: list[str]) -> str | None:
     try:
-        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=5, check=False).stdout
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        ).stdout
     except Exception:
         return None
 
@@ -318,27 +426,43 @@ def _launchservices_https_handler(dump: str) -> str | None:
         # whose default IS Chrome (PR #95620 review).
         low = re.sub(r"lshandlerpreferredversions\s*=\s*\{[^}]*\}\s*;", "", low)
         # The real bundle id is the first non-"-" role value at this level.
-        roles = re.findall(r'lshandlerrole(?:all|viewer)\s*=\s*"?([a-z0-9.\-]+)"?\s*;', low)
+        roles = re.findall(
+            r'lshandlerrole(?:all|viewer)\s*=\s*"?([a-z0-9.\-]+)"?\s*;', low
+        )
         return next((role for role in roles if role != "-"), None)
     return None
 
 
 def _detect_default_darwin() -> str | None:
-    out = _run_stdout(["defaults", "read",
-                       "com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers"])
+    out = _run_stdout(
+        [
+            "defaults",
+            "read",
+            "com.apple.LaunchServices/com.apple.launchservices.secure",
+            "LSHandlers",
+        ]
+    )
     bundle = _launchservices_https_handler(out) if out is not None else None
     if not bundle:
         return None
     # Exact match. A non-Chromium https handler (Safari, Firefox, Arc, …) or an unknown
     # channel bundle fails closed: no "first installed Chromium wins" fallback.
-    return _classify_default(bundle.lower(), _DARWIN_CHANNEL_BUNDLES, _DARWIN_BUNDLE_MAP, str.__eq__)
+    return _classify_default(
+        bundle.lower(), _DARWIN_CHANNEL_BUNDLES, _DARWIN_BUNDLE_MAP, str.__eq__
+    )
 
 
 def _detect_default_linux() -> str | None:
-    out = (_run_stdout(["xdg-settings", "get", "default-web-browser"]) or "").strip().lower()
+    out = (
+        (_run_stdout(["xdg-settings", "get", "default-web-browser"]) or "")
+        .strip()
+        .lower()
+    )
     # Substring match; channels first because ``google-chrome-beta.desktop`` contains
     # the stable ``google-chrome`` fragment.
-    return _classify_default(out, _LINUX_CHANNEL_FRAGMENTS, _LINUX_DESKTOP_MAP, str.__contains__)
+    return _classify_default(
+        out, _LINUX_CHANNEL_FRAGMENTS, _LINUX_DESKTOP_MAP, str.__contains__
+    )
 
 
 def detect_default_chromium(system: str | None = None) -> str | None:
@@ -363,10 +487,17 @@ def _installed_default_chromium() -> str | None:
     """The default browser's key when it is a supported stable Chromium whose binary is installed."""
     global _real_profile_available_cache
     now = time.monotonic()
-    if _real_profile_available_cache and now - _real_profile_available_cache[0] < _REAL_PROFILE_AVAILABLE_TTL_S:
+    if (
+        _real_profile_available_cache
+        and now - _real_profile_available_cache[0] < _REAL_PROFILE_AVAILABLE_TTL_S
+    ):
         return _real_profile_available_cache[1]
     browser = detect_default_chromium()
-    installed = browser if browser not in (None, UNSUPPORTED_CHANNEL) and chromium_executable(browser) else None
+    installed = (
+        browser
+        if browser not in (None, UNSUPPORTED_CHANNEL) and chromium_executable(browser)
+        else None
+    )
     _real_profile_available_cache = (now, installed)
     return installed
 
@@ -392,21 +523,33 @@ def real_profile_blocker() -> RealProfileBlocker | None:
 # Chromium's renderer (extensions + service workers spin up on launch and wedge JS eval;
 # IndexedDB/GPUCache add hundreds of MB). Only auth/login state is kept.
 _SNAPSHOT_IGNORES = (
-    "*Cache*",          # Cache, Code Cache, GPUCache, GrShaderCache, ShaderCache, GraphiteDawnCache, component_crx_cache, ...
-    "Extensions",       # wallets/etc.: 100s of MB, and hang the renderer headless
-    "Extension*",       # Extension State, Extension Rules, Extension Scripts
+    "*Cache*",  # Cache, Code Cache, GPUCache, GrShaderCache, ShaderCache, GraphiteDawnCache, component_crx_cache, ...
+    "Extensions",  # wallets/etc.: 100s of MB, and hang the renderer headless
+    "Extension*",  # Extension State, Extension Rules, Extension Scripts
     "Local Extension Settings",
-    "Service Worker",   # replays on launch → wedges the renderer
-    "IndexedDB", "Crash Reports", "Crashpad", "BrowserMetrics*", "Snapshots",
-    "OptimizationGuide*", "optimization_guide_model_store", "Safe Browsing", "SafetyTips",
-    "OnDeviceHeadSuggestModel", "segmentation_platform", "Sync Data", "Shared Dictionary",
-    "History*",         # large; not needed for auth
+    "Service Worker",  # replays on launch → wedges the renderer
+    "IndexedDB",
+    "Crash Reports",
+    "Crashpad",
+    "BrowserMetrics*",
+    "Snapshots",
+    "OptimizationGuide*",
+    "optimization_guide_model_store",
+    "Safe Browsing",
+    "SafetyTips",
+    "OnDeviceHeadSuggestModel",
+    "segmentation_platform",
+    "Sync Data",
+    "Shared Dictionary",
+    "History*",  # large; not needed for auth
     "Favicons*",
-    "Singleton*",       # live-instance symlinks; never valid in a copy
-    "RunningChromeVersion", "SingletonSocket", "*.tmp",
-    "*-journal",         # SQLite rollback journals — sidecars of the auth DBs,
-    "*-wal",             # which are copied via online-backup; a stale sidecar
-    "*-shm",             # next to a backed-up DB corrupts it.
+    "Singleton*",  # live-instance symlinks; never valid in a copy
+    "RunningChromeVersion",
+    "SingletonSocket",
+    "*.tmp",
+    "*-journal",  # SQLite rollback journals — sidecars of the auth DBs,
+    "*-wal",  # which are copied via online-backup; a stale sidecar
+    "*-shm",  # next to a backed-up DB corrupts it.
     "BrowserMetrics-spare.pma",
 )
 
@@ -415,7 +558,13 @@ _SNAPSHOT_IGNORES = (
 # caller mirrors them into the copy's ``Default``. No ``-journal``/``-wal`` sidecars: the
 # DBs come via sqlite online-backup (committed state folded in); a stale journal corrupts.
 _AUTH_REFRESH_PROFILE_FILES = (
-    "Cookies", "Network/Cookies", "Login Data", "Login Data For Account", "Web Data", "Preferences")
+    "Cookies",
+    "Network/Cookies",
+    "Login Data",
+    "Login Data For Account",
+    "Web Data",
+    "Preferences",
+)
 
 
 def real_profile_copy_dir(browser: str) -> str:
@@ -427,12 +576,18 @@ def _last_used_profile(src: str) -> str:
     """Profile dir Chrome last used (``Local State`` → profile.last_used), else ``Default``. The
     signed-in session usually lives in the profile actually browsed (``Profile 6``), not Default."""
     try:
-        with open(os.path.join(src, "Local State"), encoding="utf-8-sig", errors="replace") as fh:
+        with open(
+            os.path.join(src, "Local State"), encoding="utf-8-sig", errors="replace"
+        ) as fh:
             state = json.load(fh)
         last = ((state.get("profile") or {}).get("last_used")) or "Default"
     except (OSError, ValueError, AttributeError):
         last = "Default"
-    return last if isinstance(last, str) and os.path.isdir(os.path.join(src, last)) else "Default"
+    return (
+        last
+        if isinstance(last, str) and os.path.isdir(os.path.join(src, last))
+        else "Default"
+    )
 
 
 def _secure_snapshot(path: str, *, contents: bool = False) -> None:
@@ -444,6 +599,7 @@ def _secure_snapshot(path: str, *, contents: bool = False) -> None:
     ``HERMES_HOME_MODE`` hatch. Best-effort; never blocks a launch."""
     try:
         from hermes_cli.config import _secure_dir, _secure_file
+
         if not contents:
             _secure_dir(path)
             return
@@ -453,20 +609,28 @@ def _secure_snapshot(path: str, *, contents: bool = False) -> None:
             for f in files:
                 _secure_file(os.path.join(root, f))
     except Exception as e:
-        logger.debug("could not secure real-profile snapshot %s %s: %s",
-                     "contents" if contents else "dir", path, e)
+        logger.debug(
+            "could not secure real-profile snapshot %s %s: %s",
+            "contents" if contents else "dir",
+            path,
+            e,
+        )
 
 
 # Auth files that are SQLite databases: on Windows a running Chrome holds these with an
 # exclusive lock, so a raw copy raises WinError 32 and a best-effort skip leaves the copy
 # signed-out. They are copied via SQLite's online-backup API instead. Matched by basename.
-_SQLITE_AUTH_DBS = frozenset({"Cookies", "Login Data", "Login Data For Account", "Web Data"})
+_SQLITE_AUTH_DBS = frozenset(
+    {"Cookies", "Login Data", "Login Data For Account", "Web Data"}
+)
 # Budget for one auth DB's online backup. A running browser holds Login Data / Login Data For
 # Account / Web Data with a hot write lock, so backup makes no progress and this deadline is
 # what fails — the reason users see, so it is a named constant rather than a bare string.
 _AUTH_BACKUP_DEADLINE_S = 5.0
-_AUTH_DB_LOCKED = ("SQLite backup made no progress within five seconds — "
-                   "a running browser holds a write lock on it")
+_AUTH_DB_LOCKED = (
+    "SQLite backup made no progress within five seconds — "
+    "a running browser holds a write lock on it"
+)
 # Session cookies keep the copy signed in. Login Data / Web Data are saved passwords and
 # autofill, which a running Chrome on macOS/Linux holds with a write lock even when Cookies
 # copy in milliseconds; failing the snapshot over them forced users to quit Chrome before
@@ -475,13 +639,17 @@ _SESSION_AUTH_DBS = frozenset({"Cookies"})
 _OPTIONAL_AUTH_BACKUP_DEADLINE_S = 0.5
 
 
-def _copy_auth_file(src_file: str, dst_file: str, *, deadline_s: float | None = None) -> str | None:
+def _copy_auth_file(
+    src_file: str, dst_file: str, *, deadline_s: float | None = None
+) -> str | None:
     """Copy auth state; returns None on success, else WHY the file could not be snapshotted.
     A DB that cannot be backed up consistently within the deadline is refused, never raw-copied."""
     os.makedirs(os.path.dirname(dst_file), exist_ok=True)
     try:
         if os.path.basename(src_file) in _SQLITE_AUTH_DBS:
-            deadline = time.monotonic() + (_AUTH_BACKUP_DEADLINE_S if deadline_s is None else deadline_s)
+            deadline = time.monotonic() + (
+                _AUTH_BACKUP_DEADLINE_S if deadline_s is None else deadline_s
+            )
             last_remaining: list[int | None] = [None]
 
             def check_deadline(_status: int, remaining: int, total: int) -> None:
@@ -492,15 +660,22 @@ def _copy_auth_file(src_file: str, dst_file: str, *, deadline_s: float | None = 
                 last_remaining[0] = remaining
                 if _status != sqlite3.SQLITE_DONE and time.monotonic() >= deadline:
                     if remaining < before:
-                        raise TimeoutError(f"SQLite backup exceeded {_AUTH_BACKUP_DEADLINE_S:g}s "
-                                           "while still making progress")
+                        raise TimeoutError(
+                            f"SQLite backup exceeded {_AUTH_BACKUP_DEADLINE_S:g}s "
+                            "while still making progress"
+                        )
                     raise TimeoutError(_AUTH_DB_LOCKED)
 
             # SQLite must coordinate both ends: immutable ignores committed source WAL,
             # while replacing only the destination file can replay its abandoned WAL.
             # Connection busy timeouts do not bound backup's retry loop; its callback does.
-            with contextlib.closing(sqlite3.connect(
-                    Path(src_file).resolve().as_uri() + "?mode=ro", uri=True, timeout=0.0)) as source:
+            with contextlib.closing(
+                sqlite3.connect(
+                    Path(src_file).resolve().as_uri() + "?mode=ro",
+                    uri=True,
+                    timeout=0.0,
+                )
+            ) as source:
                 with contextlib.closing(sqlite3.connect(dst_file, timeout=0.0)) as out:
                     source.backup(out, pages=256, progress=check_deadline, sleep=0.1)
         else:
@@ -523,15 +698,26 @@ def _mirror_profile_auth(src: str, dst: str, source_profile: str) -> dict[str, s
             continue
         base = os.path.basename(rel)
         session_db = base in _SESSION_AUTH_DBS
-        reason = _copy_auth_file(s, os.path.join(dst, "Default", rel),
-                                 deadline_s=None if session_db else _OPTIONAL_AUTH_BACKUP_DEADLINE_S)
+        reason = _copy_auth_file(
+            s,
+            os.path.join(dst, "Default", rel),
+            deadline_s=None if session_db else _OPTIONAL_AUTH_BACKUP_DEADLINE_S,
+        )
         if not reason or base not in _SQLITE_AUTH_DBS:
             continue
         if session_db:
             failed[rel] = reason
         else:
-            why = "the running browser holds a write lock on it" if reason == _AUTH_DB_LOCKED else reason
-            logger.info("real-profile snapshot: skipped %s (%s); session cookies still copied", rel, why)
+            why = (
+                "the running browser holds a write lock on it"
+                if reason == _AUTH_DB_LOCKED
+                else reason
+            )
+            logger.info(
+                "real-profile snapshot: skipped %s (%s); session cookies still copied",
+                rel,
+                why,
+            )
     return failed
 
 
@@ -540,14 +726,18 @@ def _unavailable_auth_dbs_error(browser: str, failed: dict[str, str]) -> str:
     reads as "close the browser" when the real cause is an unreadable file (and vice versa)."""
     names = ", ".join(failed)
     if all(reason == _AUTH_DB_LOCKED for reason in failed.values()):
-        return (f"{browser} is running and holds the profile's {names} with a write lock, so their "
-                "SQLite backup made no progress within five seconds. Hermes does not fall back to a "
-                "raw file copy (it could lose committed logins). Fully quit "
-                f"{browser} (including any background instance) and retry, or turn "
-                "browser.use_real_profile off.")
+        return (
+            f"{browser} is running and holds the profile's {names} with a write lock, so their "
+            "SQLite backup made no progress within five seconds. Hermes does not fall back to a "
+            "raw file copy (it could lose committed logins). Fully quit "
+            f"{browser} (including any background instance) and retry, or turn "
+            "browser.use_real_profile off."
+        )
     details = "; ".join(f"{name}: {reason}" for name, reason in failed.items())
-    return (f"could not read the '{browser}' profile's login data ({details}). "
-            f"Close {browser} and retry, or turn browser.use_real_profile off.")
+    return (
+        f"could not read the '{browser}' profile's login data ({details}). "
+        f"Close {browser} and retry, or turn browser.use_real_profile off."
+    )
 
 
 _SNAPSHOT_DONE_MARKER = ".hermes-snapshot-complete"
@@ -562,13 +752,16 @@ def _profile_is_locked(src: str, source_profile: str) -> bool:
     the heavy snapshot so a locked profile never hangs the launch. Always False on POSIX."""
     db = _first_present(  # modern Network/ location first
         os.path.join(src, source_profile, rel)
-        for rel in (os.path.join("Network", "Cookies"), "Cookies"))
+        for rel in (os.path.join("Network", "Cookies"), "Cookies")
+    )
     if not db:
         return False  # nothing to lock; let the copy path handle "no cookies"
     try:
         with open(db, "rb"):
             return False
-    except OSError as e:  # other OSErrors are transient — don't declare locked; let the copy try
+    except (
+        OSError
+    ) as e:  # other OSErrors are transient — don't declare locked; let the copy try
         return isinstance(e, PermissionError)
 
 
@@ -577,6 +770,7 @@ def _browser_setting(key: str):
     unset/unreadable."""
     try:
         from hermes_cli.config_effective import load_user_config_effective
+
         browser_cfg = load_user_config_effective().get("browser", {})
         return browser_cfg.get(key) if isinstance(browser_cfg, dict) else None
     except Exception as e:
@@ -603,7 +797,8 @@ def _resolve_source_profile(src: str) -> tuple[str | None, str | None]:
             f"browser.real_profile_pin is set to '{pin}' but that profile directory does not "
             f"exist under {src!r}. Profile directories are named like 'Default' or 'Profile 2' "
             f"— list them with: ls {src!r}. Fix the pin, or remove it to fall back to the "
-            "last-used profile.")
+            "last-used profile."
+        )
     return _last_used_profile(src), None
 
 
@@ -622,8 +817,17 @@ def _processes_holding_profile(src: str):
         return
     norm = os.path.normcase(os.path.normpath(src))
     browser_bins = (
-        "chrome", "chrome.exe", "chromium", "chromium.exe", "chrome_crashpad",
-        "brave", "brave.exe", "msedge", "msedge.exe", "google chrome")
+        "chrome",
+        "chrome.exe",
+        "chromium",
+        "chromium.exe",
+        "chrome_crashpad",
+        "brave",
+        "brave.exe",
+        "msedge",
+        "msedge.exe",
+        "google chrome",
+    )
     for proc in psutil.process_iter(["name", "cmdline"]):
         try:
             name = (proc.info.get("name") or "").lower()
@@ -635,8 +839,10 @@ def _processes_holding_profile(src: str):
         if not any(b in name or b in argv0 for b in browser_bins):
             continue
         # Binding: the exact user-data-dir must appear in the cmdline, normalized.
-        if (norm in os.path.normcase(os.path.normpath(joined))
-                or f"--user-data-dir={src}".lower() in joined.lower()):
+        if (
+            norm in os.path.normcase(os.path.normpath(joined))
+            or f"--user-data-dir={src}".lower() in joined.lower()
+        ):
             yield proc
 
 
@@ -671,7 +877,8 @@ def close_browser_holding_profile(src: str, timeout: float = 15.0) -> tuple[bool
         return True, "closed the browser and the profile lock released."
     return False, (
         "closed the browser processes but the profile is still locked — "
-        "another instance may have relaunched (background/tray mode).")
+        "another instance may have relaunched (background/tray mode)."
+    )
 
 
 def _sync_local_state(src: str, dst: str, source_profile: str) -> None:
@@ -713,13 +920,15 @@ def _locked_profile_error(browser: str) -> str:
             f"{browser} is running and has its profile locked, so its login data can't be copied "
             "yet. Hermes can close it for you (this quits the browser — you'll lose unsaved "
             "tabs). Ask the user to confirm, then close it and retry; if it's still locked after "
-            "that, they must fully quit it (including any background/tray instance).")
+            "that, they must fully quit it (including any background/tray instance)."
+        )
     else:
         msg = (
             f"{browser} is running and has its profile locked, so its login data can't be copied. "
             "Fully quit the browser (including any background/tray instance) and retry, or turn "
             "browser.use_real_profile off. (Enable browser.real_profile_autoclose to let Hermes "
-            "offer to close it for you.)")
+            "offer to close it for you.)"
+        )
     return _PROFILE_LOCKED_PREFIX + msg
 
 
@@ -736,12 +945,16 @@ def _copy_profile_tree(src: str, dst: str, source_profile: str) -> None:
             dirs_exist_ok=True,
             symlinks=False,
             ignore=shutil.ignore_patterns(*_SNAPSHOT_IGNORES, *_SQLITE_AUTH_DBS),
-            ignore_dangling_symlinks=True)
+            ignore_dangling_symlinks=True,
+        )
     except shutil.Error as multi:
         # Per-file failures (browser mid-write) are non-fatal.
         logger.info(
             "real-profile snapshot: %d file(s) skipped copying %s/%s",
-            len(multi.args[0]) if multi.args else 0, src, source_profile)
+            len(multi.args[0]) if multi.args else 0,
+            src,
+            source_profile,
+        )
 
 
 def _drop_singleton_leftovers(dst: str) -> None:
@@ -765,12 +978,18 @@ def _reuse_snapshot(browser: str, dst: str) -> tuple[str, None]:
     fresh as that copy; the next launch with the browser closed re-syncs them. Refusing instead
     would drop the session to a signed-out browser although a usable copy is on disk."""
     _drop_singleton_leftovers(dst)
-    logger.info("real-profile: %s holds its profile lock; reusing the last snapshot in %s "
-                "(logins as of that copy)", browser, dst)
+    logger.info(
+        "real-profile: %s holds its profile lock; reusing the last snapshot in %s "
+        "(logins as of that copy)",
+        browser,
+        dst,
+    )
     return dst, None
 
 
-def snapshot_real_profile(browser: str, src: str | None = None) -> tuple[str | None, str | None]:
+def snapshot_real_profile(
+    browser: str, src: str | None = None
+) -> tuple[str | None, str | None]:
     """Snapshot ``browser``'s real ACTIVE profile into the hermes copy dir; returns ``(dst, err)``.
     Copies ``Local State`` plus the active profile's auth files into the copy's ``Default``. The
     completion marker is written only after full success, so a torn first copy (disk full, Ctrl+C)
@@ -781,7 +1000,8 @@ def snapshot_real_profile(browser: str, src: str | None = None) -> tuple[str | N
     if not src or not os.path.isdir(src):
         return None, (
             f"profile directory for '{browser}' was not found ({src!r}). "
-            "Launch that browser at least once, or turn browser.use_real_profile off.")
+            "Launch that browser at least once, or turn browser.use_real_profile off."
+        )
     source_profile, resolve_err = _resolve_source_profile(src)
     if resolve_err or not source_profile:
         return None, resolve_err
@@ -795,7 +1015,11 @@ def snapshot_real_profile(browser: str, src: str | None = None) -> tuple[str | N
     # hang the launch for minutes. Never trips on POSIX, where a running browser only locks the
     # password/autofill DBs, which ``_mirror_profile_auth`` skips.
     if _profile_is_locked(src, source_profile):
-        return _reuse_snapshot(browser, dst) if same_source else (None, _locked_profile_error(browser))
+        return (
+            _reuse_snapshot(browser, dst)
+            if same_source
+            else (None, _locked_profile_error(browser))
+        )
     try:
         if populated and not same_source:
             # Drop another profile's marker BEFORE re-syncing: an interrupted sync must never leave
@@ -811,7 +1035,9 @@ def snapshot_real_profile(browser: str, src: str | None = None) -> tuple[str | N
             _copy_profile_tree(src, dst, source_profile)
         # Both paths: lock-aware auth DB copy into Default — also the per-launch re-sync.
         failed_dbs = _mirror_profile_auth(src, dst, source_profile)
-        if failed_dbs:  # no session cookies: a "real profile" launch would be signed out
+        if (
+            failed_dbs
+        ):  # no session cookies: a "real profile" launch would be signed out
             return None, _unavailable_auth_dbs_error(browser, failed_dbs)
         _drop_singleton_leftovers(dst)
         # Mark complete only after everything above succeeded.
@@ -837,8 +1063,11 @@ def cleanup_real_profile_snapshots() -> None:
 
 def _debug_candidate_paths(system: str):
     """Yield possible debug-browser binaries in launch order (may include None/missing)."""
-    install_bases = (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
-                     os.environ.get("LOCALAPPDATA"))
+    install_bases = (
+        os.environ.get("ProgramFiles"),
+        os.environ.get("ProgramFiles(x86)"),
+        os.environ.get("LOCALAPPDATA"),
+    )
     for b in _BROWSERS:
         if system == "Darwin":
             yield b.mac_app
@@ -860,7 +1089,9 @@ def _debug_candidate_paths(system: str):
 
 
 def get_chrome_debug_candidates(system: str) -> list[str]:
-    candidates: dict[str, str] = {}  # normalized -> first path seen (dedupe, keep order)
+    candidates: dict[
+        str, str
+    ] = {}  # normalized -> first path seen (dedupe, keep order)
     for path in filter(None, _debug_candidate_paths(system)):
         normalized = os.path.normcase(os.path.normpath(path))
         if normalized not in candidates and os.path.isfile(path):
@@ -1002,8 +1233,12 @@ def _open_launch_stderr_log(path: str):
 
 
 def _chrome_debug_args(port: int) -> list[str]:
-    return [f"--remote-debugging-port={port}", f"--user-data-dir={chrome_debug_data_dir()}",
-            "--no-first-run", "--no-default-browser-check"]
+    return [
+        f"--remote-debugging-port={port}",
+        f"--user-data-dir={chrome_debug_data_dir()}",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
 
 
 def _tcp_open(host: str, port: int, timeout: float) -> bool:
@@ -1028,7 +1263,9 @@ def is_browser_debug_ready(url: str, timeout: float = 1.0) -> bool:
         return False
     root = f"{scheme}://{parsed.netloc}".rstrip("/")
     # Loopback readiness must not route through getproxies() (env or macOS system proxy, #110565).
-    handlers = [urllib.request.ProxyHandler({})] if is_loopback_host(parsed.hostname) else []
+    handlers = (
+        [urllib.request.ProxyHandler({})] if is_loopback_host(parsed.hostname) else []
+    )
     opener = urllib.request.build_opener(*handlers)
     for probe in (f"{root}/json/version", f"{root}/json"):
         try:
@@ -1050,7 +1287,9 @@ _LOOPBACK_SOCKET_HOSTS = ("127.0.0.1", "::1")
 def discover_local_cdp_url(port: int, timeout: float = 1.0) -> str | None:
     """Return the first loopback URL (IPv4 first, then IPv6) speaking CDP, else None."""
     urls = (f"http://{host}:{port}" for host in _LOOPBACK_PROBE_HOSTS)
-    return next((url for url in urls if is_browser_debug_ready(url, timeout=timeout)), None)
+    return next(
+        (url for url in urls if is_browser_debug_ready(url, timeout=timeout)), None
+    )
 
 
 def local_port_in_use(port: int, timeout: float = 0.5) -> bool:
@@ -1059,9 +1298,12 @@ def local_port_in_use(port: int, timeout: float = 0.5) -> bool:
     return any(_tcp_open(host, port, timeout) for host in _LOOPBACK_SOCKET_HOSTS)
 
 
-def find_free_debug_port(preferred: int = DEFAULT_BROWSER_CDP_PORT, attempts: int = 10) -> int:
+def find_free_debug_port(
+    preferred: int = DEFAULT_BROWSER_CDP_PORT, attempts: int = 10
+) -> int:
     """First port after ``preferred`` bindable on both loopbacks; ``preferred + 1`` if none binds
     (the launch then fails with a clear browser-side error instead of silently doing nothing)."""
+
     def bindable(family, host, port) -> bool:
         try:
             with socket.socket(family, socket.SOCK_STREAM) as sock:
@@ -1070,21 +1312,31 @@ def find_free_debug_port(preferred: int = DEFAULT_BROWSER_CDP_PORT, attempts: in
             return True
         except OSError:
             return False
+
     loopbacks = ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1"))
     ports = range(preferred + 1, preferred + 1 + attempts)
-    return next((p for p in ports if all(bindable(f, h, p) for f, h in loopbacks)), preferred + 1)
+    return next(
+        (p for p in ports if all(bindable(f, h, p) for f, h in loopbacks)),
+        preferred + 1,
+    )
 
 
-def manual_chrome_debug_command(port: int = DEFAULT_BROWSER_CDP_PORT, system: str | None = None) -> str | None:
+def manual_chrome_debug_command(
+    port: int = DEFAULT_BROWSER_CDP_PORT, system: str | None = None
+) -> str | None:
     system = system or platform.system()
     candidates = get_chrome_debug_candidates(system)
     if candidates:
         argv = [candidates[0], *_chrome_debug_args(port)]
-        return subprocess.list2cmdline(argv) if system == "Windows" else shlex.join(argv)
+        return (
+            subprocess.list2cmdline(argv) if system == "Windows" else shlex.join(argv)
+        )
     if system == "Darwin":
-        return (f'open -a "Google Chrome" --args --remote-debugging-port={port} '
-                f'--user-data-dir="{chrome_debug_data_dir()}" --no-first-run '
-                "--no-default-browser-check")
+        return (
+            f'open -a "Google Chrome" --args --remote-debugging-port={port} '
+            f'--user-data-dir="{chrome_debug_data_dir()}" --no-first-run '
+            "--no-default-browser-check"
+        )
     return None
 
 
@@ -1092,14 +1344,18 @@ def _detach_kwargs(system: str) -> dict:
     if system != "Windows":
         # /browser connect launches the USER's debug browser: it must outlive this Hermes (the connection persists in
         # BROWSER_CDP_URL and a later session re-attaches to it), and it is never ours to stop.
-        return {"start_new_session": True}  # detached-spawn: ok — the user's browser, meant to outlive Hermes
-    flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
-             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        return {
+            "start_new_session": True
+        }  # detached-spawn: ok — the user's browser, meant to outlive Hermes
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+        subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+    )
     return {"creationflags": flags} if flags else {}
 
 
 def _wait_for_browser_debug_ready_or_exit(
-    proc: subprocess.Popen, port: int, timeout: float = 2.0, interval: float = 0.1) -> str:
+    proc: subprocess.Popen, port: int, timeout: float = 2.0, interval: float = 0.1
+) -> str:
     """Classify a launched browser as "ready", "exited" or "starting". The grace window only needs
     to catch a candidate that exits immediately; slower browsers may still finish starting later."""
     deadline = time.monotonic() + timeout
@@ -1120,6 +1376,7 @@ _STDERR_TAIL_LIMIT = 2000
 @dataclass
 class LaunchAttempt:
     """Outcome of one candidate-binary launch attempt."""
+
     binary: str
     state: str  # "ready" | "starting" | "exited" | "spawn-failed"
     returncode: int | None = None
@@ -1130,6 +1387,7 @@ class LaunchAttempt:
 class ChromeDebugLaunch:
     """Result of ``launch_chrome_debug``: ``launched`` = a browser was spawned and is ready or
     still starting (NOT a guarantee the CDP port ever opens); ``attempts`` explains *why* not."""
+
     launched: bool = False
     attempts: list[LaunchAttempt] = field(default_factory=list)
 
@@ -1143,25 +1401,32 @@ class ChromeDebugLaunch:
                     f"{name} exited immediately without opening the debug port — an already-running "
                     f"{name} instance likely absorbed the launch (Chromium's single-instance "
                     "behavior). Close ALL of its processes (including background/tray instances) "
-                    "and retry /browser connect.")
+                    "and retry /browser connect."
+                )
         for attempt in self.attempts:
             if attempt.state == "exited" and attempt.stderr_tail:
                 return (
                     f"{os.path.basename(attempt.binary)} exited before the debug port opened: "
-                    f"{attempt.stderr_tail.splitlines()[-1].strip()}")
+                    f"{attempt.stderr_tail.splitlines()[-1].strip()}"
+                )
         return None
 
 
 def _read_stderr_tail(path: str) -> str:
     try:
         with open(path, "rb") as fh:
-            return fh.read()[-_STDERR_TAIL_LIMIT:].decode("utf-8", errors="replace").strip()
+            return (
+                fh.read()[-_STDERR_TAIL_LIMIT:]
+                .decode("utf-8", errors="replace")
+                .strip()
+            )
     except OSError:
         return ""
 
 
 def launch_chrome_debug(
-    port: int = DEFAULT_BROWSER_CDP_PORT, system: str | None = None) -> ChromeDebugLaunch:
+    port: int = DEFAULT_BROWSER_CDP_PORT, system: str | None = None
+) -> ChromeDebugLaunch:
     """Launch a Chromium-family browser with remote debugging, trying each candidate in turn. One
     that exits before the CDP port opens (crash, singleton forward, bad profile dir) is logged with
     exit code + stderr tail and the next is tried."""
@@ -1169,7 +1434,9 @@ def launch_chrome_debug(
     result = ChromeDebugLaunch()
     candidates = get_chrome_debug_candidates(system)
     if not candidates:
-        logger.info("browser debug launch: no Chromium-family binary found (system=%s)", system)
+        logger.info(
+            "browser debug launch: no Chromium-family binary found (system=%s)", system
+        )
         return result
 
     data_dir = chrome_debug_data_dir()
@@ -1180,14 +1447,22 @@ def launch_chrome_debug(
             with _open_launch_stderr_log(stderr_path) as stderr_file:
                 proc = subprocess.Popen(
                     [candidate, *_chrome_debug_args(port)],
-                    stdout=subprocess.DEVNULL, stderr=stderr_file, **_detach_kwargs(system))
+                    stdout=subprocess.DEVNULL,
+                    stderr=stderr_file,
+                    **_detach_kwargs(system),
+                )
         except Exception as exc:
-            result.attempts.append(LaunchAttempt(binary=candidate, state="spawn-failed"))
+            result.attempts.append(
+                LaunchAttempt(binary=candidate, state="spawn-failed")
+            )
             logger.info("browser debug launch: failed to spawn %s: %s", candidate, exc)
             continue
         logger.info(
             "browser debug launch: spawned %s (pid=%s) with --remote-debugging-port=%d",
-            candidate, getattr(proc, "pid", None), port)
+            candidate,
+            getattr(proc, "pid", None),
+            port,
+        )
         state = _wait_for_browser_debug_ready_or_exit(proc, port)
         attempt = LaunchAttempt(binary=candidate, state=state)
         result.attempts.append(attempt)
@@ -1198,6 +1473,9 @@ def launch_chrome_debug(
         attempt.stderr_tail = _read_stderr_tail(stderr_path)
         logger.warning(
             "browser debug launch: %s exited (code=%s) before port %d opened%s",
-            candidate, attempt.returncode, port,
-            f"; stderr tail: {attempt.stderr_tail}" if attempt.stderr_tail else "")
+            candidate,
+            attempt.returncode,
+            port,
+            f"; stderr tail: {attempt.stderr_tail}" if attempt.stderr_tail else "",
+        )
     return result

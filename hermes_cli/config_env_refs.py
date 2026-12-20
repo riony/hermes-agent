@@ -16,7 +16,9 @@ from typing import Any, Callable, Iterator, Mapping, Optional, TypeVar, cast
 from hermes_cli.profile_env import is_global_env
 
 _F = TypeVar("_F", bound=Callable[..., Any])
-_STAGED_ENVIRON: ContextVar[Optional[Mapping[str, str]]] = ContextVar("hermes_staged_environ", default=None)
+_STAGED_ENVIRON: ContextVar[Optional[Mapping[str, str]]] = ContextVar(
+    "hermes_staged_environ", default=None
+)
 
 
 def process_env_key(name: str) -> str:
@@ -49,11 +51,19 @@ def _env_ref_lookup(name: str) -> Optional[str]:
     Globals still read ``os.environ``."""
     ss = sys.modules.get("agent.secret_scope")
     if ss is None or ss.current_secret_scope() is None:
-        if ss is not None and ss.is_multiplex_active() and not is_global_env(name) and (
-                ss.override_names_routed_home()):
+        if (
+            ss is not None
+            and ss.is_multiplex_active()
+            and not is_global_env(name)
+            and (ss.override_names_routed_home())
+        ):
             return ss.override_home_secret(name)
         staged = _STAGED_ENVIRON.get()
-        return os.environ.get(name) if staged is None else staged.get(process_env_key(name))
+        return (
+            os.environ.get(name)
+            if staged is None
+            else staged.get(process_env_key(name))
+        )
     return ss.get_secret(name)
 
 

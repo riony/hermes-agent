@@ -16,9 +16,7 @@ router = APIRouter()
 # so a slow or unreachable Linear never starves the rest of the dashboard.
 LINEAR_ISSUE_MAX_CONCURRENT = 4
 # One semaphore per event loop: an asyncio primitive is bound to the loop that first waits on it.
-_linear_issue_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
-    weakref.WeakKeyDictionary()
-)
+_linear_issue_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
 
 
 def _linear_issue_semaphore() -> asyncio.Semaphore:
@@ -31,7 +29,9 @@ def _linear_issue_semaphore() -> asyncio.Semaphore:
 
 
 @router.get("/api/linear/issue")
-async def linear_issue_preview_route(workspace: str = "", identifier: str = "", profile: Optional[str] = None):
+async def linear_issue_preview_route(
+    workspace: str = "", identifier: str = "", profile: Optional[str] = None
+):
     """Live state + hover-card metadata for a Linear issue link in chat.
 
     Resolved inside the requesting profile's home + secret scope with its ``LINEAR_API_KEY`` or the
@@ -44,7 +44,8 @@ async def linear_issue_preview_route(workspace: str = "", identifier: str = "", 
         _linear_issue_preview.validate_issue_ref(workspace, identifier)
         async with _linear_issue_semaphore():
             return await config_scoped_to_thread(
-                profile, lambda: _linear_issue_preview.get_issue_preview(workspace, identifier)
+                profile,
+                lambda: _linear_issue_preview.get_issue_preview(workspace, identifier),
             )
     except _linear_issue_preview.LinearPreviewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail)

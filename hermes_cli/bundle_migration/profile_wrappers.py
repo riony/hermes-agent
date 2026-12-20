@@ -30,10 +30,16 @@ import stat
 from hermes_cli.bundle_migration._paths import _norm_path_key, _profile_homes
 from hermes_constants import PROFILE_ID_RE
 
-_WRAPPER_RE = re.compile(r'#!/bin/sh\nexec (?P<exe>[^\n]+) -p (?P<profile>[a-z0-9][a-z0-9_-]{0,63}) "\$@"\n')
+_WRAPPER_RE = re.compile(
+    r'#!/bin/sh\nexec (?P<exe>[^\n]+) -p (?P<profile>[a-z0-9][a-z0-9_-]{0,63}) "\$@"\n'
+)
 _READ_LIMIT = 4096
 # The checkout launcher layouts a source install exposes as ``hermes`` (see launchers.py).
-_SOURCE_LAUNCHERS = ((".hermes", "bin", "hermes"), ("venv", "bin", "hermes"), (".venv", "bin", "hermes"))
+_SOURCE_LAUNCHERS = (
+    (".hermes", "bin", "hermes"),
+    ("venv", "bin", "hermes"),
+    (".venv", "bin", "hermes"),
+)
 
 
 def _render(exe: str, profile: str) -> str:
@@ -58,14 +64,24 @@ def _parse_generated(text: str) -> tuple[str, str] | None:
 def _inside(path: Path, root: Path) -> bool:
     """*path* is *root* or under it, lexically or once symlinks are resolved."""
     pairs = (
-        (os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(root))),
+        (
+            os.path.normcase(os.path.abspath(path)),
+            os.path.normcase(os.path.abspath(root)),
+        ),
         (_norm_path_key(path), _norm_path_key(root)),
     )
-    return any(key == root_key or key.startswith(root_key.rstrip(os.sep) + os.sep) for key, root_key in pairs)
+    return any(
+        key == root_key or key.startswith(root_key.rstrip(os.sep) + os.sep)
+        for key, root_key in pairs
+    )
 
 
 def _owned_wrapper(
-    path: Path, source_root: Path, profiles: set[str], target: Path, target_removed: bool
+    path: Path,
+    source_root: Path,
+    profiles: set[str],
+    target: Path,
+    target_removed: bool,
 ) -> tuple[str, str] | None:
     """``(text, profile)`` for an alias whose launcher this switch needs to repair."""
     try:
@@ -80,7 +96,11 @@ def _owned_wrapper(
         return None
     exe, profile = parsed
     exe_path = Path(exe)
-    if profile not in profiles or not exe_path.is_absolute() or exe_path.name != "hermes":
+    if (
+        profile not in profiles
+        or not exe_path.is_absolute()
+        or exe_path.name != "hermes"
+    ):
         return None
     # Check the shim before resolving symlinks: an unremoved shim can still point into source.
     if exe_path == target:
@@ -94,7 +114,9 @@ def _is_source_launcher(exe: Path, source_root: Path) -> bool:
     """*exe* is exactly one of the source root's own launchers, never one in a nested worktree."""
     for parts in _SOURCE_LAUNCHERS:
         launcher = source_root.joinpath(*parts)
-        if os.path.normcase(os.path.abspath(exe)) == os.path.normcase(os.path.abspath(launcher)):
+        if os.path.normcase(os.path.abspath(exe)) == os.path.normcase(
+            os.path.abspath(launcher)
+        ):
             return True
         if _norm_path_key(exe) == _norm_path_key(launcher):
             return True
@@ -131,7 +153,9 @@ def stable_cli_command() -> Path:
     return Path.home() / ".local" / "bin" / "hermes"
 
 
-def _usable_stable_command(target: Path, bundled_cli: Path, source_root: Path) -> str | None:
+def _usable_stable_command(
+    target: Path, bundled_cli: Path, source_root: Path
+) -> str | None:
     """Make sure *target* launches a bundled ``hermes``; return why not, else ``None``.
 
     An existing bundled ``agent-payload/bin/hermes`` link is used as is. An absent *target* is
@@ -139,6 +163,7 @@ def _usable_stable_command(target: Path, bundled_cli: Path, source_root: Path) -
     symlink call fails rather than overwrite anything that appeared meanwhile). Anything else,
     such as a custom script or a link to another install, is the user's and is kept.
     """
+
     def launches_bundle() -> bool:
         try:
             destination = Path(os.readlink(target))
@@ -167,7 +192,9 @@ def _usable_stable_command(target: Path, bundled_cli: Path, source_root: Path) -
 
 def _replace_atomically(path: Path, expected: str, new_text: str) -> str | None:
     """Swap *path* for *new_text* only if it still holds *expected*; return an error text on failure."""
-    staged = path.with_name(f".{path.name}.hermes-repoint-{os.getpid()}-{secrets.token_hex(4)}")
+    staged = path.with_name(
+        f".{path.name}.hermes-repoint-{os.getpid()}-{secrets.token_hex(4)}"
+    )
     try:
         mode = stat.S_IMODE(os.lstat(path).st_mode)
         fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -177,7 +204,10 @@ def _replace_atomically(path: Path, expected: str, new_text: str) -> str | None:
             os.fsync(handle.fileno())
         os.chmod(staged, mode)
         st = os.lstat(path)
-        if not stat.S_ISREG(st.st_mode) or path.read_bytes().decode("utf-8") != expected:
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or path.read_bytes().decode("utf-8") != expected
+        ):
             return f"Profile wrapper {path} changed during the switch; left it as is"
         os.replace(staged, path)
         return None
@@ -218,9 +248,14 @@ def repoint_source_profile_wrappers(
         return []
     target_removed = str(target) in (removed_shims or ())
     candidates = [
-        (entry, owned) for entry in entries
+        (entry, owned)
+        for entry in entries
         if PROFILE_ID_RE.match(entry.name)
-        and (owned := _owned_wrapper(entry, source_root, profiles, target, target_removed))
+        and (
+            owned := _owned_wrapper(
+                entry, source_root, profiles, target, target_removed
+            )
+        )
     ]
     if not candidates:
         return []

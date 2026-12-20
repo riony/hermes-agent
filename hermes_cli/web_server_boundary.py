@@ -58,20 +58,28 @@ def is_provisioned_session_token(candidate: str, state=None) -> bool:
     if not candidate or state is None:
         return False
     provisioned = getattr(state, "provisioned_session_token", None)
-    return bool(provisioned) and hmac.compare_digest(candidate.encode(), provisioned.encode())
+    return bool(provisioned) and hmac.compare_digest(
+        candidate.encode(), provisioned.encode()
+    )
 
 
-def matches_loopback_session_token(candidate: str, session_token: str, state=None) -> bool:
+def matches_loopback_session_token(
+    candidate: str, session_token: str, state=None
+) -> bool:
     """True when *candidate* matches *session_token* or a provisioned ``HERMES_DASHBOARD_SESSION_TOKEN``
     preserved on *state* alongside the Webapp's rotatable browser credential."""
     if not candidate:
         return False
-    if session_token and hmac.compare_digest(candidate.encode(), session_token.encode()):
+    if session_token and hmac.compare_digest(
+        candidate.encode(), session_token.encode()
+    ):
         return True
     return is_provisioned_session_token(candidate, state)
 
 
-def loopback_browser_token(request, session_token: str, header_name: str) -> Optional[str]:
+def loopback_browser_token(
+    request, session_token: str, header_name: str
+) -> Optional[str]:
     """Return the browser credential *request* presented on the loopback gate, or None when it
     authenticated with the provisioned ``HERMES_DASHBOARD_SESSION_TOKEN`` (or carried no token).
 
@@ -88,7 +96,9 @@ def loopback_browser_token(request, session_token: str, header_name: str) -> Opt
             continue
         if is_provisioned_session_token(candidate, state):
             return None
-        if session_token and hmac.compare_digest(candidate.encode(), session_token.encode()):
+        if session_token and hmac.compare_digest(
+            candidate.encode(), session_token.encode()
+        ):
             return candidate
     return session_header or bearer or None
 
@@ -121,7 +131,7 @@ def _host_header_hostname(host_header: str) -> str:
     malformed IPv6 brackets, and URL syntax so validation always fails closed.
     """
     value = (host_header or "").strip()
-    if not value or "://" in value or any(c in value for c in '"\'<> \n\r\t/?#@'):
+    if not value or "://" in value or any(c in value for c in "\"'<> \n\r\t/?#@"):
         return ""
 
     if value.startswith("["):
@@ -132,7 +142,7 @@ def _host_header_hostname(host_header: str) -> str:
         # Bracket notation is reserved for IPv6 literals.
         if ":" not in hostname:
             return ""
-        suffix = value[close + 1:]
+        suffix = value[close + 1 :]
         if suffix and not re.fullmatch(r":\d+", suffix):
             return ""
         return hostname.lower()
@@ -172,7 +182,9 @@ def _is_accepted_host(
     if host_only in trusted_public_hosts or bound_host in {"0.0.0.0", "::"}:
         return True
     bound_lc = bound_host.lower()
-    if bound_lc in _LOOPBACK_HOST_VALUES or (loopback_companion and host_only in _LOOPBACK_HOST_VALUES):
+    if bound_lc in _LOOPBACK_HOST_VALUES or (
+        loopback_companion and host_only in _LOOPBACK_HOST_VALUES
+    ):
         return host_only in _LOOPBACK_HOST_VALUES
     return host_only == bound_lc
 
@@ -181,10 +193,22 @@ def _is_accepted_host(
 #: normalisation (uvicorn ``proxy_headers`` with ``dashboard.trusted_proxies``) reads the
 #: X-Forwarded-For/Proto pair; the rest are the other common relay markers (RFC 7239, nginx,
 #: Cloudflare, Akamai). Any one of them means the request did not come straight from a local client.
-_RELAY_HEADERS = frozenset({
-    "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port",
-    "x-forwarded-server", "x-forwarded-prefix", "x-real-ip", "cf-connecting-ip", "cf-ray",
-    "true-client-ip", "via"})
+_RELAY_HEADERS = frozenset(
+    {
+        "forwarded",
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "x-forwarded-port",
+        "x-forwarded-server",
+        "x-forwarded-prefix",
+        "x-real-ip",
+        "cf-connecting-ip",
+        "cf-ray",
+        "true-client-ip",
+        "via",
+    }
+)
 
 
 def _is_loopback_peer_host(host: str) -> bool:
@@ -210,13 +234,20 @@ def is_direct_loopback_request(conn) -> bool:
     client and still passes: plain TCP forwarding (``ssh -L``, ``socat``) adds none to begin with,
     and a proxy can be set to strip them. Gate only values that are safe to leak that way."""
     # A saved but unknown socket peer must not inherit a proxy-rewritten client.
-    peer = (conn.scope["hermes.gateway_socket_peer"] if "hermes.gateway_socket_peer" in conn.scope
-            else conn.scope.get("client"))
+    peer = (
+        conn.scope["hermes.gateway_socket_peer"]
+        if "hermes.gateway_socket_peer" in conn.scope
+        else conn.scope.get("client")
+    )
     headers = conn.headers
     hosts = headers.getlist("host")
-    return (bool(peer) and _is_loopback_peer_host(peer[0])
-            and len(hosts) == 1 and _host_header_hostname(hosts[0]) in _LOOPBACK_HOST_VALUES
-            and not any(name.lower() in _RELAY_HEADERS for name in headers.keys()))
+    return (
+        bool(peer)
+        and _is_loopback_peer_host(peer[0])
+        and len(hosts) == 1
+        and _host_header_hostname(hosts[0]) in _LOOPBACK_HOST_VALUES
+        and not any(name.lower() in _RELAY_HEADERS for name in headers.keys())
+    )
 
 
 def should_require_auth(host: str, allow_public: bool = False) -> bool:
@@ -252,7 +283,11 @@ def _desktop_loopback_auth_exempt(
     return (
         host in _LOOPBACK_HOST_VALUES
         and os.environ.get("HERMES_DESKTOP") == "1"
-        and bool(os.environ.get("HERMES_DASHBOARD_SESSION_TOKEN") or ssh_session_token or ssh_owner_nonce)
+        and bool(
+            os.environ.get("HERMES_DASHBOARD_SESSION_TOKEN")
+            or ssh_session_token
+            or ssh_owner_nonce
+        )
     )
 
 
@@ -270,7 +305,9 @@ _PLUGIN_WS_PROTOCOL = "hermes-plugin-v1"
 _PLUGIN_WS_TICKET_PROTOCOL_PREFIX = "hermes-plugin-ticket."
 
 
-def _ws_subprotocol_ticket(ws, base_protocol: str, ticket_prefix: str) -> tuple[str, str]:
+def _ws_subprotocol_ticket(
+    ws, base_protocol: str, ticket_prefix: str
+) -> tuple[str, str]:
     """Return ``(ticket, reason)`` from an unambiguous ``Sec-WebSocket-Protocol`` set."""
     raw = str(ws.headers.get("sec-websocket-protocol", "") or "")
     protocols = [value.strip() for value in raw.split(",") if value.strip()]
@@ -279,18 +316,22 @@ def _ws_subprotocol_ticket(ws, base_protocol: str, ticket_prefix: str) -> tuple[
         return "", "none"
     if base_protocol not in protocols or len(ticket_protocols) != 1:
         return "", "invalid"
-    ticket = ticket_protocols[0][len(ticket_prefix):]
+    ticket = ticket_protocols[0][len(ticket_prefix) :]
     return (ticket, "ok") if ticket else ("", "invalid")
 
 
 def _gateway_ws_ticket_from_subprotocol(ws) -> tuple[str, str]:
     """Return ``(ticket, reason)`` from an unambiguous gateway protocol set."""
-    return _ws_subprotocol_ticket(ws, _GATEWAY_WS_PROTOCOL, _GATEWAY_WS_TICKET_PROTOCOL_PREFIX)
+    return _ws_subprotocol_ticket(
+        ws, _GATEWAY_WS_PROTOCOL, _GATEWAY_WS_TICKET_PROTOCOL_PREFIX
+    )
 
 
 def _plugin_ws_ticket_from_subprotocol(ws) -> tuple[str, str]:
     """Return ``(ticket, reason)`` from an unambiguous plugin WebSocket protocol set."""
-    return _ws_subprotocol_ticket(ws, _PLUGIN_WS_PROTOCOL, _PLUGIN_WS_TICKET_PROTOCOL_PREFIX)
+    return _ws_subprotocol_ticket(
+        ws, _PLUGIN_WS_PROTOCOL, _PLUGIN_WS_TICKET_PROTOCOL_PREFIX
+    )
 
 
 def ws_client_reason(ws, state) -> Optional[str]:
@@ -334,7 +375,12 @@ def _loopback_origin(origin: str) -> Optional[tuple[str, str, int]]:
         port = parsed.port or {"http": 80, "https": 443}.get(parsed.scheme)
     except ValueError:  # malformed authority, out-of-range / non-numeric port
         return None
-    if parsed.scheme not in {"http", "https"} or parsed.hostname not in _LOOPBACK_HOST_VALUES or parsed.hostname is None or port is None:
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.hostname not in _LOOPBACK_HOST_VALUES
+        or parsed.hostname is None
+        or port is None
+    ):
         return None
     return parsed.scheme, parsed.hostname, port
 
@@ -395,15 +441,23 @@ def ws_host_origin_reason(ws, state) -> Optional[str]:
         parsed = None
     if parsed is not None and parsed.scheme not in {"http", "https"}:
         return None
-    if parsed is None or not parsed.netloc or not _is_accepted_host(parsed.netloc, bound_host, trusted_public_hosts,
-                                                                             companion):
+    if (
+        parsed is None
+        or not parsed.netloc
+        or not _is_accepted_host(
+            parsed.netloc, bound_host, trusted_public_hosts, companion
+        )
+    ):
         return f"origin_mismatch origin={origin} bound={bound_host}"
     # _is_accepted_host drops the port: a page on ANOTHER loopback port is a different origin, the
     # same one CORS refuses — without this it opens /api/pty with a token it read off index.html.
     # An Origin naming the very authority the upgrade targets is this server's own page reached
     # through a port forward (``ssh -L 8000:localhost:9119``, ``docker -p 8080:9119``): same-origin
     # by definition, and a page on another port cannot make the two match.
-    if (parsed.hostname in _LOOPBACK_HOST_VALUES and parsed.netloc.lower() != host_header.strip().lower()
-            and not is_trusted_local_origin(origin, state)):
+    if (
+        parsed.hostname in _LOOPBACK_HOST_VALUES
+        and parsed.netloc.lower() != host_header.strip().lower()
+        and not is_trusted_local_origin(origin, state)
+    ):
         return f"origin_mismatch origin={origin} bound={bound_host}"
     return None

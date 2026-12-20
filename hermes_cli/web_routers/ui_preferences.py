@@ -40,7 +40,9 @@ def get_ui_preferences() -> dict:
 @router.patch("/api/ui-preferences")
 def patch_ui_preferences(body: PreferencesPatch) -> dict:
     try:
-        return ui_preferences.write_preferences(body.values, seed=body.seed, bases=body.bases or None)
+        return ui_preferences.write_preferences(
+            body.values, seed=body.seed, bases=body.bases or None
+        )
     except ui_preferences.PreferencesError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ui_preferences.PreferencesBusy as exc:

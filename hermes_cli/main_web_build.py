@@ -23,6 +23,7 @@ _BYTECODE_FINGERPRINT_FILE = ".bytecode-fingerprint"
 def _record_bytecode_fingerprint() -> None:
     """Persist the current checkout fingerprint after a bytecode sweep. Never raises."""
     from hermes_cli.main import PROJECT_ROOT, _read_git_revision_fingerprint
+
     try:
         fingerprint = _read_git_revision_fingerprint(PROJECT_ROOT)
         if not fingerprint:
@@ -37,7 +38,9 @@ def _record_bytecode_fingerprint() -> None:
 
 def _recorded_bytecode_fingerprint(root: Path) -> str:
     try:
-        return (root / _BYTECODE_FINGERPRINT_FILE).read_text(encoding="utf-8-sig").strip()
+        return (
+            (root / _BYTECODE_FINGERPRINT_FILE).read_text(encoding="utf-8-sig").strip()
+        )
     except OSError:
         return ""
 
@@ -63,23 +66,53 @@ def _prune_dropped_directories(root: Path, recorded_fingerprint: str) -> int:
         return 0
     git = ["git", "-C", str(root)]
     try:
-        known = subprocess.run([*git, "cat-file", "-e", f"{since}^{{commit}}"], capture_output=True,
-                               stdin=subprocess.DEVNULL, timeout=60, creationflags=windows_hide_flags(), check=False)
+        known = subprocess.run(
+            [*git, "cat-file", "-e", f"{since}^{{commit}}"],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=60,
+            creationflags=windows_hide_flags(),
+            check=False,
+        )
         if known.returncode != 0:
             return 0  # the recorded commit is gone (gc, re-clone): nothing to diff against, ever
         listed = subprocess.run(
-            [*git, "diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", since, "HEAD"],
-            capture_output=True, stdin=subprocess.DEVNULL, timeout=60,
-            creationflags=windows_hide_flags(), check=False)
+            [
+                *git,
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "--diff-filter=D",
+                "-z",
+                since,
+                "HEAD",
+            ],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=60,
+            creationflags=windows_hide_flags(),
+            check=False,
+        )
     except subprocess.SubprocessError as exc:
-        raise OSError(f"could not list the files dropped since {since[:10]}: {exc}") from exc
+        raise OSError(
+            f"could not list the files dropped since {since[:10]}: {exc}"
+        ) from exc
     if listed.returncode != 0:
-        raise OSError(f"could not list the files dropped since {since[:10]}: git exited {listed.returncode}")
+        raise OSError(
+            f"could not list the files dropped since {since[:10]}: git exited {listed.returncode}"
+        )
     real_root = root.resolve()
-    directories = {parent for name in os.fsdecode(listed.stdout).split("\0") if name
-                   for parent in (root / name).parents if parent != root and parent.is_relative_to(root)}
+    directories = {
+        parent
+        for name in os.fsdecode(listed.stdout).split("\0")
+        if name
+        for parent in (root / name).parents
+        if parent != root and parent.is_relative_to(root)
+    }
     removed = 0
-    for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+    for directory in sorted(
+        directories, key=lambda path: len(path.parts), reverse=True
+    ):
         try:
             if directory.resolve() == real_root / directory.relative_to(root):
                 directory.rmdir()
@@ -102,7 +135,12 @@ def _sweep_stale_bytecode_if_checkout_changed() -> None:
     ``__pycache__`` retains bytecode from the previous revision, and a later process trusts the stale
     ``.pyc`` instead of the fresh source.
     """
-    from hermes_cli.main import PROJECT_ROOT, _clear_bytecode_cache, _read_git_revision_fingerprint
+    from hermes_cli.main import (
+        PROJECT_ROOT,
+        _clear_bytecode_cache,
+        _read_git_revision_fingerprint,
+    )
+
     try:
         fingerprint = _read_git_revision_fingerprint(PROJECT_ROOT)
         if not fingerprint:
@@ -114,10 +152,17 @@ def _sweep_stale_bytecode_if_checkout_changed() -> None:
         if removed:
             logger.info(
                 "Checkout changed since last launch (%s -> %s): cleared %d stale __pycache__ director%s",
-                recorded or "unknown", fingerprint, removed, "y" if removed == 1 else "ies",
+                recorded or "unknown",
+                fingerprint,
+                removed,
+                "y" if removed == 1 else "ies",
             )
         if pruned := _prune_dropped_directories(PROJECT_ROOT, recorded):
-            logger.info("Removed %d director%s the checkout no longer has", pruned, "y" if pruned == 1 else "ies")
+            logger.info(
+                "Removed %d director%s the checkout no longer has",
+                pruned,
+                "y" if pruned == 1 else "ies",
+            )
         _record_bytecode_fingerprint()
     except Exception as exc:
         logger.debug("Stale-bytecode launch sweep failed: %s", exc)
@@ -136,12 +181,15 @@ def _web_dist_dir(web_dir: Path) -> Path:
 def _web_ui_build_needed(web_dir: Path) -> bool:
     from hermes_cli.source_build import source_product_current
 
-    return not source_product_current(_web_project_root(web_dir), "web", _web_dist_dir(web_dir))
+    return not source_product_current(
+        _web_project_root(web_dir), "web", _web_dist_dir(web_dir)
+    )
 
 
 def _write_web_ui_build_stamp(project_root: Path, web_dir: Path) -> None:
     """Historical updater entrypoint; current builders publish their own receipts."""
     from hermes_cli._old_updater import stop_historical_updater
+
     stop_historical_updater("hermes_cli.main_web_build._write_web_ui_build_stamp")
 
 
@@ -151,28 +199,43 @@ def _console_print(text: str) -> None:
         print(text)
     except UnicodeEncodeError:
         encoding = getattr(sys.stdout, "encoding", None) or "ascii"
-        print(text.encode(encoding, errors="replace").decode(encoding, errors="replace"))
+        print(
+            text.encode(encoding, errors="replace").decode(encoding, errors="replace")
+        )
 
 
 def _run_with_idle_timeout(
-    cmd: list[str], cwd: Path, *, idle_timeout_seconds: int = 180, indent: str = "    ",
-    env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    cmd: list[str],
+    cwd: Path,
+    *,
+    idle_timeout_seconds: int = 180,
+    indent: str = "    ",
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
     """Stop an old updater instead of running the retired build path."""
     from hermes_cli._old_updater import stop_historical_updater
+
     stop_historical_updater("hermes_cli.main_web_build._run_with_idle_timeout")
 
 
 def _nixos_build_env() -> dict[str, str] | None:
     """Stop an old updater instead of running the retired build path."""
     from hermes_cli._old_updater import stop_historical_updater
+
     stop_historical_updater("hermes_cli.main_web_build._nixos_build_env")
 
 
 def _run_npm_install_deterministic(
-    npm: str, cwd: Path, *, extra_args: tuple[str, ...] = (), capture_output: bool = True,
-    env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    npm: str,
+    cwd: Path,
+    *,
+    extra_args: tuple[str, ...] = (),
+    capture_output: bool = True,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
     """Stop an old updater instead of running the retired build path."""
     from hermes_cli._old_updater import stop_historical_updater
+
     stop_historical_updater("hermes_cli.main_web_build._run_npm_install_deterministic")
 
 
@@ -183,7 +246,9 @@ def _build_web_ui(web_dir: Path, *, fatal: bool = False) -> bool:
     if not (web_dir / "package.json").exists():
         return True
     try:
-        with (_web_project_root(web_dir) / ".web_ui_build.lock").open("ab") as lock_file:
+        with (_web_project_root(web_dir) / ".web_ui_build.lock").open(
+            "ab"
+        ) as lock_file:
             _lock(lock_file.fileno(), wait=True)
             return _do_build_web_ui(web_dir, fatal=fatal)
     except OSError as exc:
@@ -193,7 +258,11 @@ def _build_web_ui(web_dir: Path, *, fatal: bool = False) -> bool:
 
 def _do_build_web_ui(web_dir: Path, *, fatal: bool = False) -> bool:
     """Build stale dashboard sources; failure is never reported as a usable build."""
-    from hermes_cli.source_build import build_source_web, prepare_launch_dependencies, source_build_env
+    from hermes_cli.source_build import (
+        build_source_web,
+        prepare_launch_dependencies,
+        source_build_env,
+    )
 
     if not (web_dir / "package.json").exists() or not _web_ui_build_needed(web_dir):
         return True

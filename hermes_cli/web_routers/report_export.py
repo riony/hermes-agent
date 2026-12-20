@@ -59,7 +59,9 @@ def _helper_script() -> Path:
     from hermes_cli._startup_fast import project_root_str
     from hermes_constants import get_bundled_skills_dir
 
-    return get_bundled_skills_dir(Path(project_root_str()) / "skills").joinpath(*_HELPER)
+    return get_bundled_skills_dir(Path(project_root_str()) / "skills").joinpath(
+        *_HELPER
+    )
 
 
 def _documents_python() -> Optional[Path]:
@@ -72,7 +74,9 @@ def _documents_python() -> Optional[Path]:
 def _formats(requested: list[str]) -> list[str]:
     bad = [f for f in requested if f not in FORMATS]
     if bad or not requested:
-        raise HTTPException(status_code=400, detail=f"formats must be chosen from {list(FORMATS)}")
+        raise HTTPException(
+            status_code=400, detail=f"formats must be chosen from {list(FORMATS)}"
+        )
     return list(dict.fromkeys(requested))
 
 
@@ -81,36 +85,58 @@ def _run_helper(python: Path, args: list[str]) -> dict:
 
     proc = subprocess.run(
         [str(python), str(_helper_script()), *args],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS,
-        env=build_subprocess_env(strip_launch_profile=True, extra={"PYTHONIOENCODING": "utf-8"}),
-        stdin=subprocess.DEVNULL, check=False, creationflags=windows_hide_flags(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=_TIMEOUT_SECONDS,
+        env=build_subprocess_env(
+            strip_launch_profile=True, extra={"PYTHONIOENCODING": "utf-8"}
+        ),
+        stdin=subprocess.DEVNULL,
+        check=False,
+        creationflags=windows_hide_flags(),
     )
     try:
         return json.loads(proc.stdout)
     except ValueError:
         detail = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or ["no output"]
-        raise HTTPException(status_code=500, detail=f"report export helper failed: {detail[0]}")
+        raise HTTPException(
+            status_code=500, detail=f"report export helper failed: {detail[0]}"
+        )
 
 
 def _preflight(formats: list[str]) -> dict:
     python = _documents_python()
     if python is None:
         missing = {f: _DOCUMENTS_MISSING for f in formats if f != "md"}
-        return {"ready": [f for f in formats if f not in missing], "unavailable_codes": missing}
+        return {
+            "ready": [f for f in formats if f not in missing],
+            "unavailable_codes": missing,
+        }
     return _run_helper(python, ["--preflight", "--formats", ",".join(formats)])
 
 
 def _availability(formats: list[str], preflight: dict) -> dict:
     codes = preflight.get("unavailable_codes") or {}
-    return {f: {"available": f not in codes, **({"reason": codes[f]} if f in codes else {})} for f in formats}
+    return {
+        f: {"available": f not in codes, **({"reason": codes[f]} if f in codes else {})}
+        for f in formats
+    }
 
 
 @router.get("/api/fs/export-report/preflight")
-async def export_report_preflight(path: str, profile: Optional[str] = None, session_id: Optional[str] = None):
+async def export_report_preflight(
+    path: str, profile: Optional[str] = None, session_id: Optional[str] = None
+):
     formats = list(FORMATS)
     await _fs_owned_session(session_id, profile)
     if await asyncio.to_thread(_remote_fs_backend, path, profile) is not None:
-        return {"formats": {f: {"available": False, "reason": _REMOTE_WORKSPACE} for f in formats}}
+        return {
+            "formats": {
+                f: {"available": False, "reason": _REMOTE_WORKSPACE} for f in formats
+            }
+        }
     with _config_profile_scope(profile):
         preflight = await asyncio.to_thread(_preflight, formats)
     return {"formats": _availability(formats, preflight)}
@@ -123,7 +149,9 @@ async def _delivery_folder(source, names, session, session_id, profile):
         target = folder / name
         await _guard_host_write(target, str(target), session, session_id, profile)
     if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-        raise HTTPException(status_code=403, detail="Export destination is not a plain folder")
+        raise HTTPException(
+            status_code=403, detail="Export destination is not a plain folder"
+        )
     if folder.exists():
         folder = source.parent / f"{source.stem}-export-{uuid4().hex[:10]}"
         for name in names:
@@ -143,7 +171,12 @@ async def export_report(payload: ReportExportBody, profile: Optional[str] = None
     # Resolve like the spot editor's save: the session's own copy only, so a missing one can never
     # redirect the export into another workspace's folder.
     source = await _fs_download_path(
-        payload.path, profile, payload.session_id, session=session, decode_fallback=False, own_sandbox_only=True,
+        payload.path,
+        profile,
+        payload.session_id,
+        session=session,
+        decode_fallback=False,
+        own_sandbox_only=True,
     )
     if not source.parent.is_dir():
         raise HTTPException(status_code=400, detail="Parent directory does not exist")
@@ -155,12 +188,24 @@ async def export_report(payload: ReportExportBody, profile: Optional[str] = None
         with tempfile.TemporaryDirectory(prefix=".hermes-export-") as staging:
             snapshot = Path(staging) / f"{source.stem}.md"
             snapshot.write_bytes(payload.content.encode("utf-8"))
-            args = [str(snapshot), "--base-dir", str(source.parent), "--formats", ",".join(formats), "--fresh"]
+            args = [
+                str(snapshot),
+                "--base-dir",
+                str(source.parent),
+                "--formats",
+                ",".join(formats),
+                "--fresh",
+            ]
             if documents is None:
                 args.append("--without-documents")
             plan = await asyncio.to_thread(_run_helper, python, [*args, "--plan"])
-            if not plan.get("ok"):  # dangling citation, unexportable image: refused before any write
-                raise HTTPException(status_code=422, detail=plan.get("error") or "report cannot be exported")
+            if not plan.get(
+                "ok"
+            ):  # dangling citation, unexportable image: refused before any write
+                raise HTTPException(
+                    status_code=422,
+                    detail=plan.get("error") or "report cannot be exported",
+                )
             # Every image the helper will read passes the same checks as a file preview read (regular
             # file, not a credential store or .env, inside the hosted files root), so an export can never
             # copy a protected file under an image's name, even in Markdown-only mode.
@@ -170,9 +215,16 @@ async def export_report(payload: ReportExportBody, profile: Optional[str] = None
                 if not await asyncio.to_thread(_is_host_file, str(image), profile):
                     await asyncio.to_thread(_hosted_fs_read_guard, image)
                 await asyncio.to_thread(_fs_regular_file, image, profile_home)
-            out_dir = await _delivery_folder(source, plan["writes"], session, payload.session_id, profile)
-            result = await asyncio.to_thread(_run_helper, python, [*args, "--out-dir", str(out_dir)])
+            out_dir = await _delivery_folder(
+                source, plan["writes"], session, payload.session_id, profile
+            )
+            result = await asyncio.to_thread(
+                _run_helper, python, [*args, "--out-dir", str(out_dir)]
+            )
             if not result.get("ok"):
-                raise HTTPException(status_code=422, detail=result.get("error") or "report cannot be exported")
+                raise HTTPException(
+                    status_code=422,
+                    detail=result.get("error") or "report cannot be exported",
+                )
     result.pop("source", None)  # the staging copy, gone by now
     return {**result, "formats": _availability(formats, result)}

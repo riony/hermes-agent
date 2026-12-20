@@ -46,6 +46,7 @@ def _config_settings() -> tuple[bool, float, int, float]:
         # cooldown check), and a full-config deepcopy per attempt is exactly the
         # allocator garbage this module exists to release.
         from hermes_cli.config import load_config_readonly
+
         config = load_config_readonly() or {}
         context = config.get("context") if isinstance(config, dict) else None
         settings = context.get("memory_trim") if isinstance(context, dict) else None
@@ -58,7 +59,13 @@ def _config_settings() -> tuple[bool, float, int, float]:
         enabled,
         _cooldown_seconds(settings.get("cooldown_seconds")),
         _coerce(settings.get("log_every_n"), _DEFAULT_LOG_EVERY_N, int, 1),
-        _coerce(settings.get("info_log_min_delta_mb"), _DEFAULT_INFO_LOG_MIN_DELTA_MB, float, 0.0))
+        _coerce(
+            settings.get("info_log_min_delta_mb"),
+            _DEFAULT_INFO_LOG_MIN_DELTA_MB,
+            float,
+            0.0,
+        ),
+    )
 
 
 def _coerce(value: Any, default, cast, floor):
@@ -91,7 +98,10 @@ def collect_memory_snapshot(history_bytes: int | None = None) -> dict[str, int |
     ``VmRSS`` / ``RssAnon`` are Linux-only best effort; deliberately psutil-free.
     """
     snapshot: dict[str, int | None] = {
-        "rss_kib": None, "rss_anon_kib": None, "thread_count": threading.active_count()}
+        "rss_kib": None,
+        "rss_anon_kib": None,
+        "thread_count": threading.active_count(),
+    }
     status = _read_proc_status()
     if status:
         for line in status.splitlines():
@@ -100,15 +110,23 @@ def collect_memory_snapshot(history_bytes: int | None = None) -> dict[str, int |
                 continue
             value = raw_value.strip().split(maxsplit=1)
             if value and value[0].isdigit():
-                snapshot["rss_kib" if key == "VmRSS" else "rss_anon_kib"] = int(value[0])
+                snapshot["rss_kib" if key == "VmRSS" else "rss_anon_kib"] = int(
+                    value[0]
+                )
     if isinstance(history_bytes, int) and history_bytes >= 0:
         snapshot["history_bytes"] = history_bytes
     return snapshot
 
 
 def _should_log_trim(
-    *, force: bool, log_every_n: int, call_count: int, before: dict[str, int | None],
-    after: dict[str, int | None], info_log_min_delta_mb: float) -> bool:
+    *,
+    force: bool,
+    log_every_n: int,
+    call_count: int,
+    before: dict[str, int | None],
+    after: dict[str, int | None],
+    info_log_min_delta_mb: float,
+) -> bool:
     # Called only after malloc_trim reported success; a forced successful trim is an
     # explicit observability event regardless of RSS.
     if force:
@@ -143,8 +161,12 @@ def _probe_glibc_malloc_trim() -> Callable[[int], int] | None:
 
 
 def trim_memory(
-    *, force: bool = False, reason: str = "", cooldown_seconds: float | None = None,
-    collect: bool = True) -> bool:
+    *,
+    force: bool = False,
+    reason: str = "",
+    cooldown_seconds: float | None = None,
+    collect: bool = True,
+) -> bool:
     """Collect cycles and ask glibc to release free heap pages.
 
     Returns ``True`` only when ``malloc_trim(0)`` ran and reported success. Unsupported allocators,
@@ -160,7 +182,9 @@ def trim_memory(
     collection per quiet period. The forced collection otherwise stays only where memory is the
     emergency (agent-cache pressure eviction) or the process is single-session (slash worker).
     """
-    enabled, configured_cooldown, log_every_n, info_log_min_delta_mb = _config_settings()
+    enabled, configured_cooldown, log_every_n, info_log_min_delta_mb = (
+        _config_settings()
+    )
     if not enabled:
         return False
 
@@ -168,8 +192,16 @@ def trim_memory(
     with _trim_lock:
         trim = _probe_glibc_malloc_trim()
         now = time.monotonic()
-        cooldown = configured_cooldown if cooldown_seconds is None else _cooldown_seconds(cooldown_seconds)
-        last = _last_trim_monotonic if collect else max(_last_trim_monotonic, _last_alloc_trim_monotonic)
+        cooldown = (
+            configured_cooldown
+            if cooldown_seconds is None
+            else _cooldown_seconds(cooldown_seconds)
+        )
+        last = (
+            _last_trim_monotonic
+            if collect
+            else max(_last_trim_monotonic, _last_alloc_trim_monotonic)
+        )
         if last and now - last < (_FORCE_FLOOR_SECONDS if force else cooldown):
             return False
         # Record the attempt before calling into libc so repeated failures do not
@@ -189,19 +221,34 @@ def trim_memory(
             duration_ms = (time.perf_counter() - started) * 1000
             _trim_call_count += 1
             if released and _should_log_trim(
-                force=force, log_every_n=log_every_n, call_count=_trim_call_count,
-                before=before, after=after, info_log_min_delta_mb=info_log_min_delta_mb):
+                force=force,
+                log_every_n=log_every_n,
+                call_count=_trim_call_count,
+                before=before,
+                after=after,
+                info_log_min_delta_mb=info_log_min_delta_mb,
+            ):
                 logger.info(
                     "memory trim: reason=%s malloc_trim=%s collected=%s rss_kib=%s->%s "
                     "rss_anon_kib=%s->%s threads=%s duration_ms=%.1f",
-                    reason or "cleanup", trim_result, collect,
-                    before.get("rss_kib"), after.get("rss_kib"),
-                    before.get("rss_anon_kib"), after.get("rss_anon_kib"),
-                    after.get("thread_count"), duration_ms)
+                    reason or "cleanup",
+                    trim_result,
+                    collect,
+                    before.get("rss_kib"),
+                    after.get("rss_kib"),
+                    before.get("rss_anon_kib"),
+                    after.get("rss_anon_kib"),
+                    after.get("thread_count"),
+                    duration_ms,
+                )
             return released
         except Exception as exc:
             logger.warning(
-                "memory trim failed after %s: %s: %s", reason or "cleanup", type(exc).__name__, exc)
+                "memory trim failed after %s: %s: %s",
+                reason or "cleanup",
+                type(exc).__name__,
+                exc,
+            )
             return False
 
 
@@ -210,7 +257,9 @@ def trim_memory(
 # allocations, so a quiet process otherwise keeps closed agents' reference cycles (and their pages) forever.
 IDLE_COLLECT_AFTER_SECONDS = 300.0
 _idle_collect_lock = threading.Lock()
-_idle_collected_for: float | None = None  # quiet-period stamp the last idle collection covered
+_idle_collected_for: float | None = (
+    None  # quiet-period stamp the last idle collection covered
+)
 _agent_closed_since_idle_collect = False
 
 
@@ -228,14 +277,24 @@ def trim_memory_when_idle(*, reason: str) -> bool:
 
     quiet_for, quiet_since = QUEUE.quiet_period()
     with _idle_collect_lock:
-        due = quiet_since is not None and quiet_for >= IDLE_COLLECT_AFTER_SECONDS and (
-            quiet_since != _idle_collected_for or _agent_closed_since_idle_collect)
+        due = (
+            quiet_since is not None
+            and quiet_for >= IDLE_COLLECT_AFTER_SECONDS
+            and (quiet_since != _idle_collected_for or _agent_closed_since_idle_collect)
+        )
         if due:
             _idle_collected_for, _agent_closed_since_idle_collect = quiet_since, False
     if not due or not _config_settings()[0]:
         return trim_memory(reason=reason, collect=False)
     started = time.perf_counter()
     freed = gc.collect()
-    logger.info("idle full collection: reason=%s quiet_s=%d unreachable=%d duration_ms=%.1f",
-                reason, quiet_for, freed, (time.perf_counter() - started) * 1000)
-    return trim_memory(force=True, reason=f"{reason} after idle collection", collect=False)
+    logger.info(
+        "idle full collection: reason=%s quiet_s=%d unreachable=%d duration_ms=%.1f",
+        reason,
+        quiet_for,
+        freed,
+        (time.perf_counter() - started) * 1000,
+    )
+    return trim_memory(
+        force=True, reason=f"{reason} after idle collection", collect=False
+    )

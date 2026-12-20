@@ -7,6 +7,7 @@ owns the decision for a token route: a recognised token attaches ``request.state
 + ``token_authenticated`` (the cookie gates honour that flag and never bounce to /login);
 otherwise 401, or 503 when a provider's backing store was unreachable. Fails closed.
 """
+
 from __future__ import annotations
 
 import logging
@@ -20,7 +21,11 @@ from hermes_cli.dashboard_auth.audit import AuditEvent, audit_log
 from hermes_cli.dashboard_auth.base import ProviderError, TokenPrincipal
 from hermes_cli.dashboard_auth.registry import list_token_entries
 from hermes_cli.dashboard_auth.request_utils import (
-    client_ip as _client_ip, extract_bearer as extract_bearer_token, keyed_identity, unreachable_response)
+    client_ip as _client_ip,
+    extract_bearer as extract_bearer_token,
+    keyed_identity,
+    unreachable_response,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -46,7 +51,9 @@ def clear_token_routes() -> None:
         _token_routes.clear()
 
 
-def authenticate_token(request: Request) -> tuple[Optional[TokenPrincipal], Optional[str]]:
+def authenticate_token(
+    request: Request,
+) -> tuple[Optional[TokenPrincipal], Optional[str]]:
     """Try every token provider against the request's bearer token. Returns ``(principal, None)``
     on success; ``(None, None)`` for no token or no recogniser (401); ``(None, name)`` when no
     provider accepted it AND at least one was unreachable (caller surfaces 503). Never raises."""
@@ -54,16 +61,25 @@ def authenticate_token(request: Request) -> tuple[Optional[TokenPrincipal], Opti
     if not token:
         return None, None
     unreachable: Optional[str] = None
-    for name, provider in list_token_entries():  # named by registry key, never a re-read of ``name``
+    for (
+        name,
+        provider,
+    ) in list_token_entries():  # named by registry key, never a re-read of ``name``
         try:
             principal = provider.verify_token(token=token)
         except ProviderError as e:
-            _log.warning("dashboard-auth: token provider %r unreachable during verify: %s", name, e)
+            _log.warning(
+                "dashboard-auth: token provider %r unreachable during verify: %s",
+                name,
+                e,
+            )
             if unreachable is None:
                 unreachable = name
             continue
         except Exception as e:
-            _log.warning("dashboard-auth: token provider %r raised during verify: %s", name, e)
+            _log.warning(
+                "dashboard-auth: token provider %r raised during verify: %s", name, e
+            )
             continue
         if principal is not None:
             return keyed_identity(principal, name), None
@@ -71,7 +87,8 @@ def authenticate_token(request: Request) -> tuple[Optional[TokenPrincipal], Opti
 
 
 async def token_auth_middleware(
-    request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     """Pass-through for unregistered paths; for a token route, valid token -> attach principal +
     flag, unreachable -> 503, else 401."""
     path = request.url.path
@@ -84,11 +101,20 @@ async def token_auth_middleware(
         return await call_next(request)
     if unreachable:
         audit_log(
-            AuditEvent.TOKEN_AUTH_FAILURE, provider=unreachable, reason="provider_unreachable",
-            path=path, ip=_client_ip(request))
+            AuditEvent.TOKEN_AUTH_FAILURE,
+            provider=unreachable,
+            reason="provider_unreachable",
+            path=path,
+            ip=_client_ip(request),
+        )
         return unreachable_response(unreachable)
 
     audit_log(
-        AuditEvent.TOKEN_AUTH_FAILURE, reason="no_provider_recognises_token", path=path,
-        ip=_client_ip(request))
-    return JSONResponse({"error": "unauthenticated", "detail": "Unauthorized"}, status_code=401)
+        AuditEvent.TOKEN_AUTH_FAILURE,
+        reason="no_provider_recognises_token",
+        path=path,
+        ip=_client_ip(request),
+    )
+    return JSONResponse(
+        {"error": "unauthenticated", "detail": "Unauthorized"}, status_code=401
+    )

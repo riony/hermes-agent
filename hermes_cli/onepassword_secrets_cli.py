@@ -56,33 +56,83 @@ def _references(op_cfg: dict) -> dict:
     return env if isinstance(env, dict) else {}
 
 
-
 def register_cli(parent_parser: argparse.ArgumentParser) -> None:
     """Attach the ``onepassword`` subcommand tree to a parent parser."""
-    register_subcommands(parent_parser, "secrets_op_command", (
-        ("setup", "Verify the op CLI, set account / token env var, and enable", cmd_setup, (
-            arg("--account", "1Password account shorthand or sign-in address (op --account)"),
-            arg("--token-env", f"Env var holding a service-account token (default {_DEFAULT_TOKEN_ENV})"),
-            arg("--token", "Service-account token to store in .env non-interactively"),
-            arg("--binary-path", "Absolute path to the op binary (skips PATH lookup)"),
-        )),
-        ("status", "Show config + op binary + references", cmd_status, ()),
-        ("token", "Rotate the service-account token: validate and store it in .env", cmd_token, (
-            arg("--token", "Provide the new token non-interactively (default: masked prompt)"),
-            flag("--no-verify", "Store without probing 1Password first (not recommended)"),
-        )),
-        ("set", "Map an env var to an op:// reference", cmd_set, (
-            arg("env_var", "Environment variable name, e.g. OPENAI_API_KEY"),
-            arg("reference", "1Password reference, e.g. op://Private/OpenAI/api key"),
-        )),
-        ("remove", "Remove an env-var → reference mapping", cmd_remove, (
-            arg("env_var", "Environment variable name to unmap"),
-        )),
-        ("sync", "Resolve references now and report what changed", cmd_sync, (
-            flag("--apply", "Actually export resolved values into the current shell (default: dry-run)"),
-        )),
-        ("disable", "Turn off the 1Password integration", cmd_disable, ()),
-    ))
+    register_subcommands(
+        parent_parser,
+        "secrets_op_command",
+        (
+            (
+                "setup",
+                "Verify the op CLI, set account / token env var, and enable",
+                cmd_setup,
+                (
+                    arg(
+                        "--account",
+                        "1Password account shorthand or sign-in address (op --account)",
+                    ),
+                    arg(
+                        "--token-env",
+                        f"Env var holding a service-account token (default {_DEFAULT_TOKEN_ENV})",
+                    ),
+                    arg(
+                        "--token",
+                        "Service-account token to store in .env non-interactively",
+                    ),
+                    arg(
+                        "--binary-path",
+                        "Absolute path to the op binary (skips PATH lookup)",
+                    ),
+                ),
+            ),
+            ("status", "Show config + op binary + references", cmd_status, ()),
+            (
+                "token",
+                "Rotate the service-account token: validate and store it in .env",
+                cmd_token,
+                (
+                    arg(
+                        "--token",
+                        "Provide the new token non-interactively (default: masked prompt)",
+                    ),
+                    flag(
+                        "--no-verify",
+                        "Store without probing 1Password first (not recommended)",
+                    ),
+                ),
+            ),
+            (
+                "set",
+                "Map an env var to an op:// reference",
+                cmd_set,
+                (
+                    arg("env_var", "Environment variable name, e.g. OPENAI_API_KEY"),
+                    arg(
+                        "reference",
+                        "1Password reference, e.g. op://Private/OpenAI/api key",
+                    ),
+                ),
+            ),
+            (
+                "remove",
+                "Remove an env-var → reference mapping",
+                cmd_remove,
+                (arg("env_var", "Environment variable name to unmap"),),
+            ),
+            (
+                "sync",
+                "Resolve references now and report what changed",
+                cmd_sync,
+                (
+                    flag(
+                        "--apply",
+                        "Actually export resolved values into the current shell (default: dry-run)",
+                    ),
+                ),
+            ),
+            ("disable", "Turn off the 1Password integration", cmd_disable, ()),
+        ),
+    )
 
 
 def cmd_setup(args: argparse.Namespace) -> int:
@@ -122,7 +172,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     console.print()
     console.print("[bold]Step 2[/bold]  Authentication")
-    token_env = (args.token_env or op_cfg.get("service_account_token_env") or _DEFAULT_TOKEN_ENV).strip()
+    token_env = (
+        args.token_env or op_cfg.get("service_account_token_env") or _DEFAULT_TOKEN_ENV
+    ).strip()
     op_cfg["service_account_token_env"] = token_env
 
     token = (args.token or "").strip()
@@ -130,17 +182,27 @@ def cmd_setup(args: argparse.Namespace) -> int:
         console.print("  Verifying service-account token with `op whoami`…")
         probe = _probe_whoami(binary, op_cfg.get("account", ""), token_value=token)
         if not probe.identity:
-            console.print(f"  [red]✗ {_probe_failure(probe)} — nothing was changed.[/red]")
+            console.print(
+                f"  [red]✗ {_probe_failure(probe)} — nothing was changed.[/red]"
+            )
             return 1
-        console.print(f"  [green]✓[/green] token accepted ({console_safe(probe.identity)})")
+        console.print(
+            f"  [green]✓[/green] token accepted ({console_safe(probe.identity)})"
+        )
         save_env_value(token_env, token)
-        console.print(f"  [green]✓[/green] service-account token stored in {get_env_path()} as {token_env}")
+        console.print(
+            f"  [green]✓[/green] service-account token stored in {get_env_path()} as {token_env}"
+        )
     elif os.environ.get(token_env):
-        console.print(f"  [green]✓[/green] using service-account token from {token_env}")
+        console.print(
+            f"  [green]✓[/green] using service-account token from {token_env}"
+        )
     else:
         who = _op_whoami(binary, op_cfg.get("account", ""))
         if who:
-            console.print(f"  [green]✓[/green] using existing op session ({console_safe(who)})")
+            console.print(
+                f"  [green]✓[/green] using existing op session ({console_safe(who)})"
+            )
         else:
             console.print(
                 "  [yellow]No service-account token and no active op session "
@@ -159,7 +221,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     console.print("[green]✓ 1Password secret source is enabled.[/green]")
     console.print(
         "  Map credentials:  [cyan]hermes secrets onepassword set OPENAI_API_KEY "
-        "\"op://Private/OpenAI/api key\"[/cyan]\n"
+        '"op://Private/OpenAI/api key"[/cyan]\n'
         "  Preview:          [cyan]hermes secrets onepassword sync[/cyan]\n"
         "  Status:           [cyan]hermes secrets onepassword status[/cyan]"
     )
@@ -179,23 +241,37 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     binary = op_src.find_op(binary_path)
 
-    print_status_panel(console, "1Password secret source", (
-        ("Enabled", yn(enabled)),
-        ("Account", account or "[dim]default[/dim]"),
-        ("Token env var", token_env),
-        ("Token in env", yn(token_set)),
-        ("Override existing", yn(bool(op_cfg.get("override_existing", True)))),
-        ("Cache TTL (s)", str(op_cfg.get("cache_ttl_seconds", 300))),
-        ("op binary", f"{binary} ({_op_version(binary)})" if binary else "[yellow]not found[/yellow]"),
-        ("References", str(len(references))),
-    ))
+    print_status_panel(
+        console,
+        "1Password secret source",
+        (
+            ("Enabled", yn(enabled)),
+            ("Account", account or "[dim]default[/dim]"),
+            ("Token env var", token_env),
+            ("Token in env", yn(token_set)),
+            ("Override existing", yn(bool(op_cfg.get("override_existing", True)))),
+            ("Cache TTL (s)", str(op_cfg.get("cache_ttl_seconds", 300))),
+            (
+                "op binary",
+                f"{binary} ({_op_version(binary)})"
+                if binary
+                else "[yellow]not found[/yellow]",
+            ),
+            ("References", str(len(references))),
+        ),
+    )
 
     if references:
-        print_table(console, (("Env var", {"style": "cyan"}), "Reference"),
-                    ((name, str(references[name])) for name in sorted(references)))
+        print_table(
+            console,
+            (("Env var", {"style": "cyan"}), "Reference"),
+            ((name, str(references[name])) for name in sorted(references)),
+        )
 
     if not enabled:
-        console.print("\n  Run [cyan]hermes secrets onepassword setup[/cyan] to enable.")
+        console.print(
+            "\n  Run [cyan]hermes secrets onepassword setup[/cyan] to enable."
+        )
         return 0
     if binary and not token_set:
         who = _op_whoami(binary, account)
@@ -209,7 +285,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     if not references:
         console.print(
             "\n  [yellow]No references mapped yet.[/yellow]  Add one: "
-            "[cyan]hermes secrets onepassword set ENV_VAR \"op://…\"[/cyan]"
+            '[cyan]hermes secrets onepassword set ENV_VAR "op://…"[/cyan]'
         )
     return 0
 
@@ -229,7 +305,9 @@ def cmd_set(args: argparse.Namespace) -> int:
         op_cfg["env"] = {}
     op_cfg["env"][args.env_var] = valid[args.env_var]
     save_config(cfg)
-    console.print(f"[green]✓[/green] mapped [cyan]{args.env_var}[/cyan] → {valid[args.env_var]}")
+    console.print(
+        f"[green]✓[/green] mapped [cyan]{args.env_var}[/cyan] → {valid[args.env_var]}"
+    )
     if not op_cfg.get("enabled"):
         console.print(
             "  [yellow]Note: the integration is disabled — run "
@@ -272,15 +350,21 @@ def cmd_token(args: argparse.Namespace) -> int:
         console.print("Verifying with `op whoami`…")
         probe = _probe_whoami(binary, account, token_value=token)
         if not probe.identity:
-            console.print(f"[red]✗ {_probe_failure(probe)} — nothing was changed.[/red]")
+            console.print(
+                f"[red]✗ {_probe_failure(probe)} — nothing was changed.[/red]"
+            )
             if not probe.ran:
                 console.print("  Re-run with --no-verify to store it anyway.")
             return False
-        console.print(f"[green]✓ Token accepted[/green] ({console_safe(probe.identity)}).")
+        console.print(
+            f"[green]✓ Token accepted[/green] ({console_safe(probe.identity)})."
+        )
         return True
 
     return rotate_token(
-        console, args.token, token_env,
+        console,
+        args.token,
+        token_env,
         flag="--token",
         intro=(
             "Create a new service-account token at "
@@ -288,8 +372,12 @@ def cmd_token(args: argparse.Namespace) -> int:
         ),
         prompt=f"Paste new token ({token_env}): ",
         verify=None if args.no_verify else verify,
-        save=save_env_value, env_path=get_env_path, clear_caches=op_src.clear_caches,
-        disabled_note=None if op_cfg.get("enabled") else (
+        save=save_env_value,
+        env_path=get_env_path,
+        clear_caches=op_src.clear_caches,
+        disabled_note=None
+        if op_cfg.get("enabled")
+        else (
             "[yellow]Note: the 1Password integration is currently disabled — "
             "run `hermes secrets onepassword setup` to turn it on.[/yellow]"
         ),
@@ -308,7 +396,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
     if not references:
         console.print(
             "[yellow]No op:// references configured.  Add one with "
-            "`hermes secrets onepassword set ENV_VAR \"op://…\"`.[/yellow]"
+            '`hermes secrets onepassword set ENV_VAR "op://…"`.[/yellow]'
         )
         return 0
 
@@ -332,19 +420,29 @@ def cmd_sync(args: argparse.Namespace) -> int:
             console.print(f"[red]{console_safe(result.error)}[/red]")
             return 1
         print_table(
-            console, (("Env var", {"style": "cyan"}), "Action"),
+            console,
+            (("Env var", {"style": "cyan"}), "Action"),
             [(name, "[green]exported[/green]") for name in sorted(result.applied)]
-            + [(name, "[dim]skipped (already set / token var)[/dim]") for name in sorted(result.skipped)],
+            + [
+                (name, "[dim]skipped (already set / token var)[/dim]")
+                for name in sorted(result.skipped)
+            ],
             result.warnings,
         )
-        console.print(f"\n  [green]Exported {len(result.applied)} secret(s) into current process.[/green]")
+        console.print(
+            f"\n  [green]Exported {len(result.applied)} secret(s) into current process.[/green]"
+        )
         return 0
 
     # Dry-run: resolve fresh (no cache) and preview, mutating nothing. Only the refs --apply
     # would fetch are resolved, so a preserved value never runs op and both exit alike.
     override = bool(op_cfg.get("override_existing", True))
-    skips = {name: op_src.skip_reason(name, token_env=token_env, override_existing=override,
-                                      preserve=preserve) for name in references}
+    skips = {
+        name: op_src.skip_reason(
+            name, token_env=token_env, override_existing=override, preserve=preserve
+        )
+        for name in references
+    }
     valid, warnings = op_src._validate_references(references)
     secrets: dict = {}
     to_fetch = {name: ref for name, ref in valid.items() if not skips[name]}
@@ -367,10 +465,16 @@ def cmd_sync(args: argparse.Namespace) -> int:
             return f"[dim]skip ({skips[name]})[/dim]"
         if name not in secrets:
             return "[red]unresolved (see warnings)[/red]"
-        return "[green]would export[/green]" + (" (overrides)" if os.environ.get(name) else "")
+        return "[green]would export[/green]" + (
+            " (overrides)" if os.environ.get(name) else ""
+        )
 
-    print_table(console, (("Env var", {"style": "cyan"}), "Action"),
-                ((name, action(name)) for name in sorted(references)), warnings)
+    print_table(
+        console,
+        (("Env var", {"style": "cyan"}), "Action"),
+        ((name, action(name)) for name in sorted(references)),
+        warnings,
+    )
     console.print(
         "\n  This was a dry-run — references resolve automatically on the next "
         "[cyan]hermes[/cyan] invocation.  Re-run with [cyan]--apply[/cyan] to export "
@@ -403,7 +507,9 @@ class _WhoamiProbe:
 
 def _probe_failure(probe: _WhoamiProbe) -> str:
     if not probe.ran:
-        return f"Could not verify the token: op did not run ({console_safe(probe.detail)})"
+        return (
+            f"Could not verify the token: op did not run ({console_safe(probe.detail)})"
+        )
     return f"op did not accept the token: {console_safe(probe.detail)}"
 
 
@@ -414,7 +520,9 @@ def _probe_whoami(binary: Path, account: str, *, token_value: str = "") -> _Whoa
     if account:
         cmd += ["--account", account]
     # Same allowlist as the fetch path; op itself reads OP_SERVICE_ACCOUNT_TOKEN.
-    env = op_src._op_child_env(token_value or os.environ.get(op_src._DEFAULT_TOKEN_ENV, ""))
+    env = op_src._op_child_env(
+        token_value or os.environ.get(op_src._DEFAULT_TOKEN_ENV, "")
+    )
     if token_value:
         # op prefers OP_CONNECT_HOST/OP_CONNECT_TOKEN over a service-account token, so a
         # candidate probe that kept them would vouch for the Connect server instead.
@@ -422,8 +530,13 @@ def _probe_whoami(binary: Path, account: str, *, token_value: str = "") -> _Whoa
             env.pop(key, None)
     try:
         res = subprocess.run(
-            cmd, env=env, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=10,
+            cmd,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
             check=False,
         )
     except subprocess.TimeoutExpired:
@@ -433,7 +546,9 @@ def _probe_whoami(binary: Path, account: str, *, token_value: str = "") -> _Whoa
     if res.returncode != 0:
         err = op_src._scrub(res.stderr or "").replace("\n", " ")[:200]
         return _WhoamiProbe(detail=err or f"op whoami exited {res.returncode}")
-    return _WhoamiProbe(identity=(res.stdout or "").strip().replace("\n", " ")[:120] or "authenticated")
+    return _WhoamiProbe(
+        identity=(res.stdout or "").strip().replace("\n", " ")[:120] or "authenticated"
+    )
 
 
 def _op_whoami(binary: Path, account: str, *, token_value: str = "") -> Optional[str]:

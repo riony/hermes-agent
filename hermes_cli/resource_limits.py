@@ -23,7 +23,9 @@ _M_ARENA_MAX = -8  # glibc <malloc.h> mallopt parameter
 _MISSING = object()
 
 
-def _runtime_int(config: Mapping[str, Any] | None, key: str, default: int) -> int | None:
+def _runtime_int(
+    config: Mapping[str, Any] | None, key: str, default: int
+) -> int | None:
     """Positive int ``runtime.<key>`` from a loaded config, or ``None`` when disabled/unresolvable.
 
     Missing key → *default*. Explicit ``0``/``false``/``null`` disable; other non-int or negative
@@ -33,6 +35,7 @@ def _runtime_int(config: Mapping[str, Any] | None, key: str, default: int) -> in
         try:
             # Profile-aware loader (applies managed-scope overlays and defaults).
             from hermes_cli.config import load_config_readonly
+
             config = load_config_readonly()
         except Exception:
             logger.debug("Could not load config for runtime.%s", key, exc_info=True)
@@ -63,7 +66,12 @@ def configured_disk_reserve_mb() -> int:
     from hermes_constants import get_default_hermes_root
 
     config = load_user_config_effective(get_default_hermes_root() / "config.yaml")
-    return _runtime_int(config, "disk_reserve_mb", DEFAULT_CONFIG["runtime"]["disk_reserve_mb"]) or 0
+    return (
+        _runtime_int(
+            config, "disk_reserve_mb", DEFAULT_CONFIG["runtime"]["disk_reserve_mb"]
+        )
+        or 0
+    )
 
 
 def apply_nofile_soft_limit(config: Mapping[str, Any] | None = None) -> bool:
@@ -102,7 +110,11 @@ def glibc_malloc() -> Any | None:
         libc = ctypes.CDLL(None)
     except (OSError, TypeError):  # Windows: no process-global symbol namespace
         return None
-    return libc if hasattr(libc, "gnu_get_libc_version") and hasattr(libc, "mallopt") else None
+    return (
+        libc
+        if hasattr(libc, "gnu_get_libc_version") and hasattr(libc, "mallopt")
+        else None
+    )
 
 
 def _arena_max_setting(env: Mapping[str, str]) -> str | None:
@@ -187,9 +199,17 @@ def server_process_argv(argv: list[str]) -> bool:
         return False
     if args[0] in ("serve", "dashboard"):
         return True
-    return args[0] == "gateway" and (len(args) == 1 or args[1] == "run" or args[1].startswith("-"))
+    return args[0] == "gateway" and (
+        len(args) == 1 or args[1] == "run" or args[1].startswith("-")
+    )
 
 
 __all__ = [
-    "DEFAULT_MALLOC_ARENA_MAX", "DEFAULT_NOFILE_SOFT_LIMIT", "apply_malloc_arena_max",
-    "apply_nofile_soft_limit", "configured_nofile_soft_limit", "glibc_malloc", "server_process_argv"]
+    "DEFAULT_MALLOC_ARENA_MAX",
+    "DEFAULT_NOFILE_SOFT_LIMIT",
+    "apply_malloc_arena_max",
+    "apply_nofile_soft_limit",
+    "configured_nofile_soft_limit",
+    "glibc_malloc",
+    "server_process_argv",
+]

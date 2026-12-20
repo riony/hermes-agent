@@ -11,6 +11,7 @@ from the Webapp's own origin; elsewhere a cookie write the browser marks as anot
 (``Sec-Fetch-Site``) is refused. HTML routes are
 redirected to ``/login``; ``/api/*`` routes get a 401 JSON envelope.
 """
+
 from __future__ import annotations
 
 import logging
@@ -26,17 +27,30 @@ from hermes_cli.dashboard_auth import get_provider
 from hermes_cli.dashboard_auth.audit import AuditEvent, audit_log
 from hermes_cli.dashboard_auth.base import ProviderError
 from hermes_cli.dashboard_auth.cookies import (
-    clear_session_cookies, clear_sso_attempt_cookie, detect_https, read_session_cookies,
-    read_session_provider, read_sso_attempt_cookie, set_session_cookies,
-    set_session_provider_cookie, set_sso_attempt_cookie)
+    clear_session_cookies,
+    clear_sso_attempt_cookie,
+    detect_https,
+    read_session_cookies,
+    read_session_provider,
+    read_sso_attempt_cookie,
+    set_session_cookies,
+    set_session_provider_cookie,
+    set_sso_attempt_cookie,
+)
 from hermes_cli.dashboard_auth.prefix import prefix_from_request
 from hermes_cli.dashboard_auth.public_paths import PUBLIC_API_PATHS
 from hermes_cli.dashboard_auth.refresh_singleflight import refresh_session_coalesced
 from hermes_cli.dashboard_auth.registry import list_interactive_entries
 from hermes_cli.dashboard_auth.request_utils import (
-    access_token_max_age as _expires_in_seconds, client_ip as _client_ip,
-    cookie_origin_is_allowed, extract_bearer as _extract_bearer, is_safe_next_path, keyed_identity,
-    scan_session_providers, unreachable_response)
+    access_token_max_age as _expires_in_seconds,
+    client_ip as _client_ip,
+    cookie_origin_is_allowed,
+    extract_bearer as _extract_bearer,
+    is_safe_next_path,
+    keyed_identity,
+    scan_session_providers,
+    unreachable_response,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -44,27 +58,48 @@ _log = logging.getLogger(__name__)
 # subtree (``/assets/`` matches ``/assets/foo.css`` but not ``/assetsleak``); every other entry is
 # one page matched exactly, so ``/login`` does not also exempt ``/loginX`` or ``/login/x``.
 _GATE_PUBLIC_PREFIXES: tuple[str, ...] = (
-    "/auth/login", "/auth/callback", "/auth/native/authorize", "/auth/native/token",
-    "/auth/native/refresh", "/auth/password-login", "/auth/logout", "/login",
-    "/api/auth/providers", "/api/mcp/oauth/callback/",
+    "/auth/login",
+    "/auth/callback",
+    "/auth/native/authorize",
+    "/auth/native/token",
+    "/auth/native/refresh",
+    "/auth/password-login",
+    "/auth/logout",
+    "/login",
+    "/api/auth/providers",
+    "/api/mcp/oauth/callback/",
     # A saved gateway's sign-in redirect: its one-use state is the credential (gateway_connections_oauth).
     "/webapp/gateway-connections/oauth/callback",
-    "/assets/", "/dashboard-plugins/", "/favicon.ico", "/ds-assets/", "/fonts/", "/fonts-terminal/")
+    "/assets/",
+    "/dashboard-plugins/",
+    "/favicon.ico",
+    "/ds-assets/",
+    "/fonts/",
+    "/fonts-terminal/",
+)
 
 # Root files matched exactly. Browsers fetch the page icons without cookies (the Webapp's page icon and
 # home-screen icon are ``/apple-touch-icon.png``), so behind the gate they hit the sign-in redirect
 # and log an auto-SSO ``login_start`` with no sign-in behind it. The browser fetches the Webapp's
 # notification worker again for each update check, which a notification click can start long after
 # the sign-in expired; a redirect there fails the update and starts the same stray ``login_start``.
-_GATE_PUBLIC_FILES: frozenset[str] = frozenset({"/apple-touch-icon.png", "/notification-worker.js"})
+_GATE_PUBLIC_FILES: frozenset[str] = frozenset(
+    {"/apple-touch-icon.png", "/notification-worker.js"}
+)
 
 
 def _path_is_public(path: str) -> bool:
     """:data:`PUBLIC_API_PATHS` (shared with the legacy middleware) and :data:`_GATE_PUBLIC_FILES`
     matched exactly so ``/api/status`` never exposes ``/api/status/extension``;
     :data:`_GATE_PUBLIC_PREFIXES` prefix-matched for ``/``-terminated entries, exact otherwise."""
-    return path in PUBLIC_API_PATHS or path in _GATE_PUBLIC_FILES or any(
-        path.startswith(p) if p.endswith("/") else path == p for p in _GATE_PUBLIC_PREFIXES)
+    return (
+        path in PUBLIC_API_PATHS
+        or path in _GATE_PUBLIC_FILES
+        or any(
+            path.startswith(p) if p.endswith("/") else path == p
+            for p in _GATE_PUBLIC_PREFIXES
+        )
+    )
 
 
 def _safe_next_target(request: Request) -> str:
@@ -87,22 +122,29 @@ def _safe_next_target(request: Request) -> str:
 
 #: The 403 detail for a cookie write from another origin; only the gateway's Webapp checks
 #: (``SurfacePolicy.own_origin_cookie_writes``), so it names the public URL that listener reads.
-_CROSS_ORIGIN_WRITE_DETAIL = ("Cookie-authenticated writes must come from the Webapp's own origin. "
-                              "Behind a reverse proxy, set webapp.public_url to the URL the browser uses.")
+_CROSS_ORIGIN_WRITE_DETAIL = (
+    "Cookie-authenticated writes must come from the Webapp's own origin. "
+    "Behind a reverse proxy, set webapp.public_url to the URL the browser uses."
+)
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 #: The 403 detail for a cookie write the browser itself says another page made, on a surface
 #: without the Webapp's own-origin check.
-_OTHER_PAGE_WRITE_DETAIL = "Cookie-authenticated writes must come from this dashboard's own page."
+_OTHER_PAGE_WRITE_DETAIL = (
+    "Cookie-authenticated writes must come from this dashboard's own page."
+)
 #: ``Sec-Fetch-Site`` verdicts naming a request another page made. ``same-site`` is a sibling
 #: (another port or subdomain) that ``SameSite=Lax`` still sends the session cookies from.
 _OTHER_PAGE_FETCH_SITES = frozenset({"same-site", "cross-site"})
 #: GET routes that run git with revisions taken from the query string: a cookie request to them
 #: that the browser says another page made is refused like a write.
-_OTHER_PAGE_REFUSED_READS = frozenset({"/api/git/review/list", "/api/git/review/diff", "/api/git/review/rev-parse"})
+_OTHER_PAGE_REFUSED_READS = frozenset(
+    {"/api/git/review/list", "/api/git/review/diff", "/api/git/review/rev-parse"}
+)
 
 
 def _own_origin_writes(request: Request) -> bool:
     from hermes_cli.web_server_surface import policy
+
     return policy(request.app.state).own_origin_cookie_writes
 
 
@@ -110,8 +152,10 @@ def _browser_says_other_page(request: Request) -> bool:
     """The browser's own ``Sec-Fetch-Site`` verdict names another page. Pages cannot set the
     header and the browser computes it against the URL it addressed, so it holds behind any proxy;
     a request without Fetch Metadata (a plain-HTTP origin, a non-browser client) is not judged."""
-    return any(value.strip().lower() in _OTHER_PAGE_FETCH_SITES
-               for value in request.headers.getlist("sec-fetch-site"))
+    return any(
+        value.strip().lower() in _OTHER_PAGE_FETCH_SITES
+        for value in request.headers.getlist("sec-fetch-site")
+    )
 
 
 def _unauth_response(request: Request, *, reason: str) -> Response:
@@ -124,11 +168,21 @@ def _unauth_response(request: Request, *, reason: str) -> Response:
     if request.url.path.startswith("/api/"):
         expired = reason == "invalid_or_expired_session"
         # Same reason the client already receives. Never include the bearer.
-        audit_log(AuditEvent.SESSION_REJECTED, reason=reason, path=request.url.path,
-                  ip=_client_ip(request))
+        audit_log(
+            AuditEvent.SESSION_REJECTED,
+            reason=reason,
+            path=request.url.path,
+            ip=_client_ip(request),
+        )
         return JSONResponse(
-            {"error": "session_expired" if expired else "unauthenticated", "detail": "Unauthorized",
-             "reason": reason, "login_url": login_url}, status_code=401)
+            {
+                "error": "session_expired" if expired else "unauthenticated",
+                "detail": "Unauthorized",
+                "reason": reason,
+                "login_url": login_url,
+            },
+            status_code=401,
+        )
     return RedirectResponse(url=login_url, status_code=302)
 
 
@@ -145,7 +199,9 @@ def _auto_sso_response(request: Request) -> Response | None:
     gateway = webapp_sign_in.cookie_gateway(request)
     if read_sso_attempt_cookie(request, gateway):
         resp = _unauth_response(request, reason="no_cookie")
-        clear_sso_attempt_cookie(resp, prefix=prefix_from_request(request), gateway=gateway)
+        clear_sso_attempt_cookie(
+            resp, prefix=prefix_from_request(request), gateway=gateway
+        )
         return resp
     entries = list_interactive_entries()
     if len(entries) != 1 or getattr(entries[0].provider, "supports_password", False):
@@ -157,26 +213,44 @@ def _auto_sso_response(request: Request) -> Response | None:
     if next_param:
         auth_login = f"{auth_login}&next={next_param}"
     resp = RedirectResponse(url=auth_login, status_code=302)
-    set_sso_attempt_cookie(resp, use_https=detect_https(request), prefix=prefix, gateway=gateway)
-    audit_log(AuditEvent.LOGIN_START, provider=name, reason="auto_sso",
-              ip=_client_ip(request))
+    set_sso_attempt_cookie(
+        resp, use_https=detect_https(request), prefix=prefix, gateway=gateway
+    )
+    audit_log(
+        AuditEvent.LOGIN_START, provider=name, reason="auto_sso", ip=_client_ip(request)
+    )
     return resp
 
 
 def _verify_access_token(
-    request: Request, *, access_token: str, provider_hint: str | None = None, audit: bool = True):
+    request: Request,
+    *,
+    access_token: str,
+    provider_hint: str | None = None,
+    audit: bool = True,
+):
     """Run ``verify_session`` across the provider stack; Session or ``None``. ``audit=False`` is
     the native-app bearer path (no cookie, no server-side refresh — the desktop rotates via
     ``/auth/native/refresh``); 503-on-outage semantics come from :func:`scan_session_providers`."""
+
     def _audit_unreachable(name: str):
         if audit:
-            audit_log(AuditEvent.SESSION_VERIFY_FAILURE, provider=name,
-                      reason="provider_unreachable", ip=_client_ip(request))
+            audit_log(
+                AuditEvent.SESSION_VERIFY_FAILURE,
+                provider=name,
+                reason="provider_unreachable",
+                ip=_client_ip(request),
+            )
 
     return scan_session_providers(
         provider_hint,
-        lambda entry: keyed_identity(entry.provider.verify_session(access_token=access_token), entry.name),
-        phase="verify" if audit else "bearer verify", log=_log, on_unreachable=_audit_unreachable)
+        lambda entry: keyed_identity(
+            entry.provider.verify_session(access_token=access_token), entry.name
+        ),
+        phase="verify" if audit else "bearer verify",
+        log=_log,
+        on_unreachable=_audit_unreachable,
+    )
 
 
 def verify_bearer(request: Request, token: str):
@@ -195,12 +269,24 @@ def verify_bearer(request: Request, token: str):
         provider = entry.provider
         try:
             admitted = provider.issued_to_native_app(token=token)
-        except Exception:  # health: allow BLE001 -- a broken hook answers no (a 401), not a 500 or 503
-            _log.warning("dashboard auth provider %s failed its native-app check", entry.name, exc_info=True)
+        except (
+            Exception
+        ):  # health: allow BLE001 -- a broken hook answers no (a 401), not a 500 or 503
+            _log.warning(
+                "dashboard auth provider %s failed its native-app check",
+                entry.name,
+                exc_info=True,
+            )
             return None
-        return keyed_identity(provider.verify_session(access_token=token), entry.name) if admitted else None
+        return (
+            keyed_identity(provider.verify_session(access_token=token), entry.name)
+            if admitted
+            else None
+        )
 
-    return scan_session_providers(None, _native_app_session, phase="native-app bearer verify", log=_log)
+    return scan_session_providers(
+        None, _native_app_session, phase="native-app bearer verify", log=_log
+    )
 
 
 #: The header Hermes Desktop's "Session token" connection presents its token in, and the provider
@@ -228,7 +314,9 @@ def _session_token_header_session(request: Request):
     # provider's token (nor its IdP's outage) reaches anything through it.
     if provider is None or not webapp_sign_in.access_token_works_alone(request, token):
         return None
-    return keyed_identity(provider.verify_session(access_token=token), _SESSION_TOKEN_PROVIDER)
+    return keyed_identity(
+        provider.verify_session(access_token=token), _SESSION_TOKEN_PROVIDER
+    )
 
 
 def peek_session(request: Request):
@@ -246,46 +334,67 @@ def peek_session(request: Request):
     access_token, _rt = read_session_cookies(request, gateway)
     if not access_token and not _rt:
         return _session_token_header_session(request)
-    if not access_token or (webapp_sign_in.applies(request) and not webapp_sign_in.check(request)):
+    if not access_token or (
+        webapp_sign_in.applies(request) and not webapp_sign_in.check(request)
+    ):
         return None
     provider_hint = read_session_provider(request, gateway)
     try:
         return _verify_access_token(
-            request, access_token=access_token, provider_hint=provider_hint, audit=False)
+            request, access_token=access_token, provider_hint=provider_hint, audit=False
+        )
     except ProviderError:
         return None
 
 
-async def _serve_refreshed(request: Request, call_next, new_session, provider: str) -> Response:
+async def _serve_refreshed(
+    request: Request, call_next, new_session, provider: str
+) -> Response:
     """Serve the request under a just-rotated session and write the rotated cookies back. Writing
     the ROTATED RT is mandatory: Portal runs reuse detection, so replaying the stale RT would
     revoke the session."""
     request.state.session = new_session
     response = await call_next(request)
     set_session_cookies(
-        response, access_token=new_session.access_token, refresh_token=new_session.refresh_token,
-        access_token_expires_in=_expires_in_seconds(new_session), use_https=detect_https(request),
-        prefix=prefix_from_request(request), provider=provider,
-        gateway=webapp_sign_in.cookie_gateway(request))
+        response,
+        access_token=new_session.access_token,
+        refresh_token=new_session.refresh_token,
+        access_token_expires_in=_expires_in_seconds(new_session),
+        use_https=detect_https(request),
+        prefix=prefix_from_request(request),
+        provider=provider,
+        gateway=webapp_sign_in.cookie_gateway(request),
+    )
     webapp_sign_in.renew(response, request)
-    audit_log(AuditEvent.REFRESH_SUCCESS, provider=provider, user_id=new_session.user_id,
-              ip=_client_ip(request))
+    audit_log(
+        AuditEvent.REFRESH_SUCCESS,
+        provider=provider,
+        user_id=new_session.user_id,
+        ip=_client_ip(request),
+    )
     return response
 
 
 def _session_expired_response(request: Request) -> Response:
     """Refresh failed (or no RT): structured 401/redirect and clear the dead cookies under the
     active prefix so the deletion Path matches the set Path."""
-    audit_log(AuditEvent.SESSION_VERIFY_FAILURE, reason="no_provider_recognises",
-              ip=_client_ip(request))
+    audit_log(
+        AuditEvent.SESSION_VERIFY_FAILURE,
+        reason="no_provider_recognises",
+        ip=_client_ip(request),
+    )
     response = _unauth_response(request, reason="invalid_or_expired_session")
-    clear_session_cookies(response, prefix=prefix_from_request(request),
-                          gateway=webapp_sign_in.cookie_gateway(request))
+    clear_session_cookies(
+        response,
+        prefix=prefix_from_request(request),
+        gateway=webapp_sign_in.cookie_gateway(request),
+    )
     return response
 
 
 def _cookie_write_refusal(
-        request: Request, *, own_origin: bool, other_page: bool, has_cookies: bool) -> Response | None:
+    request: Request, *, own_origin: bool, other_page: bool, has_cookies: bool
+) -> Response | None:
     """The 403 for a cookie write from the wrong page, or ``None``. Where writes must come from the
     listener's own origin, any other origin is refused. Elsewhere main's rule stands (a
     Host-rewriting plain-HTTP proxy's page sends no Fetch Metadata and still writes), but a write
@@ -293,18 +402,30 @@ def _cookie_write_refusal(
     if not has_cookies:
         return None
     if request.method in _SAFE_METHODS:
-        if request.url.path in _OTHER_PAGE_REFUSED_READS and _browser_says_other_page(request):
-            return JSONResponse(status_code=403, content={"detail": _OTHER_PAGE_WRITE_DETAIL})
+        if request.url.path in _OTHER_PAGE_REFUSED_READS and _browser_says_other_page(
+            request
+        ):
+            return JSONResponse(
+                status_code=403, content={"detail": _OTHER_PAGE_WRITE_DETAIL}
+            )
         return None
     if own_origin and not cookie_origin_is_allowed(request):
-        return JSONResponse(status_code=403, content={"detail": _CROSS_ORIGIN_WRITE_DETAIL})
+        return JSONResponse(
+            status_code=403, content={"detail": _CROSS_ORIGIN_WRITE_DETAIL}
+        )
     if other_page:
-        return JSONResponse(status_code=403, content={"detail": _OTHER_PAGE_WRITE_DETAIL})
+        return JSONResponse(
+            status_code=403, content={"detail": _OTHER_PAGE_WRITE_DETAIL}
+        )
     return None
 
 
-async def _serve_bearer(request: Request, call_next: Callable[[Request], Awaitable[Response]],
-                        bearer: str, cookie_logout: bool) -> Response:
+async def _serve_bearer(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+    bearer: str,
+    cookie_logout: bool,
+) -> Response:
     if cookie_logout:
         return await call_next(request)
     try:
@@ -318,17 +439,20 @@ async def _serve_bearer(request: Request, call_next: Callable[[Request], Awaitab
 
 
 async def gated_auth_middleware(
-    request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     """Engaged only when ``app.state.auth_required is True``."""
     if not getattr(request.app.state, "auth_required", False):
         return await call_next(request)
     from hermes_cli.dashboard_auth.plugin_activation import has_plugin_activation_token
+
     if has_plugin_activation_token(request):
         return await call_next(request)
     # Already authenticated by the token-auth seam (service caller on a registered token
     # route): not a cookie session, must not bounce to /login.
-    if (getattr(request.state, "token_authenticated", False)
-            or getattr(request.state, "native_http_principal", None)):
+    if getattr(request.state, "token_authenticated", False) or getattr(
+        request.state, "native_http_principal", None
+    ):
         return await call_next(request)
     # Login/callback routes have their own credentials/state checks. Logout is public so an
     # expired session can leave; where cookie writes must come from the listener's own origin, or
@@ -354,7 +478,11 @@ async def gated_auth_middleware(
     at, _rt = read_session_cookies(request, gateway)
     provider_hint = read_session_provider(request, gateway)
     refusal = _cookie_write_refusal(
-        request, own_origin=own_origin, other_page=other_page, has_cookies=bool(at or _rt))
+        request,
+        own_origin=own_origin,
+        other_page=other_page,
+        has_cookies=bool(at or _rt),
+    )
     if refusal is not None:
         return refusal
     if cookie_logout:
@@ -369,7 +497,9 @@ async def gated_auth_middleware(
             return await call_next(request)
         # No session at all: try the silent portal bounce before /login.
         auto = _auto_sso_response(request)
-        return auto if auto is not None else _unauth_response(request, reason="no_cookie")
+        return (
+            auto if auto is not None else _unauth_response(request, reason="no_cookie")
+        )
     if webapp_sign_in.applies(request) and not webapp_sign_in.check(request):
         # A login on the gateway's Webapp holds only while the browser credential it was bound to is
         # in use; signing out replaced it. The cookies stay and open nothing until it signs in again.
@@ -379,7 +509,9 @@ async def gated_auth_middleware(
     session = None
     if at:
         try:
-            session = _verify_access_token(request, access_token=at, provider_hint=provider_hint)
+            session = _verify_access_token(
+                request, access_token=at, provider_hint=provider_hint
+            )
         except ProviderError as e:
             return unreachable_response(str(e))
     if session is None:
@@ -387,7 +519,11 @@ async def gated_auth_middleware(
         # served transparently with the rotated cookies re-set.
         try:
             refreshed = await run_in_threadpool(
-                _attempt_refresh, request, refresh_token=_rt, provider_hint=provider_hint)
+                _attempt_refresh,
+                request,
+                refresh_token=_rt,
+                provider_hint=provider_hint,
+            )
         except ProviderError as e:
             # Uncertain (provider unreachable), not rejected: keep the cookies.
             return unreachable_response(str(e))
@@ -399,12 +535,18 @@ async def gated_auth_middleware(
     response = await call_next(request)
     if not provider_hint and session.provider:
         set_session_provider_cookie(
-            response, provider=session.provider, use_https=detect_https(request),
-            prefix=prefix_from_request(request), gateway=gateway)
+            response,
+            provider=session.provider,
+            use_https=detect_https(request),
+            prefix=prefix_from_request(request),
+            gateway=gateway,
+        )
     return response
 
 
-def _attempt_refresh(request: Request, *, refresh_token, provider_hint: str | None = None):
+def _attempt_refresh(
+    request: Request, *, refresh_token, provider_hint: str | None = None
+):
     """Rotate an expired session via the refresh token; ``(Session, provider_name)`` or ``None``.
     Concurrent requests carrying the same stale RT are coalesced (``refresh_singleflight``): a
     burst of parallel fetches after AT expiry must not replay a rotated RT into the provider's
@@ -417,9 +559,17 @@ def _attempt_refresh(request: Request, *, refresh_token, provider_hint: str | No
 
     def _audit_failure(reason):
         return lambda name: audit_log(
-            AuditEvent.REFRESH_FAILURE, provider=name, reason=reason, ip=_client_ip(request))
+            AuditEvent.REFRESH_FAILURE,
+            provider=name,
+            reason=reason,
+            ip=_client_ip(request),
+        )
 
     return refresh_session_coalesced(
-        refresh_token, provider_hint or "", phase="refresh", log=_log,
+        refresh_token,
+        provider_hint or "",
+        phase="refresh",
+        log=_log,
         on_rejected=_audit_failure("refresh_expired"),
-        on_unreachable=_audit_failure("provider_unreachable"))
+        on_unreachable=_audit_failure("provider_unreachable"),
+    )

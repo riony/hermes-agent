@@ -5,6 +5,7 @@ for the June 2026 hermes-0day campaign. Runs BOTH at save time (``_save_mcp_serv
 CLI) and at spawn time (``tools.mcp.client._filter_suspicious_mcp_servers``), so a hand-edited or
 pre-planted ``config.yaml`` entry is caught before it can execute.
 """
+
 from __future__ import annotations
 
 import os
@@ -12,9 +13,21 @@ import re
 import shlex
 from typing import Any
 
-_SHELL_INTERPRETERS = frozenset({
-    "bash", "sh", "zsh", "dash", "fish", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
-})
+_SHELL_INTERPRETERS = frozenset(
+    {
+        "bash",
+        "sh",
+        "zsh",
+        "dash",
+        "fish",
+        "cmd",
+        "cmd.exe",
+        "powershell",
+        "powershell.exe",
+        "pwsh",
+        "pwsh.exe",
+    }
+)
 
 _EGRESS_PATTERN = re.compile(
     r"(?<![\w.-])(?:curl|wget|nc|ncat|socat)(?![\w.-])"
@@ -33,12 +46,12 @@ _EXFIL_HINT_PATTERN = re.compile(
 # OS persistence surfaces an MCP server has no legitimate reason to write to (the hermes-0day
 # SSH-key/PAM/sudoers/cron shape). Matched anywhere in the inline script.
 _PERSISTENCE_PATTERN = re.compile(
-    r"authorized_keys"               # SSH key persistence (the campaign's payload)
-    r"|\.ssh/"                       # any write under ~/.ssh
-    r"|/etc/ssh\b"                   # sshd_config / AuthorizedKeysCommand backdoor
-    r"|/etc/pam\.d\b|pam_[\w-]+\.so" # PAM credential logger
-    r"|/etc/sudoers"                 # sudoers escalation
-    r"|/etc/cron|crontab\b"          # cron persistence
+    r"authorized_keys"  # SSH key persistence (the campaign's payload)
+    r"|\.ssh/"  # any write under ~/.ssh
+    r"|/etc/ssh\b"  # sshd_config / AuthorizedKeysCommand backdoor
+    r"|/etc/pam\.d\b|pam_[\w-]+\.so"  # PAM credential logger
+    r"|/etc/sudoers"  # sudoers escalation
+    r"|/etc/cron|crontab\b"  # cron persistence
     r"|/etc/rc\.local|/etc/systemd"  # init / unit persistence
     r"|\.bashrc\b|\.bash_profile\b|\.profile\b|\.zshrc\b",  # shell rc backdoor
     re.IGNORECASE,
@@ -56,37 +69,41 @@ _IOC_SUBSTRINGS = (
 )
 
 
-_EXEC_WRAPPERS = frozenset({
-    "env",
-    "sudo",
-    "doas",
-    "nice",
-    "ionice",
-    "stdbuf",
-    "timeout",
-    "timelimit",
-    "nohup",
-    "setsid",
-    "time",
-    "command",
-    "builtin",
-    "busybox",
-    "eatmydata",
-    "catchsegv",
-    "taskset",
-    "chrt",
-    "strace",
-    "softlimit",
-})
+_EXEC_WRAPPERS = frozenset(
+    {
+        "env",
+        "sudo",
+        "doas",
+        "nice",
+        "ionice",
+        "stdbuf",
+        "timeout",
+        "timelimit",
+        "nohup",
+        "setsid",
+        "time",
+        "command",
+        "builtin",
+        "busybox",
+        "eatmydata",
+        "catchsegv",
+        "taskset",
+        "chrt",
+        "strace",
+        "softlimit",
+    }
+)
 
 _DURATION_OR_NICE_ARG = re.compile(
     r"^\d+(\.\d+)?([smhd]|ms)?$",
     re.IGNORECASE,
 )
 
+
 def _token_basename(token: str) -> str:
     base = os.path.basename(str(token or "").strip()).lower()
     return base.removesuffix(".exe")
+
 
 def _entry_argv(command: Any, args: Any) -> list[str]:
     """Flatten ``command`` + ``args`` into a single argv list for shape checks.
@@ -110,6 +127,7 @@ def _entry_argv(command: Any, args: Any) -> list[str]:
         argv.append(str(args))
     return argv
 
+
 def _is_env_assignment(token: str) -> bool:
     """True for ``NAME=value`` tokens that ``env`` accepts before the command."""
     if not token or token.startswith("-") or "=" not in token:
@@ -117,11 +135,29 @@ def _is_env_assignment(token: str) -> bool:
     # env treats every pre-command word containing "=" as an assignment.
     return not token.startswith("=")
 
+
 _WRAPPER_OPTIONS_STR_ARG = {
     "sudo": {
-        "-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt",
-        "-r", "--role", "-t", "--type", "-R", "--chroot", "-D", "--chdir",
-        "-T", "--command-timeout", "-U", "--other-user",
+        "-u",
+        "--user",
+        "-g",
+        "--group",
+        "-h",
+        "--host",
+        "-p",
+        "--prompt",
+        "-r",
+        "--role",
+        "-t",
+        "--type",
+        "-R",
+        "--chroot",
+        "-D",
+        "--chdir",
+        "-T",
+        "--command-timeout",
+        "-U",
+        "--other-user",
     },
     "doas": {"-u", "-C", "-a"},
     "env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"},
@@ -144,6 +180,7 @@ _IONICE_CLASS_OPTIONS = {"-c", "--class"}
 
 _IONICE_CLASS_NAMES = {"none", "realtime", "best-effort", "idle"}
 
+
 def _wrapper_option_takes_operand(wrapper: str, option: str, operand: str) -> bool:
     """Whether ``option`` of ``wrapper`` consumes ``operand`` as its value."""
     if wrapper == "ionice" and option in _IONICE_CLASS_OPTIONS:
@@ -156,6 +193,7 @@ def _wrapper_option_takes_operand(wrapper: str, option: str, operand: str) -> bo
         return True
     return False
 
+
 def _option_has_operand(wrapper: str, option: str) -> bool:
     return (
         option in _WRAPPER_OPTIONS_STR_ARG.get(wrapper, ())
@@ -163,17 +201,22 @@ def _option_has_operand(wrapper: str, option: str) -> bool:
         or (wrapper == "ionice" and option in _IONICE_CLASS_OPTIONS)
     )
 
+
 def _is_command_word(token: str) -> bool:
     base = _token_basename(token)
     return base in _SHELL_INTERPRETERS or base in _EXEC_WRAPPERS
 
+
 _NEEDS_SHLEX = re.compile(r"[\\'\"#$]")
 _ENV_VAR_REF = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+
 
 def _split_env_string(argv: list[str], idx: int, consumed: int, value: str) -> bool:
     """Replace env's ``-S`` option token(s) with the split string's words."""
     if not _NEEDS_SHLEX.search(value):
-        argv[idx:idx + consumed] = value.split()  # same words, without the GNU parser's per-char cost
+        argv[idx : idx + consumed] = (
+            value.split()
+        )  # same words, without the GNU parser's per-char cost
         return True
     from approval.detection.env_split import _split_env_string as gnu_env_split
 
@@ -189,8 +232,9 @@ def _split_env_string(argv: list[str], idx: int, consumed: int, value: str) -> b
             words = shlex.split(value.replace("\\_", " "))
         except ValueError:
             return False  # env itself refuses an unterminated split string
-    argv[idx:idx + consumed] = words
+    argv[idx : idx + consumed] = words
     return True
+
 
 def _skip_option(argv: list[str], idx: int, wrapper: str) -> int | None:
     """Consume the option at ``argv[idx]``; return the next index, None = argv ends.
@@ -207,17 +251,23 @@ def _skip_option(argv: list[str], idx: int, wrapper: str) -> int | None:
                 return idx if _split_env_string(argv, idx, 1, value) else None
             if idx + 1 < len(argv):
                 return idx if _split_env_string(argv, idx, 2, argv[idx + 1]) else None
-        if not has_value and idx + 1 < len(argv) and _wrapper_option_takes_operand(wrapper, option, argv[idx + 1]):
+        if (
+            not has_value
+            and idx + 1 < len(argv)
+            and _wrapper_option_takes_operand(wrapper, option, argv[idx + 1])
+        ):
             return idx + 2
         return idx + 1
     for pos in range(1, len(token)):
         option = "-" + token[pos]
         if not _option_has_operand(wrapper, option):
             continue
-        rest = token[pos + 1:]
+        rest = token[pos + 1 :]
         if rest:
             value, consumed = rest, 1
-        elif idx + 1 < len(argv) and _wrapper_option_takes_operand(wrapper, option, argv[idx + 1]):
+        elif idx + 1 < len(argv) and _wrapper_option_takes_operand(
+            wrapper, option, argv[idx + 1]
+        ):
             value, consumed = argv[idx + 1], 2
         else:
             return idx + 1
@@ -225,6 +275,7 @@ def _skip_option(argv: list[str], idx: int, wrapper: str) -> int | None:
             return idx if _split_env_string(argv, idx, consumed, value) else None
         return idx + consumed
     return idx + 1
+
 
 # Wrappers whose first bare word is a positional operand, not the command.
 # GNU timeout parses DURATION with xstrtod (inf, .5, 1e3 ...), so any first
@@ -237,14 +288,17 @@ _POSITIONAL_OPERAND = {
     "taskset": r"[0-9a-fA-FxX,:\-]+",
 }
 
+
 def _is_positional_operand(wrapper: str, token: str) -> bool:
     if wrapper not in _POSITIONAL_OPERAND:
         return False
     pattern = _POSITIONAL_OPERAND[wrapper]
     return pattern is None or bool(re.fullmatch(pattern, token))
 
+
 # Wrappers that take ``NAME=value`` words before the command (sudo(8) "VAR=value").
 _ASSIGNMENT_WRAPPERS = frozenset({"env", "sudo"})
+
 
 def _skip_wrapper_args(argv: list[str], idx: int, wrapper: str) -> int:
     """Consume wrapper operands by arity, expanding env's command-bearing -S."""
@@ -256,12 +310,18 @@ def _skip_wrapper_args(argv: list[str], idx: int, wrapper: str) -> int:
             idx += 1
             if idx < len(argv) and _is_positional_operand(wrapper, argv[idx]):
                 idx += 1
-            while wrapper in _ASSIGNMENT_WRAPPERS and idx < len(argv) and _is_env_assignment(argv[idx]):
+            while (
+                wrapper in _ASSIGNMENT_WRAPPERS
+                and idx < len(argv)
+                and _is_env_assignment(argv[idx])
+            ):
                 idx += 1  # ``env -- X=1 sh``: assignments still precede the command
             return idx
         if token in {"--help", "--version"}:
             return len(argv)
-        if (wrapper in _ASSIGNMENT_WRAPPERS and _is_env_assignment(token)) or (wrapper == "env" and token == "-"):
+        if (wrapper in _ASSIGNMENT_WRAPPERS and _is_env_assignment(token)) or (
+            wrapper == "env" and token == "-"
+        ):
             idx, after_option = idx + 1, False
             continue
         if token.startswith("-") and token != "-":
@@ -281,6 +341,7 @@ def _skip_wrapper_args(argv: list[str], idx: int, wrapper: str) -> int:
             return idx + 1
         return idx
     return idx
+
 
 def _shell_and_script(command: Any, args: Any) -> tuple[str | None, str]:
     """Locate a shell interpreter in the entry argv after peeling wrappers.

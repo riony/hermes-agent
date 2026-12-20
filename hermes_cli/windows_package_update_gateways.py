@@ -43,15 +43,21 @@ class PackageGateway:
     home: Path
 
 
-def package_gateways(processes: Iterable, own_package: str, exe_of: Callable[[int], str | None],
-                     environ: Mapping[str, str]) -> list[PackageGateway]:
+def package_gateways(
+    processes: Iterable,
+    own_package: str,
+    exe_of: Callable[[int], str | None],
+    environ: Mapping[str, str],
+) -> list[PackageGateway]:
     """The profile gateways whose executable lies in ``own_package``'s folder. A gateway of another
     install (a CLI checkout sharing this Hermes home) does not hold this package and keeps running."""
     selected = []
     for proc in processes:
         exe = exe_of(int(proc.pid))
         if exe and package_full_name(exe, environ) == own_package:
-            selected.append(PackageGateway(int(proc.pid), str(proc.profile), Path(proc.path)))
+            selected.append(
+                PackageGateway(int(proc.pid), str(proc.profile), Path(proc.path))
+            )
     return selected
 
 
@@ -81,8 +87,14 @@ def _gateway_mode(home: Path, pid: int) -> tuple[bool, bool]:
     from gateway.status import _read_pid_record
 
     record = _read_pid_record(home / "gateway.pid")
-    argv = record.get("argv") if isinstance(record, dict) and record.get("pid") == pid else None
-    return running_gateway_is_sessions_only(home, pid), isinstance(argv, list) and "--idle-exit" in argv
+    argv = (
+        record.get("argv")
+        if isinstance(record, dict) and record.get("pid") == pid
+        else None
+    )
+    return running_gateway_is_sessions_only(home, pid), isinstance(
+        argv, list
+    ) and "--idle-exit" in argv
 
 
 def pause(owner_pid: int, record: Path) -> dict:
@@ -91,24 +103,34 @@ def pause(owner_pid: int, record: Path) -> dict:
     from hermes_cli.gateway import find_profile_gateway_processes
     from utils import atomic_json_write
 
-    record.unlink(missing_ok=True)  # an earlier attempt's record names gateways this one never paused
+    record.unlink(
+        missing_ok=True
+    )  # an earlier attempt's record names gateways this one never paused
     own_package = package_full_name(sys.executable, os.environ)
     if own_package is None:
         return {"package": None, "gateways": []}
     entries = []
     result = {"owner_pid": owner_pid, "package": own_package, "gateways": entries}
-    for gateway in package_gateways(find_profile_gateway_processes(), own_package, _process_exe, os.environ):
+    for gateway in package_gateways(
+        find_profile_gateway_processes(), own_package, _process_exe, os.environ
+    ):
         # Read before the pause: a gateway that then exits takes its PID record with it.
         sessions_only, idle_exit = _gateway_mode(gateway.home, gateway.pid)
         ack = pause_gateway_for_update(gateway.home)
         accepted = bool(ack and (ack.get("pausing") or ack.get("already_stopping")))
-        entries.append({
-            "pid": gateway.pid, "started": _process_started(gateway.pid),
-            "profile": gateway.profile, "home": str(gateway.home), "paused": accepted,
-            "sessions_only": sessions_only, "idle_exit": idle_exit,
-            # Units are named by count only: their goals and commands are user content.
-            "waiting_on": len(ack.get("waiting_on") or []) if accepted else 0,
-        })
+        entries.append(
+            {
+                "pid": gateway.pid,
+                "started": _process_started(gateway.pid),
+                "profile": gateway.profile,
+                "home": str(gateway.home),
+                "paused": accepted,
+                "sessions_only": sessions_only,
+                "idle_exit": idle_exit,
+                # Units are named by count only: their goals and commands are user content.
+                "waiting_on": len(ack.get("waiting_on") or []) if accepted else 0,
+            }
+        )
         # Desktop can time out the helper during the next profile's socket call.
         if accepted:
             atomic_json_write(record, result, ensure_ascii=True)
@@ -122,8 +144,14 @@ _EXIT_WAIT_SECONDS = 15.0
 _RESTART_TIMEOUT_SECONDS = 30.0
 
 
-def _restart_exited(pid: int, started: float | None, home: Path, *, idle_exit: bool = False,
-                    sessions_only: bool = False) -> bool:
+def _restart_exited(
+    pid: int,
+    started: float | None,
+    home: Path,
+    *,
+    idle_exit: bool = False,
+    sessions_only: bool = False,
+) -> bool:
     """Start a gateway the failed update already stopped again, once it has gone (``gateway ensure``).
 
     The pid counts as the recorded gateway only while its start time still matches: a reused pid
@@ -140,8 +168,15 @@ def _restart_exited(pid: int, started: float | None, home: Path, *, idle_exit: b
         pass
     except psutil.TimeoutExpired:
         return False
-    return ensure_gateway_runtime(home, timeout=_RESTART_TIMEOUT_SECONDS, idle_exit=idle_exit,
-                                  sessions_only=sessions_only).state == "ready"
+    return (
+        ensure_gateway_runtime(
+            home,
+            timeout=_RESTART_TIMEOUT_SECONDS,
+            idle_exit=idle_exit,
+            sessions_only=sessions_only,
+        ).state
+        == "ready"
+    )
 
 
 def cancel(record: Path) -> dict:
@@ -159,13 +194,22 @@ def cancel(record: Path) -> dict:
     acks = [cancel_gateway_update_pause(Path(entry["home"])) for entry in paused]
     outcomes = []
     for entry, ack in zip(paused, acks):
-        outcome = {"pid": entry.get("pid"), "cancelled": bool(ack and ack.get("cancelled"))}
+        outcome = {
+            "pid": entry.get("pid"),
+            "cancelled": bool(ack and ack.get("cancelled")),
+        }
         if ack and ack.get("plan_restored"):
-            outcome["plan_restored"] = True  # back on a restart it had planned; it handles that itself
+            outcome["plan_restored"] = (
+                True  # back on a restart it had planned; it handles that itself
+            )
         elif not outcome["cancelled"]:
             outcome["restarted"] = _restart_exited(
-                int(entry["pid"]), entry.get("started"), Path(entry["home"]),
-                idle_exit=bool(entry.get("idle_exit")), sessions_only=bool(entry.get("sessions_only")))
+                int(entry["pid"]),
+                entry.get("started"),
+                Path(entry["home"]),
+                idle_exit=bool(entry.get("idle_exit")),
+                sessions_only=bool(entry.get("sessions_only")),
+            )
         outcomes.append(outcome)
     record.unlink(missing_ok=True)
     return {"gateways": outcomes}
@@ -180,7 +224,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     cancel_verb = verbs.add_parser("cancel")
     cancel_verb.add_argument("--record", type=Path, required=True)
     args = parser.parse_args(argv)
-    result = pause(args.owner_pid, args.record) if args.verb == "pause" else cancel(args.record)
+    result = (
+        pause(args.owner_pid, args.record)
+        if args.verb == "pause"
+        else cancel(args.record)
+    )
     print(json.dumps(result))
     return 0
 

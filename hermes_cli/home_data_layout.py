@@ -1,4 +1,5 @@
 """Machine-specific state excluded from portable home transfers."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -18,24 +19,39 @@ HOST_MANAGED_ROOT_DIRS = frozenset({"portal-recovery", "lost+found"})
 PROVIDER_PLUGIN_SNAPSHOT_PARTS = ("runtime", "provider-plugins")
 
 
-def provider_plugin_snapshot_dir(directory: str, names: Iterable[str], home: Path) -> set[str]:
+def provider_plugin_snapshot_dir(
+    directory: str, names: Iterable[str], home: Path
+) -> set[str]:
     """For a copytree ignore walking *home*: the snapshot dir when *directory* is ``<home>/runtime``."""
     parent, leaf = PROVIDER_PLUGIN_SNAPSHOT_PARTS
     if leaf not in names:
         return set()
     try:
-        return {leaf} if Path(directory).resolve() == Path(home).resolve() / parent else set()
+        return (
+            {leaf}
+            if Path(directory).resolve() == Path(home).resolve() / parent
+            else set()
+        )
     except (OSError, ValueError):
         return set()
+
 
 # Bitwarden / 1Password secret-value caches and the Photon sidecar auth token, as POSIX paths relative to
 # a home. They sit at its top, where a sandbox can hide a file by path (a writable folder above a hidden
 # file can be renamed). Hermes regenerates them on use, so backups leave them out.
-SECRET_CACHE_FILES = ("bws_cache.json", "bws_cache.enc.json", "op_cache.json", "photon-sidecar.json")
+SECRET_CACHE_FILES = (
+    "bws_cache.json",
+    "bws_cache.enc.json",
+    "op_cache.json",
+    "photon-sidecar.json",
+)
 # Where earlier releases kept the same files, in folders the agent can write. Hermes deletes a copy
 # there unread on first use.
 LEGACY_SECRET_CACHE_PATHS = (
-    "cache/bws_cache.json", "cache/bws_cache.enc.json", "cache/op_cache.json", "runtime/photon-sidecar.json",
+    "cache/bws_cache.json",
+    "cache/bws_cache.enc.json",
+    "cache/op_cache.json",
+    "runtime/photon-sidecar.json",
 )
 # Credential stores for every guard that lists them.
 SECRET_CACHE_STORES = (*SECRET_CACHE_FILES, *LEGACY_SECRET_CACHE_PATHS)
@@ -48,8 +64,14 @@ HOME_ENV_FILES = (".env", ".op.env")
 # Credential trees under a home, as POSIX paths relative to it. Stores resolved by get_hermes_dir()
 # are listed at both the current platforms/... location and the legacy one.
 CREDENTIAL_STORE_DIRS = (
-    "mcp-tokens", "vault", "pairing", "platforms/pairing",
-    "whatsapp/session", "platforms/whatsapp/session", "matrix/store", "platforms/matrix/store",
+    "mcp-tokens",
+    "vault",
+    "pairing",
+    "platforms/pairing",
+    "whatsapp/session",
+    "platforms/whatsapp/session",
+    "matrix/store",
+    "platforms/matrix/store",
     "backend_migration",  # a backend migration's backups: the copy of .env, a hand-started backend's environment
 )
 # Home subpaths the agent must not rewrite with generic file tools or destroy from the shell without a
@@ -63,17 +85,32 @@ CREDENTIAL_STORE_DIRS = (
 # config.yaml, webhook_subscriptions.json) are deliberately NOT here (#45947): read-denied, but the
 # user may ask to edit them.
 HERMES_PROTECTED_SUBPATHS = (
-    "state.db", "sessions", "browser-profile", "webapp", *CREDENTIAL_STORE_DIRS)
+    "state.db",
+    "sessions",
+    "browser-profile",
+    "webapp",
+    *CREDENTIAL_STORE_DIRS,
+)
 # Hermes' own agent state, which a skill's required_credential_files may never mount into a sandbox:
 # skill metadata can be authored inside a remote sandbox and synced back, so honouring it would copy
 # history, config and memories out. A ``terminal.credential_files`` entry (operator config) still can.
 SKILL_UNMOUNTABLE_SUBPATHS = (
-    *HERMES_PROTECTED_SUBPATHS, "config.yaml", "SOUL.md", "memories", "logs", "skills", "cron")
+    *HERMES_PROTECTED_SUBPATHS,
+    "config.yaml",
+    "SOUL.md",
+    "memories",
+    "logs",
+    "skills",
+    "cron",
+)
 
 # The WhatsApp bridge log and its rotated generation, as path parts relative to a home: troubleshooting
 # output that records chat ids and the Signal library's console lines, never needed for a restore (#149860).
 BRIDGE_LOG_PARTS = frozenset(
-    (*parent, name) for parent in (("platforms", "whatsapp"), ("whatsapp",)) for name in ("bridge.log", "bridge.log.1"))
+    (*parent, name)
+    for parent in (("platforms", "whatsapp"), ("whatsapp",))
+    for name in ("bridge.log", "bridge.log.1")
+)
 
 
 def profile_root_entry(parts: tuple[str, ...]) -> str | None:
@@ -89,8 +126,14 @@ def is_proxy_token_path(parts: tuple[str, ...]) -> bool:
     not matched. Case-folded like the profile credential paths: on a case-insensitive filesystem
     ``Profiles/work/PROXY_TOKEN`` IS the token."""
     folded = tuple(part.casefold() for part in parts)
-    name = folded[2] if len(folded) >= 3 and folded[0] == "profiles" else (folded[0] if folded else "")
-    return name == PROXY_TOKEN_FILE or (name.startswith(f".{PROXY_TOKEN_FILE}.") and name.endswith(".tmp"))
+    name = (
+        folded[2]
+        if len(folded) >= 3 and folded[0] == "profiles"
+        else (folded[0] if folded else "")
+    )
+    return name == PROXY_TOKEN_FILE or (
+        name.startswith(f".{PROXY_TOKEN_FILE}.") and name.endswith(".tmp")
+    )
 
 
 def _directory_identity(path: Path) -> tuple[int, int] | None:
@@ -132,4 +175,7 @@ def external_lands_on_proxy_token(target: Path, hermes_root: Path) -> bool:
     token under ``hermes_root`` or under the installation root holding it: a profile's import must
     not replace the default profile's or another profile's token either. The one decision the
     import's plan and every full backup's ``_external/`` files use. Resolution errors propagate."""
-    return any(is_proxy_token_under(target, root) for root in {hermes_root, get_default_hermes_root(home=hermes_root)})
+    return any(
+        is_proxy_token_under(target, root)
+        for root in {hermes_root, get_default_hermes_root(home=hermes_root)}
+    )

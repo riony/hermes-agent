@@ -45,7 +45,9 @@ def list_connections() -> dict:
 
 def _dial(connection_id: object) -> object:
     entry = _call(lambda: store.find_connection(connection_id))
-    return entry and {k: entry.get(k) for k in ("kind", "url", "authMode", "token", "headers")}
+    return entry and {
+        k: entry.get(k) for k in ("kind", "url", "authMode", "token", "headers")
+    }
 
 
 @router.post("/api/gateway-connections")
@@ -98,7 +100,9 @@ async def test_connection(connection_id: str, request: Request) -> dict:
     from hermes_cli.web_routers.gateway_connections_reach import http_error
 
     try:
-        return await probe_connection(connection_id, actor_of(getattr(request.state, "session", None)))
+        return await probe_connection(
+            connection_id, actor_of(getattr(request.state, "session", None))
+        )
     except Exception as exc:
         mapped = http_error(exc)
         if mapped is None:

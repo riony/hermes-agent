@@ -48,20 +48,32 @@ def sessions_mode(load: Callable[[], dict[str, Any]] | None = None) -> str:
     ``config.yaml`` the loader cannot parse is set aside by the loader, which returns defaults: unset."""
     from hermes_cli.config import load_config
     from hermes_cli.config_backend import ConfigBackendUnavailable
+
     try:
         section = (load or load_config)().get("dashboard")
-    except (Exception, ConfigBackendUnavailable):  # health: allow BLE001 -- an unreadable config must never stop the backend's startup
+    except (
+        Exception,
+        ConfigBackendUnavailable,
+    ):  # health: allow BLE001 -- an unreadable config must never stop the backend's startup
         _log.warning("dashboard.sessions unreadable; using legacy", exc_info=True)
         return LEGACY
     value = section.get("sessions") if isinstance(section, dict) else None
     if value is None:
         from hermes_cli.hosting import hosted_by_nous_cloud
+
         return LEGACY if hosted_by_nous_cloud() else GATEWAY
     raw = str(value).strip().lower()
-    if raw in {"false", "off", "no", "0"}:  # YAML reads off/no as false: the way a person turns it off
+    if raw in {
+        "false",
+        "off",
+        "no",
+        "0",
+    }:  # YAML reads off/no as false: the way a person turns it off
         return LEGACY
     if raw not in {LEGACY, GATEWAY}:
-        _log.warning("dashboard.sessions=%r is not gateway or legacy; using legacy", raw)
+        _log.warning(
+            "dashboard.sessions=%r is not gateway or legacy; using legacy", raw
+        )
         return LEGACY
     return raw
 
@@ -72,13 +84,18 @@ def desktop_pool_backend() -> bool:
     keeps today's path. Desktop's SSH backend (``serve --isolated --ssh-session-token-file``, no token
     env var) is relayed like any other standalone process (``process_identity.is_desktop_owned_backend``
     covers both)."""
-    return os.environ.get("HERMES_DESKTOP") == "1" and os.environ.get("HERMES_DASHBOARD_SESSION_TOKEN", "") != ""
+    return (
+        os.environ.get("HERMES_DESKTOP") == "1"
+        and os.environ.get("HERMES_DASHBOARD_SESSION_TOKEN", "") != ""
+    )
 
 
 def _relay_wanted(app: Any) -> bool:
     """The switch says ``gateway``, this process has no session authority of its own and it is not
     a Desktop pool backend."""
-    if getattr(app.state, "session_authority", None) is not None or getattr(app.state, "gateway_runner", None):
+    if getattr(app.state, "session_authority", None) is not None or getattr(
+        app.state, "gateway_runner", None
+    ):
         return False
     return not desktop_pool_backend() and sessions_mode() == GATEWAY
 
@@ -96,6 +113,7 @@ def start_session_relay(app: Any) -> SessionRelay | None:
     if not _relay_wanted(app):
         return None
     from hermes_constants import get_hermes_home
+
     relay = app.state.session_relay = SessionRelay(Path(get_hermes_home()))
     relay.start()
     return relay
@@ -121,17 +139,25 @@ def ticket_subject(identity: dict | None) -> str | None:
     if not identity or not identity.get("user_id"):
         return None
     from gateway.owner_identity import host_owner_subject, principal_subject
+
     # A native grant carries the subject the owner minted (``_session_mutation_context``'s native leg);
     # a sign-in maps through ``principal_subject``.
-    subject = (str(identity["user_id"]) if identity.get("provider") == "local"
-               else principal_subject({key: identity.get(key) for key in ("user_id", "provider", "issuer")}))
+    subject = (
+        str(identity["user_id"])
+        if identity.get("provider") == "local"
+        else principal_subject(
+            {key: identity.get(key) for key in ("user_id", "provider", "issuer")}
+        )
+    )
     return None if subject == host_owner_subject() else subject
 
 
 #: Set around the one dial ``relay`` makes for a client signed in to this dashboard: the ticket minted
 #: inside it tells the gateway so (``gateway.runtime_bootstrap.DASHBOARD_LOGIN``). The keeper's dial
 #: and every other caller of ``dial_gateway`` mint a plain ticket.
-_LOGIN_DIAL: contextvars.ContextVar[bool] = contextvars.ContextVar("session_relay_login_dial", default=False)
+_LOGIN_DIAL: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "session_relay_login_dial", default=False
+)
 
 
 def signed_in(identity: dict | None) -> bool:
@@ -139,8 +165,12 @@ def signed_in(identity: dict | None) -> bool:
     Desktop): not a native grant (provider ``local``: a terminal client or the local Desktop, which
     says so itself), not the server's own embedded TUI child, and not a socket with no verified identity."""
     from hermes_cli.dashboard_auth.ws_tickets import INTERNAL_PROVIDER
-    return bool(identity and identity.get("user_id")
-                and identity.get("provider") not in {None, "", "local", INTERNAL_PROVIDER})
+
+    return bool(
+        identity
+        and identity.get("user_id")
+        and identity.get("provider") not in {None, "", "local", INTERNAL_PROVIDER}
+    )
 
 
 def _reason_text(text: str) -> str:
@@ -175,13 +205,17 @@ async def _dial_with_client_watch(
     early: list[dict] = []
     try:
         while not dial.done():
-            await asyncio.wait({dial, reader} if reader is not None else {dial},
-                               return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(
+                {dial, reader} if reader is not None else {dial},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
             if reader is None or not reader.done():
                 continue
             try:
                 message = reader.result()
-            except Exception:  # health: allow BLE001 -- client socket failed while dialing
+            except (
+                Exception
+            ):  # health: allow BLE001 -- client socket failed while dialing
                 await _settle_dial(dial)
                 return None
             if message["type"] == "websocket.disconnect":
@@ -190,8 +224,11 @@ async def _dial_with_client_watch(
             early.append(message)
             # Stop reading once the buffer is full; any further frames stay in the ASGI receive
             # queue until `_pipe` starts, matching base behavior instead of dropping burst reconnects.
-            reader = (asyncio.create_task(ws.receive())
-                      if not dial.done() and len(early) < _MAX_EARLY_FRAMES else None)
+            reader = (
+                asyncio.create_task(ws.receive())
+                if not dial.done() and len(early) < _MAX_EARLY_FRAMES
+                else None
+            )
         return dial.result(), early, reader
     except GatewayUnavailable:
         await _cancel_task(reader)
@@ -214,15 +251,22 @@ def attach_only_reason(home: Path | None = None) -> str | None:
       home: a profile-launched serve may dial the managed root.
     """
     from hermes_cli.gateway_runtime_attach import windows_service_session
+
     if windows_service_session():
         return "windows_service_session"
     from hermes_constants import get_default_hermes_root, get_managed_system
+
     homes: list[Path | None] = [None]
     if home is not None:
         homes = [Path(home)]
-        with contextlib.suppress(Exception):  # health: allow BLE001 -- an unresolvable root reads only the home itself
+        with contextlib.suppress(
+            Exception
+        ):  # health: allow BLE001 -- an unresolvable root reads only the home itself
             homes.append(Path(get_default_hermes_root(home=home)))
-    if any(get_managed_system(candidate) in {"nixos", "home-manager"} for candidate in homes):
+    if any(
+        get_managed_system(candidate) in {"nixos", "home-manager"}
+        for candidate in homes
+    ):
         return "managed_install"
     return None
 
@@ -238,8 +282,9 @@ _CLIENT_DIAL_S = 10.0
 #: is cut off: a blocking ensure or ticket query cannot be interrupted, only abandoned.
 _CLIENT_DIAL_GRACE_S = 1.0
 #: The monotonic deadline of the client dial running in this context; None for the keeper.
-_DIAL_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar("session_relay_dial_deadline",
-                                                                             default=None)
+_DIAL_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "session_relay_dial_deadline", default=None
+)
 
 
 def _dial_left(cap: float) -> float:
@@ -255,35 +300,59 @@ def _resolve_gateway(home: Path, settle_s: float | None = None, *, start: bool =
     A gateway that is going away or coming up (a restart under a connected client) is waited out, so the
     client's reconnect lands on the next one instead of a refusal. ``settle_s`` (default ``_SETTLE_S``)
     bounds the whole call: each ensure/discover is given the time left."""
-    from hermes_cli.gateway_runtime import (GatewayDiscovery, attachable, discover_gateway_endpoint,
-                                           ensure_gateway_runtime, gateway_profile_home, run_elsewhere_verdict)
+    from hermes_cli.gateway_runtime import (
+        GatewayDiscovery,
+        attachable,
+        discover_gateway_endpoint,
+        ensure_gateway_runtime,
+        gateway_profile_home,
+        run_elsewhere_verdict,
+    )
     from hermes_cli.gateway_lock_repair import lock_decision
-    if (refused := run_elsewhere_verdict(home)) is not None:  # as given: resolving may lead out of the root
+
+    if (
+        refused := run_elsewhere_verdict(home)
+    ) is not None:  # as given: resolving may lead out of the root
         return refused
-    with lock_decision(home):  # one decision for the home asked about and its resolved owner
+    with lock_decision(
+        home
+    ):  # one decision for the home asked about and its resolved owner
         owner_home = gateway_profile_home(home)
         why = attach_only_reason(owner_home)
         deadline = time.monotonic() + (_SETTLE_S if settle_s is None else settle_s)
         while True:
             left = max(deadline - time.monotonic(), 0.5)
             # Sessions only: a user who never started a gateway must not wake its messaging bots or cron.
-            found = (ensure_gateway_runtime(owner_home, timeout=left, idle_exit=True, sessions_only=True)
-                     if why is None and start
-                     else discover_gateway_endpoint(owner_home, timeout=min(left, 5.0)))
-            if attachable(found) or found.state not in {"draining", "starting"} or time.monotonic() >= deadline:
+            found = (
+                ensure_gateway_runtime(
+                    owner_home, timeout=left, idle_exit=True, sessions_only=True
+                )
+                if why is None and start
+                else discover_gateway_endpoint(owner_home, timeout=min(left, 5.0))
+            )
+            if (
+                attachable(found)
+                or found.state not in {"draining", "starting"}
+                or time.monotonic() >= deadline
+            ):
                 break
             time.sleep(0.5)
         if attachable(found) or why is None:
             return found
-        return GatewayDiscovery(found.state, reason_code=f"attach_only_{why}",
-                                detail=f"no running gateway ({found.reason_code or found.state}); start it on this "
-                                       "host the usual way, this process never starts one here")
+        return GatewayDiscovery(
+            found.state,
+            reason_code=f"attach_only_{why}",
+            detail=f"no running gateway ({found.reason_code or found.state}); start it on this "
+            "host the usual way, this process never starts one here",
+        )
 
 
 def _local_owner(found) -> bool:
     """No gateway runs (``absent``) and the only reason none is started is an attach-only rule: this process
     is the home's one session owner right now, exactly as on main, so a socket keeps the in-process path."""
-    return found.state == "absent" and str(found.reason_code or "").startswith("attach_only_")
+    return found.state == "absent" and str(found.reason_code or "").startswith(
+        "attach_only_"
+    )
 
 
 async def dial_gateway(home: Path, subject: str | None, *, start: bool = True):
@@ -292,19 +361,36 @@ async def dial_gateway(home: Path, subject: str | None, *, start: bool = True):
     from websockets.asyncio.client import connect
 
     from gateway.runtime_bootstrap import DASHBOARD_LOGIN
-    from hermes_cli.gateway_client import GATEWAY_WS_PROTOCOL, _session_ticket, gateway_ws_target
+    from hermes_cli.gateway_client import (
+        GATEWAY_WS_PROTOCOL,
+        _session_ticket,
+        gateway_ws_target,
+    )
     from hermes_cli.gateway_runtime import attachable, gateway_profile_home
     from hermes_cli.web_server_boundary import _DESKTOP_ATTACHMENT_WS_MAX_BYTES
 
-    found = await asyncio.to_thread(_resolve_gateway, home, _dial_left(_SETTLE_S), start=start)
+    found = await asyncio.to_thread(
+        _resolve_gateway, home, _dial_left(_SETTLE_S), start=start
+    )
     if not attachable(found):
-        raise GatewayUnavailable(f"gateway_{found.state}:{found.reason_code or 'not_ready'}", found.detail,
-                                 local=_local_owner(found))
+        raise GatewayUnavailable(
+            f"gateway_{found.state}:{found.reason_code or 'not_ready'}",
+            found.detail,
+            local=_local_owner(found),
+        )
     try:
-        ticket = await asyncio.to_thread(_session_ticket, gateway_profile_home(home), found.endpoint,
-                                         scope="host", subject=subject,
-                                         **({"via": DASHBOARD_LOGIN} if _LOGIN_DIAL.get() else {}))
-    except (OSError, ValueError) as exc:  # DiscoveryError/GatewayClientError are ValueErrors
+        ticket = await asyncio.to_thread(
+            _session_ticket,
+            gateway_profile_home(home),
+            found.endpoint,
+            scope="host",
+            subject=subject,
+            **({"via": DASHBOARD_LOGIN} if _LOGIN_DIAL.get() else {}),
+        )
+    except (
+        OSError,
+        ValueError,
+    ) as exc:  # DiscoveryError/GatewayClientError are ValueErrors
         raise GatewayUnavailable("ticket_unavailable", type(exc).__name__) from exc
     url, protocols = gateway_ws_target(found.endpoint, ticket)
     try:
@@ -313,17 +399,29 @@ async def dial_gateway(home: Path, subject: str | None, *, start: bool = True):
         # No keepalive ping on this loopback hop (#164247): the gateway answers pings on its agent
         # event loop, which a long tool call can hold past one 20 s cycle, and a single missed pong
         # would drop a healthy relayed socket. A dead local gateway still ends TCP with FIN/RST.
-        gateway = await connect(url, subprotocols=protocols, open_timeout=max(_dial_left(10.0), 0.5), proxy=None,
-                                max_size=_DESKTOP_ATTACHMENT_WS_MAX_BYTES,
-                                ping_interval=None, ping_timeout=None)
-    except (OSError, TimeoutError, ValueError) as exc:  # InvalidHandshake is neither: caught below
+        gateway = await connect(
+            url,
+            subprotocols=protocols,
+            open_timeout=max(_dial_left(10.0), 0.5),
+            proxy=None,
+            max_size=_DESKTOP_ATTACHMENT_WS_MAX_BYTES,
+            ping_interval=None,
+            ping_timeout=None,
+        )
+    except (
+        OSError,
+        TimeoutError,
+        ValueError,
+    ) as exc:  # InvalidHandshake is neither: caught below
         raise GatewayUnavailable("dial_failed", type(exc).__name__) from exc
     except Exception as exc:  # health: allow BLE001 -- websockets handshake refusals (403, 1013) have no common base
         raise GatewayUnavailable("dial_refused", type(exc).__name__) from exc
     if gateway.subprotocol != GATEWAY_WS_PROTOCOL:
         await gateway.close()
         raise GatewayUnavailable("protocol_mismatch")
-    gateway.hermes_api_origin = found.endpoint.api_origin  # a display ticket it mints is dialed here
+    gateway.hermes_api_origin = (
+        found.endpoint.api_origin
+    )  # a display ticket it mints is dialed here
     return gateway
 
 
@@ -333,17 +431,23 @@ async def _client_dial(home: Path, subject: str | None):
     gateway socket it opened in the race), so the client reads a 4513 before its readiness wait ends."""
     token = _DIAL_DEADLINE.set(time.monotonic() + _CLIENT_DIAL_S)
     try:
-        dial = asyncio.create_task(dial_gateway(home, subject))  # the task copies the deadline
+        dial = asyncio.create_task(
+            dial_gateway(home, subject)
+        )  # the task copies the deadline
     finally:
         _DIAL_DEADLINE.reset(token)
     try:
-        done, _ = await asyncio.wait({dial}, timeout=_CLIENT_DIAL_S + _CLIENT_DIAL_GRACE_S)
+        done, _ = await asyncio.wait(
+            {dial}, timeout=_CLIENT_DIAL_S + _CLIENT_DIAL_GRACE_S
+        )
     except BaseException:
         await asyncio.shield(_settle_dial(dial))
         raise
     if not done:
         await _settle_dial(dial)
-        raise GatewayUnavailable("dial_timeout", f"no gateway answer within {_CLIENT_DIAL_S:g} s")
+        raise GatewayUnavailable(
+            "dial_timeout", f"no gateway answer within {_CLIENT_DIAL_S:g} s"
+        )
     return dial.result()
 
 
@@ -359,13 +463,33 @@ async def _client_dial(home: Path, subject: str | None):
 #   ``request_id``, ``source: desktop`` -> ``gui``;
 # - ``session.resume`` with ``lazy``: dropped, the transcript is returned (``omit_messages: false``);
 # - ``session.activate`` (a legacy-only verb): ``session.resume`` of the same session.
-_SHAPE_METHODS = ("prompt.submit", "session.create", "session.resume", "session.activate")
+_SHAPE_METHODS = (
+    "prompt.submit",
+    "session.create",
+    "session.resume",
+    "session.activate",
+)
 
 
 def _create_params(params: dict) -> dict:
-    out = {key: value for key, value in params.items()
-           if key not in {"close_on_disconnect", "cols", "reasoning_effort", "fast", "room_plumbing", "idempotency_key"}}
-    if isinstance(params.get("reasoning_effort"), str) and params["reasoning_effort"] and "reasoning" not in out:
+    out = {
+        key: value
+        for key, value in params.items()
+        if key
+        not in {
+            "close_on_disconnect",
+            "cols",
+            "reasoning_effort",
+            "fast",
+            "room_plumbing",
+            "idempotency_key",
+        }
+    }
+    if (
+        isinstance(params.get("reasoning_effort"), str)
+        and params["reasoning_effort"]
+        and "reasoning" not in out
+    ):
         out["reasoning"] = params["reasoning_effort"]
     if "service_tier" not in out and isinstance(params.get("fast"), bool):
         out["service_tier"] = "priority" if params["fast"] else "normal"
@@ -384,6 +508,7 @@ def fix_up_old_shape(frame: str) -> str:
     if not any(f'"{method}"' in frame for method in _SHAPE_METHODS):
         return frame  # the cheap test first: frames can be attachment-sized
     import json
+
     try:
         request = json.loads(frame)
     except ValueError:
@@ -392,15 +517,23 @@ def fix_up_old_shape(frame: str) -> str:
     if not isinstance(params, dict):
         return frame
     method = request.get("method")
-    if method == "prompt.submit" and not params.get("submission_id") and not params.get("input_id"):
+    if (
+        method == "prompt.submit"
+        and not params.get("submission_id")
+        and not params.get("input_id")
+    ):
         import uuid
+
         params = {**params, "submission_id": f"relay-{uuid.uuid4()}"}
     elif method == "session.create":
         if (fixed := _create_params(params)) == params:
             return frame  # already the gateway's shape (current Desktop, the Webapp, mobile)
         params = fixed
     elif method == "session.resume" and "lazy" in params:
-        params = {**{k: v for k, v in params.items() if k != "lazy"}, "omit_messages": False}
+        params = {
+            **{k: v for k, v in params.items() if k != "lazy"},
+            "omit_messages": False,
+        }
     elif method == "session.activate":
         request = {**request, "method": "session.resume"}
         params = {k: v for k, v in params.items() if k in {"session_id", "profile"}}
@@ -414,34 +547,58 @@ class SessionRelay:
 
     def __init__(self, home: Path):
         self.home = home
-        self._state: dict[str, Any] = {"mode": GATEWAY, "state": "starting", "reason": None, "detail": None,
-                                       "since": time.time()}
+        self._state: dict[str, Any] = {
+            "mode": GATEWAY,
+            "state": "starting",
+            "reason": None,
+            "detail": None,
+            "since": time.time(),
+        }
         self._keeper: asyncio.Task | None = None
         self._local_sockets = 0
         from hermes_cli.web_server_display_relay import DisplayAdmissions
+
         #: Each display ticket a relayed ``/api/ws`` received: its gateway and browser credential.
         self.display_admissions = DisplayAdmissions()
 
     def snapshot(self) -> dict[str, Any]:
         """For ``/api/status``: bounded codes only; the detail (paths, remedies) stays in the log."""
-        return {**{key: value for key, value in self._state.items() if key != "detail"},
-                "local_sockets": self._local_sockets}
+        return {
+            **{key: value for key, value in self._state.items() if key != "detail"},
+            "local_sockets": self._local_sockets,
+        }
 
-    def _note(self, reason: str | None, detail: str | None = None, state: str | None = None) -> None:
+    def _note(
+        self, reason: str | None, detail: str | None = None, state: str | None = None
+    ) -> None:
         state = state or ("ready" if reason is None else "unavailable")
         if (state, reason) != (self._state["state"], self._state["reason"]):
             if reason is None:
                 _log.info("session relay: gateway reachable for %s", self.home)
             elif state == "local":
-                _log.warning("session relay: no gateway may be started here and none is running (%s); chats run "
-                             "in this process until one is up", reason)
+                _log.warning(
+                    "session relay: no gateway may be started here and none is running (%s); chats run "
+                    "in this process until one is up",
+                    reason,
+                )
             else:
-                _log.warning("session relay: gateway unavailable for %s: %s%s", self.home, reason,
-                             f" ({detail})" if detail else "")
-            self._state.update(state=state, reason=reason, detail=detail and str(detail)[:500], since=time.time())
+                _log.warning(
+                    "session relay: gateway unavailable for %s: %s%s",
+                    self.home,
+                    reason,
+                    f" ({detail})" if detail else "",
+                )
+            self._state.update(
+                state=state,
+                reason=reason,
+                detail=detail and str(detail)[:500],
+                since=time.time(),
+            )
 
     def start(self) -> None:
-        self._keeper = asyncio.create_task(self._keep_gateway(), name="session-relay-keeper")
+        self._keeper = asyncio.create_task(
+            self._keep_gateway(), name="session-relay-keeper"
+        )
 
     async def stop(self) -> None:
         if self._keeper is not None:
@@ -456,6 +613,7 @@ class SessionRelay:
         discovery only: a gateway the user stopped is not started again for the keeper, only when a
         client's own socket dials (``relay``)."""
         from websockets.exceptions import ConnectionClosed
+
         delay, start = 1.0, True
         while True:
             try:
@@ -477,12 +635,17 @@ class SessionRelay:
             self._note(None)
             try:
                 with contextlib.suppress(ConnectionClosed):
-                    async for _frame in gateway:  # drained, so the gateway never sees a stalled peer
+                    async for (
+                        _frame
+                    ) in gateway:  # drained, so the gateway never sees a stalled peer
                         pass
             finally:
                 with contextlib.suppress(Exception):
                     await asyncio.shield(gateway.close())
-            _log.info("session relay: gateway socket closed (code=%s); redialing", gateway.close_code)
+            _log.info(
+                "session relay: gateway socket closed (code=%s); redialing",
+                gateway.close_code,
+            )
             await asyncio.sleep(1.0)
 
     def _is_launch_home(self, home: Path) -> bool:
@@ -494,6 +657,7 @@ class SessionRelay:
         from fastapi import HTTPException
 
         from hermes_cli.web_server_profiles import _resolve_profile_dir
+
         try:
             return Path(_resolve_profile_dir(profile))
         except HTTPException as exc:  # an unknown or invalid name
@@ -508,7 +672,9 @@ class SessionRelay:
             # lives under, which a symlinked profile's resolved target would lose.
             ticket_home = Path(raw_ticket_home)
             if query_home is not None and query_home.resolve() != ticket_home.resolve():
-                raise TicketProfileMismatch(f"ticket profile mismatch for profile={profile!r}")
+                raise TicketProfileMismatch(
+                    f"ticket profile mismatch for profile={profile!r}"
+                )
             return ticket_home
         return query_home if query_home is not None else self.home
 
@@ -519,6 +685,7 @@ class SessionRelay:
         sibling-profile ticket, which standalone in-process has no authority to serve).
         """
         from hermes_cli.gateway_runtime import gateway_profile_home
+
         if attach_only_reason(gateway_profile_home(home)) is None:
             return False
         found = await asyncio.to_thread(_resolve_gateway, home, 0.0)
@@ -529,8 +696,12 @@ class SessionRelay:
         if ticket_home and not is_launch:
             await ws.close(code=1013)
             return True
-        if is_launch:  # a named profile's fallback is its own, not the launch home's status
-            self._note(f"gateway_{found.state}:{found.reason_code}", found.detail, "local")
+        if (
+            is_launch
+        ):  # a named profile's fallback is its own, not the launch home's status
+            self._note(
+                f"gateway_{found.state}:{found.reason_code}", found.detail, "local"
+            )
         if ticket_home:
             ws._hermes_ticket_profile_home = None
         self._local_sockets += 1  # live in-process sockets, released when each one ends
@@ -540,7 +711,9 @@ class SessionRelay:
             self._local_sockets -= 1
         return True
 
-    async def relay(self, ws: Any, identity: dict | None, subprotocol: str | None, local=None) -> None:
+    async def relay(
+        self, ws: Any, identity: dict | None, subprotocol: str | None, local=None
+    ) -> None:
         """Accept the client, dial the gateway for its profile and pipe frames both ways until either
         end closes; the closing end's code is passed to the other. ``local``: the in-process path (an
         awaitable factory), taken instead when no gateway runs and none may be started here."""
@@ -558,7 +731,11 @@ class SessionRelay:
         except GatewayUnavailable as exc:
             home, home_error = None, exc
 
-        if local is not None and home is not None and await self._try_local_fallback(ws, home, local):
+        if (
+            local is not None
+            and home is not None
+            and await self._try_local_fallback(ws, home, local)
+        ):
             return
         await (ws.accept(subprotocol=subprotocol) if subprotocol else ws.accept())
         is_launch = home is not None and self._is_launch_home(home)
@@ -568,38 +745,54 @@ class SessionRelay:
             # The dial runs as a task, which copies this context when it is created.
             login = _LOGIN_DIAL.set(signed_in(identity))
             try:
-                dialed = await _dial_with_client_watch(ws, home, ticket_subject(identity))
+                dialed = await _dial_with_client_watch(
+                    ws, home, ticket_subject(identity)
+                )
             finally:
                 _LOGIN_DIAL.reset(login)
         except GatewayUnavailable as exc:
             if is_launch:
                 self._note(exc.reason, exc.detail)
             else:
-                _log.warning("session relay: refused profile=%s: %s",
-                             ws.query_params.get("profile") or home or "unknown", exc)
+                _log.warning(
+                    "session relay: refused profile=%s: %s",
+                    ws.query_params.get("profile") or home or "unknown",
+                    exc,
+                )
             with contextlib.suppress(Exception):
-                await ws.close(code=CLOSE_GATEWAY_UNAVAILABLE, reason=_reason_text(f"gateway_unavailable: {exc.reason}"))
+                await ws.close(
+                    code=CLOSE_GATEWAY_UNAVAILABLE,
+                    reason=_reason_text(f"gateway_unavailable: {exc.reason}"),
+                )
             return
         if dialed is None:
             return
         (gateway, early, reader), dialed = dialed, None
         if is_launch:
             self._note(None)
-        watch = self.display_admissions.watch(getattr(gateway, "hermes_api_origin", None), admitted)
+        watch = self.display_admissions.watch(
+            getattr(gateway, "hermes_api_origin", None), admitted
+        )
         try:
             # The pipe owns the early frames and the pending read from here: an upload forwarded from
             # either is not held for the life of the socket.
-            pipe, reader = self._pipe(ws, gateway, watch, early=early, reader=reader), None
+            pipe, reader = (
+                self._pipe(ws, gateway, watch, early=early, reader=reader),
+                None,
+            )
             await pipe
         finally:
             await _cancel_task(reader)
-            with contextlib.suppress(Exception):  # cancelled mid-pipe (shutdown): never leak the gateway socket
+            with contextlib.suppress(
+                Exception
+            ):  # cancelled mid-pipe (shutdown): never leak the gateway socket
                 await asyncio.shield(gateway.close())
 
     async def relay_display(self, ws: Any, ticket: str) -> None:
         """The accepted ``/api/display/ws`` viewer piped to the gateway that minted ``ticket``
         (``web_server_display_relay``)."""
         from hermes_cli.web_server_display_relay import relay_display
+
         await relay_display(self, ws, ticket)
 
     async def _pipe(
@@ -614,7 +807,10 @@ class SessionRelay:
         from websockets.exceptions import ConnectionClosed
 
         from hermes_cli.web_server_session_relay_prompts import OldPromptWire
-        prompts = OldPromptWire()  # an older client's approval / clarify prompts, both ways
+
+        prompts = (
+            OldPromptWire()
+        )  # an older client's approval / clarify prompts, both ways
         ws_send_lock = asyncio.Lock()
         pending, reader = reader, None
         backlog = early if early is not None else []
@@ -627,9 +823,13 @@ class SessionRelay:
             read, so its code and reason are kept when that read comes within the grace window."""
             loop = asyncio.get_running_loop()
             deadline = loop.time() + _CLOSE_GRACE_S
-            with contextlib.suppress(Exception):  # the window ran out, or the read failed as well
+            with contextlib.suppress(
+                Exception
+            ):  # the window ran out, or the read failed as well
                 while (left := deadline - loop.time()) > 0:
-                    if (msg := await asyncio.wait_for(ws.receive(), left))["type"] == "websocket.disconnect":
+                    if (msg := await asyncio.wait_for(ws.receive(), left))[
+                        "type"
+                    ] == "websocket.disconnect":
                         return client_close(msg)
             return "relay", 1011, type(exc).__name__
 
@@ -641,7 +841,10 @@ class SessionRelay:
                 if backlog:
                     msg = backlog.pop(0)
                 elif pending is not None:
-                    msg, pending = await pending, None  # dropped once read: a finished task keeps its result
+                    msg, pending = (
+                        await pending,
+                        None,
+                    )  # dropped once read: a finished task keeps its result
                 else:
                     msg = await ws.receive()
                 if msg["type"] == "websocket.disconnect":
@@ -655,7 +858,9 @@ class SessionRelay:
                         try:
                             async with ws_send_lock:
                                 await ws.send_text(reply)
-                        except Exception as exc:  # health: allow BLE001 -- the client leg broke
+                        except (
+                            Exception
+                        ) as exc:  # health: allow BLE001 -- the client leg broke
                             return await client_close_or_relay(exc)
                     if data is None:
                         continue
@@ -664,20 +869,35 @@ class SessionRelay:
                 if data is None:
                     continue
                 try:
-                    await gateway.send(data)  # waits while the gateway's socket is backed up
+                    await gateway.send(
+                        data
+                    )  # waits while the gateway's socket is backed up
                 except ConnectionClosed:
-                    return "gateway", gateway.close_code or 1006, gateway.close_reason or ""
+                    return (
+                        "gateway",
+                        gateway.close_code or 1006,
+                        gateway.close_reason or "",
+                    )
 
         async def gateway_to_client() -> tuple[str, int, str]:
             with contextlib.suppress(ConnectionClosed):
-                async for data in gateway:  # not read again until the client took the last frame
-                    if isinstance(data, str) and (data := prompts.to_client(data)) is None:
+                async for (
+                    data
+                ) in gateway:  # not read again until the client took the last frame
+                    if (
+                        isinstance(data, str)
+                        and (data := prompts.to_client(data)) is None
+                    ):
                         continue
                     if watch is not None and isinstance(data, str):
                         watch.reply(data)
                     try:
                         async with ws_send_lock:
-                            await (ws.send_text(data) if isinstance(data, str) else ws.send_bytes(data))
+                            await (
+                                ws.send_text(data)
+                                if isinstance(data, str)
+                                else ws.send_bytes(data)
+                            )
                     except Exception as exc:  # health: allow BLE001 -- the client leg broke, not the gateway's
                         return "relay", 1011, type(exc).__name__
             return "gateway", gateway.close_code or 1006, gateway.close_reason or ""
@@ -688,12 +908,18 @@ class SessionRelay:
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             # Both may finish together (the client echoed the gateway's close): the gateway's end wins.
-            side, code, reason = (to_client if to_client in done else to_gateway).result()
+            side, code, reason = (
+                to_client if to_client in done else to_gateway
+            ).result()
             if side == "relay":
                 # A send to the client failed: a client closing on its own reports disconnect on its next read.
                 if not to_gateway.done():
                     await asyncio.wait({to_gateway}, timeout=_CLOSE_GRACE_S)
-                if to_gateway.done() and not to_gateway.cancelled() and to_gateway.exception() is None:
+                if (
+                    to_gateway.done()
+                    and not to_gateway.cancelled()
+                    and to_gateway.exception() is None
+                ):
                     if (client := to_gateway.result())[0] == "client":
                         side, code, reason = client
         except Exception as exc:  # health: allow BLE001 -- a broken pipe (client read failed) closes both ends
@@ -703,10 +929,16 @@ class SessionRelay:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await _cancel_task(pending)
-        sendable = code if code not in _UNSENDABLE else (1000 if side == "client" else CLOSE_GATEWAY_LOST)
+        sendable = (
+            code
+            if code not in _UNSENDABLE
+            else (1000 if side == "client" else CLOSE_GATEWAY_LOST)
+        )
         _log.debug("session relay: %s closed code=%s", side, code)
         with contextlib.suppress(Exception):
-            await gateway.close(code=sendable if side == "client" else 1000, reason=_reason_text(reason))
+            await gateway.close(
+                code=sendable if side == "client" else 1000, reason=_reason_text(reason)
+            )
         if side != "client":
             with contextlib.suppress(Exception):
                 await ws.close(code=sendable, reason=_reason_text(reason))

@@ -140,9 +140,23 @@ from utils import (
 # portal OAuth client (``dashboard.oauth``) and Web Access listener, and the container's scheduler and
 # session caps. Keep this ONE list: the import, its docs and the Desktop confirmation name this set.
 HOST_CONFIG_KEYS = (
-    "model", "providers", "fallback_providers", "fallback", "auxiliary", "nous", "auth",
-    "web", "image_gen", "video_gen", "tts", "stt", "dashboard", "webapp", "cron",
-    "max_concurrent_sessions", "max_live_sessions",
+    "model",
+    "providers",
+    "fallback_providers",
+    "fallback",
+    "auxiliary",
+    "nous",
+    "auth",
+    "web",
+    "image_gen",
+    "video_gen",
+    "tts",
+    "stt",
+    "dashboard",
+    "webapp",
+    "cron",
+    "max_concurrent_sessions",
+    "max_live_sessions",
 )
 
 _SHARED_NOUS_STORE = ("shared", "nous_auth.json")
@@ -152,11 +166,21 @@ _HOST_ROOT_FILES = frozenset({"install_id"})
 # host's Web Access, like the ``webapp`` config section.
 _HOST_ROOT_DIRS = frozenset({"webapp"})
 # Written by the host's running services, so a replace leaves them.
-_RUNTIME_ENTRIES = frozenset({
-    "logs", "state", "runtime", ".local", "spawn-ledger.json", "channel_directory.json",
-    "gateway-starts.log", "plugin-update-checks",
-})
-_RUNTIME_FILES = frozenset({("cron", "ticker_last_success"), ("cron", "ticker_heartbeat")})
+_RUNTIME_ENTRIES = frozenset(
+    {
+        "logs",
+        "state",
+        "runtime",
+        ".local",
+        "spawn-ledger.json",
+        "channel_directory.json",
+        "gateway-starts.log",
+        "plugin-update-checks",
+    }
+)
+_RUNTIME_FILES = frozenset(
+    {("cron", "ticker_last_success"), ("cron", "ticker_heartbeat")}
+)
 # A skill's or plugin's own *.lock is content; every other lock file is a kernel-lock inode that
 # other processes hold, never restored or removed.
 _CONTENT_TREES = frozenset({"skills", "plugins"})
@@ -166,7 +190,9 @@ _ROOT_HOST_FILES = frozenset({("config.yaml",), (".env",), ("auth.json",)})
 # carries them. A replace never removes these root entries; the archive's own copies still land.
 # Hermes' own root dot-files (credentials, CLI history) are agent files and are replaced as usual.
 _HOME_ENTRIES = frozenset({"workspace", "home"})
-_AGENT_DOTFILES = frozenset({*HOME_ENV_FILES, ".anthropic_oauth.json", ".hermes_history"})
+_AGENT_DOTFILES = frozenset(
+    {*HOME_ENV_FILES, ".anthropic_oauth.json", ".hermes_history"}
+)
 _DB_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal")
 
 # The line the dashboard's action status reads the undo point from.
@@ -182,7 +208,9 @@ _EXTERNAL = "_external/"
 _NOUS = "nous"
 
 
-def merge_config(archive_cfg: dict[str, Any], host_cfg: dict[str, Any]) -> dict[str, Any]:
+def merge_config(
+    archive_cfg: dict[str, Any], host_cfg: dict[str, Any]
+) -> dict[str, Any]:
     merged = dict(archive_cfg)
     for key in HOST_CONFIG_KEYS:
         if key in host_cfg:
@@ -192,7 +220,9 @@ def merge_config(archive_cfg: dict[str, Any], host_cfg: dict[str, Any]) -> dict[
     return merged
 
 
-def merge_auth(archive_store: dict[str, Any], host_store: dict[str, Any]) -> dict[str, Any]:
+def merge_auth(
+    archive_store: dict[str, Any], host_store: dict[str, Any]
+) -> dict[str, Any]:
     """The archive's auth store with the destination's Nous Portal sign-in in place of its own."""
     merged = copy.deepcopy(archive_store)
     for section in ("providers", "credential_pool"):
@@ -213,7 +243,9 @@ def merge_auth(archive_store: dict[str, Any], host_store: dict[str, Any]) -> dic
 
 def _yaml_map(raw: bytes, what: str) -> dict[str, Any]:
     text = raw.decode("utf-8-sig")
-    data = yaml.safe_load(text) if text.strip() else None  # config-reader: ok — raw keep-host merge of one file
+    data = (
+        yaml.safe_load(text) if text.strip() else None
+    )  # config-reader: ok — raw keep-host merge of one file
     if data is not None and not isinstance(data, dict):
         raise ValueError(f"{what} is not a mapping")
     return dict(data or {})
@@ -239,7 +271,9 @@ def _home_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _is_auth_store(parts: tuple[str, ...]) -> bool:
-    return parts == ("auth.json",) or (len(parts) == 3 and parts[0] == "profiles" and parts[2] == "auth.json")
+    return parts == ("auth.json",) or (
+        len(parts) == 3 and parts[0] == "profiles" and parts[2] == "auth.json"
+    )
 
 
 def kept_summary(root: Path) -> list[str]:
@@ -250,11 +284,15 @@ def kept_summary(root: Path) -> list[str]:
     except (OSError, ValueError) as exc:
         return [f"  (this agent's settings could not be read: {exc})"]
     env = _live(root / ".env").decode("utf-8-sig", "replace")
-    names = sorted({n for n in map(_env_name, env.splitlines()) if n and host_env_key(n)})
+    names = sorted(
+        {n for n in map(_env_name, env.splitlines()) if n and host_env_key(n)}
+    )
     signed_in = _NOUS in (store.get("providers") or {})
-    return [f"  config.yaml: {', '.join(k for k in HOST_CONFIG_KEYS if k in cfg) or '(none set here)'}",
-            f"  .env: {', '.join(names) or '(none set here)'}",
-            f"  auth.json: {'its Nous Portal sign-in' if signed_in else '(not signed in to Nous Portal)'}"]
+    return [
+        f"  config.yaml: {', '.join(k for k in HOST_CONFIG_KEYS if k in cfg) or '(none set here)'}",
+        f"  .env: {', '.join(names) or '(none set here)'}",
+        f"  auth.json: {'its Nous Portal sign-in' if signed_in else '(not signed in to Nous Portal)'}",
+    ]
 
 
 @contextmanager
@@ -270,19 +308,30 @@ def _generated_identity(target: Path):
         staged.unlink(missing_ok=True)
 
 
-def _merge_auth_store(target: Path, archive: dict[str, Any], publish_archive: Optional[Callable[[Path], None]],
-                      *, profile: bool = False) -> None:
+def _merge_auth_store(
+    target: Path,
+    archive: dict[str, Any],
+    publish_archive: Optional[Callable[[Path], None]],
+    *,
+    profile: bool = False,
+) -> None:
     """``merge_auth`` against the live store under its lock, written by the auth store's writer;
     ``publish_archive`` writes the archive's own bytes when the merge changes nothing (an undo)."""
     store = _auth_restore_target(target)
     if store is None:
-        raise OSError("auth.json is hard-linked or cannot be resolved; it was left as it is")
+        raise OSError(
+            "auth.json is hard-linked or cannot be resolved; it was left as it is"
+        )
     with _auth_store_lock(target_path=store):
         merged = merge_auth(archive, _load_auth_store(store) if store.exists() else {})
         if publish_archive is not None and merged == archive:
             publish_archive(store)
         else:
-            with _generated_identity(store) if profile and not store.exists() else nullcontext(store) as dest:
+            with (
+                _generated_identity(store)
+                if profile and not store.exists()
+                else nullcontext(store) as dest
+            ):
                 _save_auth_store(merged, target_path=dest)
 
 
@@ -291,9 +340,17 @@ class KeepHostImport:
     plus :meth:`begin` (before the first write) and :meth:`finish` (after the last), all under the
     import's reservation."""
 
-    def __init__(self, root: Path, members: list[str], prefix: str, source: Path, external: Mapping[str, Path],
-                 zf: zipfile.ZipFile, messaging_off: bool = False,
-                 routines_paused: bool = False):
+    def __init__(
+        self,
+        root: Path,
+        members: list[str],
+        prefix: str,
+        source: Path,
+        external: Mapping[str, Path],
+        zf: zipfile.ZipFile,
+        messaging_off: bool = False,
+        routines_paused: bool = False,
+    ):
         self.root, self.source = root, source.resolve()
         # ``--messaging-off``: the bot names switched off, per home, in archive order.
         self.messaging_off = messaging_off
@@ -310,7 +367,9 @@ class KeepHostImport:
         self.rels: set[str] = set()
         self.profiles: set[str] = set()
         self.published_identities: set[str] = set()
-        self.external = dict(external)  # undo name -> where an ``_external/`` member is written
+        self.external = dict(
+            external
+        )  # undo name -> where an ``_external/`` member is written
         self.undo: Optional[Path] = None
         # The restore's error list (shared with ``run_import``) and the profiles to remove after it.
         self.errors: list[str] = []
@@ -319,11 +378,20 @@ class KeepHostImport:
             if member.startswith(_EXTERNAL):
                 continue
             try:
-                parts = normalize_archive_parts(member[len(prefix):] if prefix and member.startswith(prefix) else member)
+                parts = normalize_archive_parts(
+                    member[len(prefix) :]
+                    if prefix and member.startswith(prefix)
+                    else member
+                )
             except ValueError:
                 continue  # reported by the import as a blocked traversal
             self.rels.add("/".join(parts))
-            if len(parts) >= 3 and parts[0] == "profiles" and not parts[1].startswith(".") and not self.skips(tuple(parts)):
+            if (
+                len(parts) >= 3
+                and parts[0] == "profiles"
+                and not parts[1].startswith(".")
+                and not self.skips(tuple(parts))
+            ):
                 self.profiles.add(parts[1])
             if messaging_off and _home_parts(tuple(parts)) == (".env",):
                 self.env_members.setdefault(root.joinpath(*parts), []).append(member)
@@ -331,10 +399,18 @@ class KeepHostImport:
                 label = f"profile {parts[1]}" if parts[0] == "profiles" else "root"
                 self.legacy_members.add(member)
                 self.legacy_flags[label] = _legacy_flags(zf.read(member))
-        self.new_dirs = {root / "profiles" / n for n in self.profiles if not (root / "profiles" / n).exists()}
+        self.new_dirs = {
+            root / "profiles" / n
+            for n in self.profiles
+            if not (root / "profiles" / n).exists()
+        }
         before, introduced, pending = _undo_profiles(zf, prefix)
         # Absence from the snapshot alone says nothing about who added a profile later.
-        self.created = (_profile_names(root) & introduced) - before - self.profiles if introduced else set()
+        self.created = (
+            (_profile_names(root) & introduced) - before - self.profiles
+            if introduced
+            else set()
+        )
         self.created.update(_partial_profiles(root, pending) - before - self.profiles)
         # Where HOME is the Hermes home (the Cloud image), external files land inside it.
         base = root.resolve()
@@ -344,10 +420,14 @@ class KeepHostImport:
 
     def homes(self) -> list[Path]:
         """Every profile home the import writes into or removes, reserved for the whole import."""
-        return [self.root / "profiles" / name for name in sorted(self.profiles | self.created)]
+        return [
+            self.root / "profiles" / name
+            for name in sorted(self.profiles | self.created)
+        ]
 
     def around(self, restore: Callable[..., tuple]) -> Callable[..., tuple]:
         """``restore`` with this policy: the undo point first, the replace after the last write."""
+
         def run(zf, members, *args, **kwargs):
             self.begin()
             token = _before_member_publish.set(self._record_pending)
@@ -366,18 +446,27 @@ class KeepHostImport:
             finally:
                 _before_member_publish.reset(token)
             return result
+
         return run
 
     def refuse_linked_folders(self) -> None:
         """Every folder the archive writes into must be a real folder of this home: through a link the
         restore would land elsewhere, and a backup never carries what is behind one."""
-        folders = {Path(rel).parent for rel in self.rels} | {Path("profiles", name, "x") for name in self.created}
-        if self.profiles or self.created:  # tombstones are written and cleared outside the profile home
+        folders = {Path(rel).parent for rel in self.rels} | {
+            Path("profiles", name, "x") for name in self.created
+        }
+        if (
+            self.profiles or self.created
+        ):  # tombstones are written and cleared outside the profile home
             folders.add(Path("profiles", ".deleted"))
-        for folder in {Path(*f.parts[:n]) for f in folders for n in range(1, len(f.parts) + 1)}:
+        for folder in {
+            Path(*f.parts[:n]) for f in folders for n in range(1, len(f.parts) + 1)
+        }:
             if _is_link_path(self.root / folder):
-                raise KeepHostRefused(f"{folder.as_posix()} is a linked folder; nothing was restored. "
-                                      "Replace the link with a real folder, or import without --keep-host")
+                raise KeepHostRefused(
+                    f"{folder.as_posix()} is a linked folder; nothing was restored. "
+                    "Replace the link with a real folder, or import without --keep-host"
+                )
 
     def _marker(self) -> Path:
         return self.root / "backups" / UNFINISHED_MARKER
@@ -388,38 +477,66 @@ class KeepHostImport:
         except (OSError, ValueError):
             return None
         # Undoing the unfinished import itself takes a fresh undo point of the half-restored agent.
-        if not undo.name.startswith(_UNDO_PREFIX) or undo.resolve() == self.source or not zipfile.is_zipfile(undo):
+        if (
+            not undo.name.startswith(_UNDO_PREFIX)
+            or undo.resolve() == self.source
+            or not zipfile.is_zipfile(undo)
+        ):
             return None
         return undo
 
     def begin(self) -> None:
         """Take the undo point (or reuse an unfinished import's, adding the files outside the home this
         run replaces that it lacks) and mark the import unfinished."""
-        for name in sorted(self.profiles):  # as ``profile create`` does: an unfinished delete is not replaced
+        for name in sorted(
+            self.profiles
+        ):  # as ``profile create`` does: an unfinished delete is not replaced
             if named_profile_delete_incomplete(self.root / "profiles" / name):
-                raise KeepHostRefused(f"profiles/{name} is still being deleted, or its delete was interrupted; "
-                                      "nothing was restored. Finish that delete, then try again")
+                raise KeepHostRefused(
+                    f"profiles/{name} is still being deleted, or its delete was interrupted; "
+                    "nothing was restored. Finish that delete, then try again"
+                )
         reused = self._unfinished_undo()
         try:
             self.before = _profile_names(self.root)
             verified = set()
             if reused:
                 with zipfile.ZipFile(reused) as previous:
-                    verified = _partial_profiles(self.root, _undo_profiles(previous, "")[2])
-            self.undo = (_extend_undo_point(reused, self.external, verified & self.before) if reused
-                         else create_undo_point(self.root, self.external, self.before, {
-                             h.name: _directory_receipt(h) for h in self.new_dirs
-                             if f"profile {h.name}" in self.legacy_flags and h.is_dir()}))
+                    verified = _partial_profiles(
+                        self.root, _undo_profiles(previous, "")[2]
+                    )
+            self.undo = (
+                _extend_undo_point(reused, self.external, verified & self.before)
+                if reused
+                else create_undo_point(
+                    self.root,
+                    self.external,
+                    self.before,
+                    {
+                        h.name: _directory_receipt(h)
+                        for h in self.new_dirs
+                        if f"profile {h.name}" in self.legacy_flags and h.is_dir()
+                    },
+                )
+            )
             if self.undo is not None:
                 atomic_write_text(self._marker(), str(self.undo), mode=0o600)
         except OSError as exc:
-            raise KeepHostRefused(f"could not back up this agent first (the undo point): {exc}; "
-                                  "nothing was restored") from exc
+            raise KeepHostRefused(
+                f"could not back up this agent first (the undo point): {exc}; "
+                "nothing was restored"
+            ) from exc
         if self.undo is None:
-            raise KeepHostRefused("could not back up this agent first (the undo point); nothing was restored")
+            raise KeepHostRefused(
+                "could not back up this agent first (the undo point); nothing was restored"
+            )
         if reused:
-            print("  An earlier transfer into this agent did not finish; its undo point still applies.")
-        print(f"{UNDO_POINT_LINE}{self.undo}\n  To put this agent back: hermes import {self.undo} --force --keep-host")
+            print(
+                "  An earlier transfer into this agent did not finish; its undo point still applies."
+            )
+        print(
+            f"{UNDO_POINT_LINE}{self.undo}\n  To put this agent back: hermes import {self.undo} --force --keep-host"
+        )
         record_undo_point(self.undo, self.source)
 
         # Import explicitly recreates these profiles, even after Undo retired them, but only from a
@@ -432,23 +549,37 @@ class KeepHostImport:
             # here (the reservation recreated its home); that needs a lock shared with profile delete.
             retired = named_profile_is_deleted(home)
             if named_profile_delete_incomplete(home):
-                raise KeepHostRefused(f"profiles/{name} began to be deleted; nothing was restored. "
-                                      "Finish that delete, then try again")
+                raise KeepHostRefused(
+                    f"profiles/{name} began to be deleted; nothing was restored. "
+                    "Finish that delete, then try again"
+                )
             if retired:
                 clear_named_profile_deleted(home)
 
     def skips(self, parts: tuple[str, ...]) -> bool:
         """Members the destination keeps its own copy of."""
         home = _home_parts(parts)
-        return (parts[-2:] == _SHARED_NOUS_STORE or (len(parts) == 1 and parts[0] in _HOST_ROOT_FILES)
-                or parts == (_PROFILES_MANIFEST,)
-                or (len(parts) > 1 and parts[0] in _HOST_ROOT_DIRS)
-                or (parts[-1].endswith(".lock") and home[0] not in _CONTENT_TREES))
+        return (
+            parts[-2:] == _SHARED_NOUS_STORE
+            or (len(parts) == 1 and parts[0] in _HOST_ROOT_FILES)
+            or parts == (_PROFILES_MANIFEST,)
+            or (len(parts) > 1 and parts[0] in _HOST_ROOT_DIRS)
+            or (parts[-1].endswith(".lock") and home[0] not in _CONTENT_TREES)
+        )
 
-    def publish(self, zf: zipfile.ZipFile, member: str, parts: tuple[str, ...], target: Path,
-                mode: Optional[int]) -> bool:
+    def publish(
+        self,
+        zf: zipfile.ZipFile,
+        member: str,
+        parts: tuple[str, ...],
+        target: Path,
+        mode: Optional[int],
+    ) -> bool:
         """Write a host-owned member merged with the destination's copy; False for any other member."""
-        if target.parent in self.failed_configs and target.name in (".env", "gateway.json"):
+        if target.parent in self.failed_configs and target.name in (
+            ".env",
+            "gateway.json",
+        ):
             raise OSError("not restoring bot credentials after config.yaml failed")
         if member in self.legacy_members:
             try:
@@ -483,13 +614,19 @@ class KeepHostImport:
             writes = deque()
             for member in self.env_members[target]:
                 raw = self.zf.read(member)
-                write = _merged_env_write(raw, previous) if root else _EnvWrite(b"", raw, False)
+                write = (
+                    _merged_env_write(raw, previous)
+                    if root
+                    else _EnvWrite(b"", raw, False)
+                )
                 writes.append(write)
                 previous = write.data
             self.env_writes[target] = writes
         return self.env_writes[target]
 
-    def _publish_env(self, zf: zipfile.ZipFile, member: str, target: Path, mode: Optional[int]) -> None:
+    def _publish_env(
+        self, zf: zipfile.ZipFile, member: str, target: Path, mode: Optional[int]
+    ) -> None:
 
         root = target.parent == self.root
         with _env_write_lock(target) if root else nullcontext():
@@ -526,12 +663,16 @@ class KeepHostImport:
         return out
 
     def report_messaging_off(self) -> None:
-        names = list(dict.fromkeys(name for off in self.switched_off.values() for name in off))
+        names = list(
+            dict.fromkeys(name for off in self.switched_off.values() for name in off)
+        )
         if not names:
             return
         print(f"{MESSAGING_OFF_LINE}{', '.join(names)}")
         for home, off in sorted(self.switched_off.items()):
-            print(f"  {home}: {', '.join(off)} (token and settings kept; turn on on the Messaging page)")
+            print(
+                f"  {home}: {', '.join(off)} (token and settings kept; turn on on the Messaging page)"
+            )
 
     def report_routines_paused(self) -> None:
         count = sum(len(names) for names in self.paused.values())
@@ -546,14 +687,22 @@ class KeepHostImport:
         staged store before it was published, so a tick from outside the gateway never sees a runnable
         copy; this reports a store that somehow holds one. A profile only this agent has is not read."""
         homes = [("root", self.root)] if "cron/jobs.json" in self.rels else []
-        homes += [(f"profile {name}", self.root / "profiles" / name) for name in sorted(self.profiles)
-                  if f"profiles/{name}/cron/jobs.json" in self.rels]
+        homes += [
+            (f"profile {name}", self.root / "profiles" / name)
+            for name in sorted(self.profiles)
+            if f"profiles/{name}/cron/jobs.json" in self.rels
+        ]
         problems = []
         for label, home in homes:
             try:
                 with cron_jobs.use_cron_store(home):
-                    if any(_pausable(cron_jobs, job) for job in cron_jobs.list_jobs(include_disabled=True)):
-                        problems.append(f"  {label} scheduled jobs: a copied job is still active")
+                    if any(
+                        _pausable(cron_jobs, job)
+                        for job in cron_jobs.list_jobs(include_disabled=True)
+                    ):
+                        problems.append(
+                            f"  {label} scheduled jobs: a copied job is still active"
+                        )
             except (OSError, ValueError, RuntimeError) as exc:
                 problems.append(f"  {label} scheduled jobs: {exc}")
         return problems
@@ -561,12 +710,23 @@ class KeepHostImport:
     def _record_pending(self, staged: Path, target: Path) -> None:
         """The rename may succeed even if control never reaches record_published."""
         name = target.parent.name
-        if (target.parent.parent == self.root / "profiles" and target.name in _PROFILE_IDENTITY_MARKERS
-                and name not in self.before and name not in self.published_identities and self.undo is not None):
-            _extend_undo_point(self.undo, {}, set(), {name: _identity_receipt(staged, target.name)})
+        if (
+            target.parent.parent == self.root / "profiles"
+            and target.name in _PROFILE_IDENTITY_MARKERS
+            and name not in self.before
+            and name not in self.published_identities
+            and self.undo is not None
+        ):
+            _extend_undo_point(
+                self.undo, {}, set(), {name: _identity_receipt(staged, target.name)}
+            )
 
     def record_published(self, parts: tuple[str, ...]) -> None:
-        if len(parts) == 3 and parts[0] == "profiles" and parts[2] in _PROFILE_IDENTITY_MARKERS:
+        if (
+            len(parts) == 3
+            and parts[0] == "profiles"
+            and parts[2] in _PROFILE_IDENTITY_MARKERS
+        ):
             self.published_identities.add(parts[1])
 
     def _record_ownership(self, problems: list[str]) -> None:
@@ -579,10 +739,16 @@ class KeepHostImport:
             # A late error can follow the rename. Keep the staged file's receipt when
             # an identity exists; only markerless reservations need a directory receipt.
             live = _profile_names(self.root)
-            partial = {home.name: _directory_receipt(home) for home in failed if home.name not in live and home.is_dir()}
+            partial = {
+                home.name: _directory_receipt(home)
+                for home in failed
+                if home.name not in live and home.is_dir()
+            }
             _extend_undo_point(self.undo, {}, introduced & live, partial)
         except (OSError, zipfile.BadZipFile, KeepHostRefused) as exc:
-            problems.append(f"  Could not record new profiles; Undo will leave them in place: {exc}")
+            problems.append(
+                f"  Could not record new profiles; Undo will leave them in place: {exc}"
+            )
 
     def finish(self, errors: list[str]) -> list[str]:
         """After a restore with no errors, clear what the archive lacks; return problems."""
@@ -604,15 +770,26 @@ class KeepHostImport:
         self.report_routines_paused()
         if not errors and not problems and self.created:
             self._tombstone_created_profiles()
-        left = sorted(p.name for p in (self.root / "profiles").glob("*")
-                      if p.is_dir() and not p.name.startswith(".") and p.name not in self.profiles | self.created)
+        left = sorted(
+            p.name
+            for p in (self.root / "profiles").glob("*")
+            if p.is_dir()
+            and not p.name.startswith(".")
+            and p.name not in self.profiles | self.created
+        )
         if left:
-            print(f"  Left as they are (not in this backup): profile(s) {', '.join(left)}")
+            print(
+                f"  Left as they are (not in this backup): profile(s) {', '.join(left)}"
+            )
         if errors or problems:
-            print(f"\n  The restore did not finish. To put this agent back: hermes import {self.undo} --force --keep-host")
+            print(
+                f"\n  The restore did not finish. To put this agent back: hermes import {self.undo} --force --keep-host"
+            )
             return problems
         self._marker().unlink(missing_ok=True)
-        _prune_prefixed_zips(self.root / "backups", _UNDO_PREFIX, _UNDO_KEEP, "pre-transfer backup")
+        _prune_prefixed_zips(
+            self.root / "backups", _UNDO_PREFIX, _UNDO_KEEP, "pre-transfer backup"
+        )
         return []
 
     def _supply_missing_config(self, home: Path) -> None:
@@ -620,7 +797,11 @@ class KeepHostImport:
         rel = config.relative_to(self.root)
         if rel.as_posix() in self.rels:
             return
-        kept = merge_config({}, _yaml_map(_live(config), "config.yaml")) if home == self.root else {}
+        kept = (
+            merge_config({}, _yaml_map(_live(config), "config.yaml"))
+            if home == self.root
+            else {}
+        )
         cfg = self.bots_off(home, kept)
         if cfg:
             with _generated_identity(config) as dest:
@@ -659,20 +840,33 @@ class KeepHostImport:
                     # Under -p this is a nested copy, not the install's profile of that name.
                     _rmtree_with_retry(home, _rmtree_make_writable)
                 print(f"  Removed profile {name} (the transfer brought it).")
-            except ProfileIdentitySettlementPending as exc:  # the profile is gone; only its identity is not
-                print(f"  Removed profile {name} (the transfer brought it). To finish: {exc.retry_command}")
+            except (
+                ProfileIdentitySettlementPending
+            ) as exc:  # the profile is gone; only its identity is not
+                print(
+                    f"  Removed profile {name} (the transfer brought it). To finish: {exc.retry_command}"
+                )
             except (OSError, RuntimeError, ValueError) as exc:
                 self.errors.append(f"  profiles/{name}: {exc}")
         if self.tombstoned and self.errors:
-            print(f"\n  The restore did not finish. To put this agent back: hermes import {self.undo} --force --keep-host")
+            print(
+                f"\n  The restore did not finish. To put this agent back: hermes import {self.undo} --force --keep-host"
+            )
 
     def _clear_absent_host_files(self) -> list[str]:
         """A host file the archive does not carry keeps only its host-owned part."""
         config, env = self.root / "config.yaml", self.root / ".env"
-        steps = [(f"profiles/{name}/auth.json", self.root / "profiles" / name / "auth.json")
-                 for name in sorted(self.profiles)]
+        steps = [
+            (f"profiles/{name}/auth.json", self.root / "profiles" / name / "auth.json")
+            for name in sorted(self.profiles)
+        ]
         problems = []
-        for rel, target in [("auth.json", self.root / "auth.json"), *steps, ("config.yaml", config), (".env", env)]:
+        for rel, target in [
+            ("auth.json", self.root / "auth.json"),
+            *steps,
+            ("config.yaml", config),
+            (".env", env),
+        ]:
             if rel in self.rels or (target is not config and not _live(target)):
                 continue
             try:
@@ -685,7 +879,11 @@ class KeepHostImport:
                         atomic_config_replace(config, merged)
                 elif target is env:
                     with _env_write_lock(env):
-                        atomic_write_bytes(env, _merged_env_write(b"", _live(env)).data, preserve_owner=True)
+                        atomic_write_bytes(
+                            env,
+                            _merged_env_write(b"", _live(env)).data,
+                            preserve_owner=True,
+                        )
                 else:
                     _merge_auth_store(target, {}, None)
             except (OSError, ValueError, RuntimeError, YAMLError) as exc:
@@ -696,44 +894,85 @@ class KeepHostImport:
         """Whether a destination file the archive lacks goes."""
         if parts[0] == "profiles" and (len(parts) < 3 or parts[1] not in self.profiles):
             return False
-        if parts[0] in _HOME_ENTRIES or (parts[0].startswith(".") and parts[0] not in _AGENT_DOTFILES):
+        if parts[0] in _HOME_ENTRIES or (
+            parts[0].startswith(".") and parts[0] not in _AGENT_DOTFILES
+        ):
             return False
         home = _home_parts(parts)
-        return not (parts in _ROOT_HOST_FILES or _is_auth_store(parts) or self.skips(parts)
-                    or home[0] in _RUNTIME_ENTRIES or home in _RUNTIME_FILES
-                    or parts[-1].endswith(_DB_SUFFIXES) or _import_skipped("/".join(parts)))
+        return not (
+            parts in _ROOT_HOST_FILES
+            or _is_auth_store(parts)
+            or self.skips(parts)
+            or home[0] in _RUNTIME_ENTRIES
+            or home in _RUNTIME_FILES
+            or parts[-1].endswith(_DB_SUFFIXES)
+            or _import_skipped("/".join(parts))
+        )
 
     def _prune(self) -> int:
         """Remove what the archive does not carry. The walk is the backup's own: it never enters a
         linked folder and yields regular files only, so nothing behind a link is touched."""
-        homes = {self.root, self.root / "profiles", *(self.root / "profiles" / n for n in self.profiles)}
-        stale = [path for path, rel in _iter_backup_files(self.root, self.root / "backups" / "none.zip")
-                 if rel.as_posix() not in self.rels and self._replaceable(rel.parts)]
+        homes = {
+            self.root,
+            self.root / "profiles",
+            *(self.root / "profiles" / n for n in self.profiles),
+        }
+        stale = [
+            path
+            for path, rel in _iter_backup_files(
+                self.root, self.root / "backups" / "none.zip"
+            )
+            if rel.as_posix() not in self.rels and self._replaceable(rel.parts)
+        ]
         for path in stale:
             path.unlink()
-        for folder in sorted({p.parent for p in stale}, key=lambda p: len(p.parts), reverse=True):
+        for folder in sorted(
+            {p.parent for p in stale}, key=lambda p: len(p.parts), reverse=True
+        ):
             while folder not in homes and folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()
                 folder = folder.parent
         return len(stale)
 
 
-def _publish_profile_config(zf: zipfile.ZipFile, member: str, target: Path, mode: Optional[int], *,
-                            policy: KeepHostImport) -> None:
+def _publish_profile_config(
+    zf: zipfile.ZipFile,
+    member: str,
+    target: Path,
+    mode: Optional[int],
+    *,
+    policy: KeepHostImport,
+) -> None:
     """A named profile's config.yaml, whole, with its bots switched off (``--messaging-off``)."""
     archive = _yaml_map(zf.read(member), "the backup's config.yaml")
-    _write_config_member(zf, member, target, mode, archive, policy.bots_off(target.parent, archive))
+    _write_config_member(
+        zf, member, target, mode, archive, policy.bots_off(target.parent, archive)
+    )
 
 
-def _publish_config(zf: zipfile.ZipFile, member: str, target: Path, mode: Optional[int], *,
-                    policy: KeepHostImport) -> None:
+def _publish_config(
+    zf: zipfile.ZipFile,
+    member: str,
+    target: Path,
+    mode: Optional[int],
+    *,
+    policy: KeepHostImport,
+) -> None:
     archive = _yaml_map(zf.read(member), "the backup's config.yaml")
     merged = merge_config(archive, _yaml_map(_live(target), "this agent's config.yaml"))
-    _write_config_member(zf, member, target, mode, archive, policy.bots_off(target.parent, merged))
+    _write_config_member(
+        zf, member, target, mode, archive, policy.bots_off(target.parent, merged)
+    )
 
 
-def _write_config_member(zf: zipfile.ZipFile, member: str, target: Path, mode: Optional[int],
-                         archive: dict[str, Any], merged: dict[str, Any]) -> None:
+def _write_config_member(
+    zf: zipfile.ZipFile,
+    member: str,
+    target: Path,
+    mode: Optional[int],
+    archive: dict[str, Any],
+    merged: dict[str, Any],
+) -> None:
     if merged == archive:
         _extract_member_atomically(zf, member, target, mode)
         return
@@ -746,7 +985,8 @@ def _write_config_member(zf: zipfile.ZipFile, member: str, target: Path, mode: O
 def _pausable(cron_jobs: Any, job: dict[str, Any]) -> bool:
     """A job that could fire: runnable and not finished (a recurring job in error still fires)."""
     return cron_jobs.is_job_runnable(job) and not (
-        cron_jobs.is_terminal_job(job) and not cron_jobs._is_recoverable_error_job(job))
+        cron_jobs.is_terminal_job(job) and not cron_jobs._is_recoverable_error_job(job)
+    )
 
 
 def _pause_store(stage: Path) -> list[str]:
@@ -761,8 +1001,11 @@ def _pause_store(stage: Path) -> list[str]:
             cron_jobs.save_jobs(rows, replace=True)
         for job in cron_jobs.list_jobs(include_disabled=True):
             if _pausable(cron_jobs, job):
-                cron_jobs.pause_job(job["id"], reason="Paused by the transfer: resume it to run it here",
-                                    skip_missed=True)
+                cron_jobs.pause_job(
+                    job["id"],
+                    reason="Paused by the transfer: resume it to run it here",
+                    skip_missed=True,
+                )
                 names.append(str(job.get("name") or job["id"]))
     return names
 
@@ -785,11 +1028,17 @@ def paused_jobs_copy(jobs_file: Path, stage_parent: Path):
 
 def routine_stores(files: list[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
     """The ``cron/jobs.json`` of the root and of each profile among a backup's ``(path, rel)``."""
-    return [entry for entry in files if _home_parts(entry[1].parts) == ("cron", "jobs.json")]
+    return [
+        entry for entry in files if _home_parts(entry[1].parts) == ("cron", "jobs.json")
+    ]
 
 
-def write_paused_routines(zf: zipfile.ZipFile, jobs_files: list[tuple[Path, Path]], hermes_root: Path,
-                          errors: list[str]) -> int:
+def write_paused_routines(
+    zf: zipfile.ZipFile,
+    jobs_files: list[tuple[Path, Path]],
+    hermes_root: Path,
+    errors: list[str],
+) -> int:
     """``hermes backup --routines-paused``: archive each job store with every job that could fire
     paused; how many it paused. The live stores keep running: only the archive's copies are paused."""
     paused = 0
@@ -803,8 +1052,15 @@ def write_paused_routines(zf: zipfile.ZipFile, jobs_files: list[tuple[Path, Path
     return paused
 
 
-def _publish_jobs(zf: zipfile.ZipFile, member: str, target: Path, mode: Optional[int], *,
-                  policy: KeepHostImport, label: str) -> None:
+def _publish_jobs(
+    zf: zipfile.ZipFile,
+    member: str,
+    target: Path,
+    mode: Optional[int],
+    *,
+    policy: KeepHostImport,
+    label: str,
+) -> None:
     """A home's ``cron/jobs.json`` with every job that could fire paused (``--routines-paused``),
     the way ``hermes cron pause`` writes it, in a staged store renamed into place afterwards: the
     home never holds a runnable copy, even for a tick from outside the gateway."""
@@ -818,16 +1074,29 @@ def _publish_jobs(zf: zipfile.ZipFile, member: str, target: Path, mode: Optional
         _extract_member_atomically(zf, member, staged, mode)
         names = _pause_store(stage)
         restore_file_mode(staged, file_mode)
-        _apply_restored_file_metadata(Path(atomic_replace(staged, target)), owner, file_mode)
+        _apply_restored_file_metadata(
+            Path(atomic_replace(staged, target)), owner, file_mode
+        )
     finally:
         shutil.rmtree(stage, ignore_errors=True)
     if names:
         policy.paused[label] = names
 
 
-def _publish_auth(zf: zipfile.ZipFile, member: str, target: Path, mode: Optional[int], *, profile: bool) -> None:
-    _merge_auth_store(target, _auth_store(zf.read(member)),
-                      lambda store: _extract_member_atomically(zf, member, store, mode), profile=profile)
+def _publish_auth(
+    zf: zipfile.ZipFile,
+    member: str,
+    target: Path,
+    mode: Optional[int],
+    *,
+    profile: bool,
+) -> None:
+    _merge_auth_store(
+        target,
+        _auth_store(zf.read(member)),
+        lambda store: _extract_member_atomically(zf, member, store, mode),
+        profile=profile,
+    )
 
 
 def _s6_slot(home: Path) -> Optional[str]:
@@ -838,8 +1107,10 @@ def _s6_slot(home: Path) -> Optional[str]:
     try:
         return slot if get_service_manager().is_running(slot) else None
     except Exception as exc:  # health: allow BLE001 -- a failed probe refuses; it never means "not running"
-        raise KeepHostRefused(f"could not tell whether the gateway ({slot}) is running: {exc}; "
-                              "nothing was restored") from exc
+        raise KeepHostRefused(
+            f"could not tell whether the gateway ({slot}) is running: {exc}; "
+            "nothing was restored"
+        ) from exc
 
 
 @contextmanager
@@ -860,22 +1131,36 @@ def gateway_paused(home: Path):
         manager._run_svc("-O", "pause", slot)
         ack = control_socket.pause_gateway_for_update(home, timeout=8)
         if not (ack and (ack.get("pausing") or ack.get("already_stopping"))):
-            raise OwnershipConflict("the gateway did not accept the pause; nothing was restored")
+            raise OwnershipConflict(
+                "the gateway did not accept the pause; nothing was restored"
+            )
         print(f"Paused the gateway ({slot}) for the restore ...")
-        if not profiles_remove.wait_profile_unowned(home, timeout=float(ack.get("drain_timeout") or 30) + 30):
-            raise OwnershipConflict("the gateway is still finishing work; nothing was restored. Retry shortly")
+        if not profiles_remove.wait_profile_unowned(
+            home, timeout=float(ack.get("drain_timeout") or 30) + 30
+        ):
+            raise OwnershipConflict(
+                "the gateway is still finishing work; nothing was restored. Retry shortly"
+            )
         yield
     finally:
         try:
             manager.start(slot)
             print(f"Started the gateway ({slot}) again.")
         except (S6Error, OSError) as exc:
-            print(f"{GATEWAY_DOWN_LINE}{slot}: {exc}\n  Start it with: hermes gateway start")
+            print(
+                f"{GATEWAY_DOWN_LINE}{slot}: {exc}\n  Start it with: hermes gateway start"
+            )
 
 
 @contextmanager
-def keep_host_import(args, zf: zipfile.ZipFile, members: list[str], prefix: str, root: Path,
-                     external: Mapping[str, Path]):
+def keep_host_import(
+    args,
+    zf: zipfile.ZipFile,
+    members: list[str],
+    prefix: str,
+    root: Path,
+    external: Mapping[str, Path],
+):
     """The :class:`KeepHostImport` ``run_import`` restores with (None without ``--keep-host``), the
     profile's gateway drained around it. :class:`KeepHostRefused` means nothing was written."""
     if not getattr(args, "keep_host", False):
@@ -885,9 +1170,16 @@ def keep_host_import(args, zf: zipfile.ZipFile, members: list[str], prefix: str,
             raise KeepHostRefused("--routines-paused needs --keep-host")
         yield None
         return
-    policy = KeepHostImport(root, members, prefix, Path(args.zipfile).expanduser(), external, zf,
-                            messaging_off=getattr(args, "messaging_off", False),
-                            routines_paused=getattr(args, "routines_paused", False))
+    policy = KeepHostImport(
+        root,
+        members,
+        prefix,
+        Path(args.zipfile).expanduser(),
+        external,
+        zf,
+        messaging_off=getattr(args, "messaging_off", False),
+        routines_paused=getattr(args, "routines_paused", False),
+    )
     policy.refuse_linked_folders()
     print("\nKeeping what this host set up (--keep-host):")
     print("\n".join(kept_summary(root)))

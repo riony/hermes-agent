@@ -1,4 +1,5 @@
 """Request-level helpers shared by the auth routes and both middlewares."""
+
 from __future__ import annotations
 
 import dataclasses
@@ -42,12 +43,19 @@ def _http_origin(value: str) -> tuple[str, str, int] | None:
         return None
     try:
         parsed = urlsplit(value)
-        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
-                or parsed.username is not None or parsed.password is not None or parsed.path
-                or parsed.netloc.endswith(":")):
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path
+            or parsed.netloc.endswith(":")
+        ):
             return None
         port = parsed.port
-        effective_port = port if port is not None else (443 if parsed.scheme == "https" else 80)
+        effective_port = (
+            port if port is not None else (443 if parsed.scheme == "https" else 80)
+        )
         return parsed.scheme, parsed.hostname, effective_port
     except ValueError:
         return None
@@ -75,7 +83,8 @@ def cookie_origin_is_allowed(request: Request) -> bool:
 
     bound_host = getattr(request.app.state, "bound_host", None)
     if bound_host and not _is_accepted_host(
-        request.headers.get("host", ""), bound_host,
+        request.headers.get("host", ""),
+        bound_host,
         getattr(request.app.state, "trusted_public_hosts", frozenset()),
         bool(getattr(request.app.state, "loopback_companion", None)),
     ):
@@ -128,7 +137,9 @@ def access_token_max_age(session) -> int:
 
 def unreachable_response(provider_name: str) -> JSONResponse:
     """503 for a transient IDP/backing-store outage (never a forced re-login)."""
-    return JSONResponse({"detail": f"Auth provider {provider_name!r} unreachable"}, status_code=503)
+    return JSONResponse(
+        {"detail": f"Auth provider {provider_name!r} unreachable"}, status_code=503
+    )
 
 
 _Identity = TypeVar("_Identity")
@@ -143,16 +154,22 @@ def keyed_identity(identity: _Identity, name: str) -> _Identity:
     themselves, or subclasses whose constructor takes every field as a keyword."""
     # A str subclass can compare equal but serialize differently (e.g. a string enum in a cookie).
     if isinstance(identity, (Session, TokenPrincipal)) and (
-            type(identity.provider) is not str or identity.provider != name):
+        type(identity.provider) is not str or identity.provider != name
+    ):
         return cast(_Identity, dataclasses.replace(identity, provider=name))
     return identity
 
 
 def scan_session_providers(
-    provider_hint: Optional[str], call: Callable[[ProviderEntry], object], *, phase: str,
-    log: logging.Logger, swallow: tuple[type[BaseException], ...] = (),
+    provider_hint: Optional[str],
+    call: Callable[[ProviderEntry], object],
+    *,
+    phase: str,
+    log: logging.Logger,
+    swallow: tuple[type[BaseException], ...] = (),
     on_swallow: Optional[Callable[[str], None]] = None,
-    on_unreachable: Optional[Callable[[str], None]] = None):
+    on_unreachable: Optional[Callable[[str], None]] = None,
+):
     """Run ``call`` across the session providers' ``(registry key, provider)`` entries; first
     non-``None`` result or ``None``. Names (the hint, the unreachable one, the callbacks' argument)
     are registry keys.
@@ -176,8 +193,9 @@ def scan_session_providers(
                 on_swallow(name)
             continue
         except ProviderError as e:
-            log.warning("dashboard-auth: provider %r unreachable during %s: %s",
-                        name, phase, e)
+            log.warning(
+                "dashboard-auth: provider %r unreachable during %s: %s", name, phase, e
+            )
             if on_unreachable is not None:
                 on_unreachable(name)
             if unreachable is None:

@@ -14,6 +14,7 @@ from hermes_cli.cli_commands_session_tools import _command_arg, _cp, _t
 
 def _db_unavailable_line() -> str:
     from storage_user_copy import format_session_db_unavailable
+
     return f"  {format_session_db_unavailable(details=True)}"
 
 
@@ -21,6 +22,7 @@ def _local_handoff_store():
     """A writer handle on the current home's store, or None when it cannot open."""
     with suppress(Exception):
         from persistence_assembly import open_persistence, profile_scope
+
         return open_persistence(profile_scope(), eager=True)
     return None
 
@@ -46,8 +48,10 @@ class CLIHandoffMixin:
         platform_name = _command_arg(cmd_original).lower()
         if not platform_name:
             return self._handoff_keep(
-                f"  {_t('handoff.usage')}", f"  {_t('handoff.usage_detail_1')}",
-                f"  {_t('handoff.usage_detail_2')}")
+                f"  {_t('handoff.usage')}",
+                f"  {_t('handoff.usage_detail_1')}",
+                f"  {_t('handoff.usage_detail_2')}",
+            )
         home = self._handoff_validate_target(platform_name)
         if home is None:
             return True
@@ -57,12 +61,19 @@ class CLIHandoffMixin:
             session_title = self._handoff_prepare_session(store)
             if session_title is None:
                 return True
-            requested = (store.coordination.request_handoff(session_id=self.session_id, platform=platform_name)
-                         if store is not None else self._session_db.request_handoff(self.session_id, platform_name))
+            requested = (
+                store.coordination.request_handoff(
+                    session_id=self.session_id, platform=platform_name
+                )
+                if store is not None
+                else self._session_db.request_handoff(self.session_id, platform_name)
+            )
             if not requested:
                 return self._handoff_keep(f"  {_t('handoff.already_in_flight')}")
-            _cp(f"  {_t('handoff.queued', title=session_title, platform=platform_name, home=home.name)}",
-                f"  {_t('handoff.waiting')}")
+            _cp(
+                f"  {_t('handoff.queued', title=session_title, platform=platform_name, home=home.name)}",
+                f"  {_t('handoff.waiting')}",
+            )
             return self._handoff_wait(platform_name, session_title, store)
         finally:
             if store is not None:
@@ -73,12 +84,15 @@ class CLIHandoffMixin:
         the reason) when the platform is unknown, disabled, or has no home channel. UX pre-check
         only: the gateway watcher re-checks before dispatch."""
         from gateway.handoff_target import HandoffTargetError, resolve_handoff_home
+
         try:
             return resolve_handoff_home(platform_name)
         except HandoffTargetError as exc:
-            if exc.reason == 'no_home_channel':
-                return _cp(f"  {_t('handoff.no_home_channel', platform=platform_name)}",
-                           f"  {_t('handoff.set_home_hint')}")
+            if exc.reason == "no_home_channel":
+                return _cp(
+                    f"  {_t('handoff.no_home_channel', platform=platform_name)}",
+                    f"  {_t('handoff.set_home_hint')}",
+                )
             return _cp(f"  {_t('handoff.' + exc.reason, platform=platform_name)}")
         except Exception as exc:
             return _cp(f"  {_t('handoff.config_load_failed', error=exc)}")
@@ -105,12 +119,21 @@ class CLIHandoffMixin:
             return _cp(f"  {_t('handoff.session_row_failed', error=exc)}")
         session_title = ""
         with suppress(Exception):
-            session_title = ((store.sessions.get_title(self.session_id) if store is not None
-                              else (self._session_db.get_session(self.session_id) or {}).get("title")) or "")
+            session_title = (
+                store.sessions.get_title(self.session_id)
+                if store is not None
+                else (self._session_db.get_session(self.session_id) or {}).get("title")
+            ) or ""
         return session_title or self.session_id[:8]
 
-    def _handoff_wait(self, platform_name: str, session_title: str, store=None, read_state=None,
-                      fail_pending=None) -> bool:
+    def _handoff_wait(
+        self,
+        platform_name: str,
+        session_title: str,
+        store=None,
+        read_state=None,
+        fail_pending=None,
+    ) -> bool:
         """Two-phase 0.5s poll. PENDING (unclaimed): 60s, then CAS-fail the row so the user can
         retry (a claim racing this instant wins). RUNNING (claimed): the gateway replays the
         transcript via a synthetic turn (routinely >60s) — wait 15 min with heartbeats and on
@@ -121,9 +144,15 @@ class CLIHandoffMixin:
         ``handoff.state`` / ``handoff.fail`` when it owns the session."""
         if read_state is None:
             from hermes_cli.gateway_session_store import SurfaceLabelReader
-            read_state = ((lambda: SurfaceLabelReader(store).get_handoff_state(self.session_id)) if store is not None
-                          else (lambda: self._session_db.get_handoff_state(self.session_id)))
-        fail_pending = fail_pending or (lambda reason: self._handoff_fail_pending(reason, store))
+
+            read_state = (
+                (lambda: SurfaceLabelReader(store).get_handoff_state(self.session_id))
+                if store is not None
+                else (lambda: self._session_db.get_handoff_state(self.session_id))
+            )
+        fail_pending = fail_pending or (
+            lambda reason: self._handoff_fail_pending(reason, store)
+        )
         pending_deadline = time.time() + self._HANDOFF_PENDING_TIMEOUT
         running_deadline = None
         next_heartbeat = None
@@ -142,29 +171,41 @@ class CLIHandoffMixin:
                     next_heartbeat = time.time() + self._HANDOFF_HEARTBEAT_EVERY
                 last_state = current
             if current == "completed":
-                _cp("", f"  {_t('handoff.complete', platform=platform_name)}",
-                    f"  {_t('handoff.resume_hint', title=session_title)}", "")
+                _cp(
+                    "",
+                    f"  {_t('handoff.complete', platform=platform_name)}",
+                    f"  {_t('handoff.resume_hint', title=session_title)}",
+                    "",
+                )
                 # _run_cleanup must NOT finalize the row on exit: the gateway owns it now, and an
                 # end_reason set under it would drop the handoff leg from session history/search.
                 # See #88234.
                 from cli import _handed_off_session_ids
+
                 _handed_off_session_ids.add(self.session_id)
                 self._should_exit = True  # same exit semantics as /quit
                 return False
             if current == "failed":
                 err = (state_row or {}).get("error") or _t("handoff.unknown_error")
                 return self._handoff_keep(
-                    f"  {_t('handoff.failed', error=err)}", f"  {_t('handoff.session_intact_retry')}")
+                    f"  {_t('handoff.failed', error=err)}",
+                    f"  {_t('handoff.session_intact_retry')}",
+                )
             now = time.time()
             if current == "pending":
                 if now >= pending_deadline:
-                    with suppress(Exception):  # unclaimed: CAS-clear so the user can retry
+                    with suppress(
+                        Exception
+                    ):  # unclaimed: CAS-clear so the user can retry
                         fail_pending("timed out waiting for gateway")
                     # A claim that won the race goes through the branches above (running starts
                     # its own deadline); our own failed row, or an unreadable one, is the timeout.
                     with suppress(Exception):
                         recovered = read_state()
-                    if ((recovered or {}).get("state") or "") in ("running", "completed"):
+                    if ((recovered or {}).get("state") or "") in (
+                        "running",
+                        "completed",
+                    ):
                         continue
                     break
             else:  # running
@@ -176,18 +217,28 @@ class CLIHandoffMixin:
                     return self._handoff_keep(
                         f"  {_t('handoff.taking_long')}",
                         f"  {_t('handoff.check_platform', platform=platform_name)}",
-                        f"  {_t('handoff.no_longer_waiting')}", f"  {_t('handoff.retry_when_settled')}")
+                        f"  {_t('handoff.no_longer_waiting')}",
+                        f"  {_t('handoff.retry_when_settled')}",
+                    )
             time.sleep(0.5)
-        return self._handoff_keep(f"  {_t('handoff.timed_out')}", f"  {_t('handoff.session_intact')}")
+        return self._handoff_keep(
+            f"  {_t('handoff.timed_out')}", f"  {_t('handoff.session_intact')}"
+        )
 
     def _handoff_fail_pending(self, reason: str, store=None) -> None:
         if store is not None:
             from persistence.authority.coordination import HandoffStatus
-            store.coordination.fail_handoff(session_id=self.session_id, error=reason,
-                                            only_states=(HandoffStatus.PENDING,))
+
+            store.coordination.fail_handoff(
+                session_id=self.session_id,
+                error=reason,
+                only_states=(HandoffStatus.PENDING,),
+            )
             return
         try:
-            self._session_db.fail_handoff(self.session_id, reason, only_states=("pending",))
+            self._session_db.fail_handoff(
+                self.session_id, reason, only_states=("pending",)
+            )
         except TypeError:
             # Older SessionDB without only_states (mixed installs): legacy unconditional fail.
             self._session_db.fail_handoff(self.session_id, reason)

@@ -17,13 +17,18 @@ def enter_new_worktree(cli, wt_info) -> bool:
     from hermes_cli.gateway_automation import gateway_connection
     from hermes_cli.gateway_client import GatewayClientError
     from hermes_cli.gateway_session_store import move_cli_workspace
+
     try:
-        move_cli_workspace(cli, wt_info)  # the gateway session's tools, then this process
+        move_cli_workspace(
+            cli, wt_info
+        )  # the gateway session's tools, then this process
     except GatewayClientError as e:
         # ``session_busy``: a turn is running on the session, here or in another client. Say what /branch
         # and /resume say for that, not the reason code.
         busy = str(e) == "session_busy"
-        print(f"  {_t('shared.agent_busy', command='/worktree new') if busy else _t('worktree.enter_failed', error=refusal_text(e))}")
+        print(
+            f"  {_t('shared.agent_busy', command='/worktree new') if busy else _t('worktree.enter_failed', error=refusal_text(e))}"
+        )
         active = _cli._active_worktree
         _cli._cleanup_worktree(wt_info)
         _cli._active_worktree = active

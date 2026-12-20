@@ -23,10 +23,19 @@ from hermes_cli.bundle_migration.git_safety import are_generated_launchers
 from hermes_cli.bundle_migration.models import GATEWAY_SERVICE_KINDS, SourceServiceRef
 import hermes_cli.dashboard_procs as _dashboard_procs
 
-_SYS_PATH_INSERT_RE = re.compile(r"""sys\.path\.insert\(\s*0\s*,\s*(['"])(.*?)\1\s*\)""")
-_EXEC_BIN_RE = re.compile(r"""(?:^|\s)(['"]?)([^'"\s]+?)/\.hermes/bin/hermes(?:-acp)?\1(?:\s|$)""")
-_VENV_BIN_RE = re.compile(r"""(?:^|\s)(['"]?)([^'"\s]+?)/\.?venv/(?:bin|Scripts)/[^\s'"]+\1""")
-_WIN_PATH_RE = re.compile(r"""([A-Za-z]:\\[^"'\r\n]+?)(?:\\\.?venv\\|\\\.hermes\\bin\\|\\hermes_cli\\)""", re.IGNORECASE)
+_SYS_PATH_INSERT_RE = re.compile(
+    r"""sys\.path\.insert\(\s*0\s*,\s*(['"])(.*?)\1\s*\)"""
+)
+_EXEC_BIN_RE = re.compile(
+    r"""(?:^|\s)(['"]?)([^'"\s]+?)/\.hermes/bin/hermes(?:-acp)?\1(?:\s|$)"""
+)
+_VENV_BIN_RE = re.compile(
+    r"""(?:^|\s)(['"]?)([^'"\s]+?)/\.?venv/(?:bin|Scripts)/[^\s'"]+\1"""
+)
+_WIN_PATH_RE = re.compile(
+    r"""([A-Za-z]:\\[^"'\r\n]+?)(?:\\\.?venv\\|\\\.hermes\\bin\\|\\hermes_cli\\)""",
+    re.IGNORECASE,
+)
 
 
 def _extract_source_root_from_text(text: str, hermes_home: Path) -> Path | None:
@@ -50,7 +59,13 @@ def _extract_source_root_from_text(text: str, hermes_home: Path) -> Path | None:
         return Path(win_match.group(1))
     installs_match = re.search(r"installs[/\\]([0-9a-f]{16})[/\\]", text, re.IGNORECASE)
     if installs_match:
-        marker = hermes_home / "installs" / installs_match.group(1) / "inputs" / ".project-root"
+        marker = (
+            hermes_home
+            / "installs"
+            / installs_match.group(1)
+            / "inputs"
+            / ".project-root"
+        )
         if marker.is_file():
             try:
                 recorded = marker.read_text(encoding="utf-8-sig").strip()
@@ -149,9 +164,13 @@ def is_valid_source_checkout(
     home_dir = Path.home().resolve()
     if resolved == home_dir or home_dir.is_relative_to(resolved):
         return False
-    if resolved == hermes_home.resolve() or hermes_home.resolve().is_relative_to(resolved):
+    if resolved == hermes_home.resolve() or hermes_home.resolve().is_relative_to(
+        resolved
+    ):
         return False
-    if running_bundle_root is not None and _paths_overlap(resolved, running_bundle_root):
+    if running_bundle_root is not None and _paths_overlap(
+        resolved, running_bundle_root
+    ):
         return False
     if _is_bundle_path_text(str(resolved)):
         return False
@@ -162,7 +181,9 @@ def is_valid_source_checkout(
         return False
     if not (resolved / ".git").exists():
         return False
-    return (resolved / "hermes_cli" / "__init__.py").is_file() or (resolved / "hermes_cli" / "main.py").is_file()
+    return (resolved / "hermes_cli" / "__init__.py").is_file() or (
+        resolved / "hermes_cli" / "main.py"
+    ).is_file()
 
 
 def _candidate_shim_paths(hermes_home: Path, platform: str) -> list[Path]:
@@ -192,7 +213,11 @@ def _candidate_shim_paths(hermes_home: Path, platform: str) -> list[Path]:
 
 def _posix_wrapper_launches(text: str, managed: Path, name: str) -> bool:
     """Match the complete user-bin forwarder, not a path elsewhere in the shell script."""
-    lines = [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    lines = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
     # The venv installer cleared these before exec; _publish_conveniences no longer does.
     if lines[:2] == ["unset PYTHONPATH", "unset PYTHONHOME"]:
         lines = lines[2:]
@@ -204,13 +229,22 @@ def _posix_wrapper_launches(text: str, managed: Path, name: str) -> bool:
         return False
     local = managed / ".hermes" / "bin"
     if name == "hermes-agent":
-        return argv == ["exec", str(local / "hermes"), "--run-module", "run_agent", "$@"]
+        return argv == [
+            "exec",
+            str(local / "hermes"),
+            "--run-module",
+            "run_agent",
+            "$@",
+        ]
     if argv == ["exec", str(local / name), "$@"]:
         return True
     venv = managed / "venv" / "bin"
     return name == "hermes" and (
         argv == ["exec", str(venv / "hermes"), "$@"]
-        or any(argv == ["exec", str(venv / py), str(managed / "hermes"), "$@"] for py in ("python", "python3"))
+        or any(
+            argv == ["exec", str(venv / py), str(managed / "hermes"), "$@"]
+            for py in ("python", "python3")
+        )
     )
 
 
@@ -222,7 +256,9 @@ def _windows_wrapper_launches(text: str, managed: Path, shim: Path) -> bool:
             lines.pop()
         if len(lines) != 1:
             return False
-        forward = re.fullmatch(r"""&\s+(["'])(?P<target>.+)\1\s+@args""", lines[0], re.IGNORECASE)
+        forward = re.fullmatch(
+            r"""&\s+(["'])(?P<target>.+)\1\s+@args""", lines[0], re.IGNORECASE
+        )
     else:
         if len(lines) != 2 or lines[0].lower() != "@echo off":
             return False
@@ -258,13 +294,20 @@ def _posix_link_launches(shim: Path, managed: Path) -> bool:
     # Only replace a direct link to this command, including when the target is gone.
     try:
         target = shim.parent / shim.readlink()
-        expected = {managed / folder / "bin" / shim.name for folder in ("venv", ".venv", ".hermes")}
-        return Path(os.path.abspath(target)) in expected and target.resolve() in expected
+        expected = {
+            managed / folder / "bin" / shim.name
+            for folder in ("venv", ".venv", ".hermes")
+        }
+        return (
+            Path(os.path.abspath(target)) in expected and target.resolve() in expected
+        )
     except (OSError, RuntimeError):
         return False
 
 
-def is_managed_source_shim(shim: Path, hermes_home: Path, platform: str, *, require_dangling: bool = False) -> bool:
+def is_managed_source_shim(
+    shim: Path, hermes_home: Path, platform: str, *, require_dangling: bool = False
+) -> bool:
     """Prove this user's launcher actually invokes the managed checkout, present or not."""
     owner = hermes_home if platform == "win32" else Path.home()
     bin_dir = owner / "bin" if platform == "win32" else owner / ".local" / "bin"
@@ -277,7 +320,11 @@ def is_managed_source_shim(shim: Path, hermes_home: Path, platform: str, *, requ
         return False
     managed = hermes_home / "hermes-agent"
     root, dangling = _source_root_from_shim(shim, hermes_home)
-    if (require_dangling and not dangling) or root is None or _norm_path_key(root) != _norm_path_key(managed):
+    if (
+        (require_dangling and not dangling)
+        or root is None
+        or _norm_path_key(root) != _norm_path_key(managed)
+    ):
         return False
     if shim.is_symlink():
         return platform != "win32" and _posix_link_launches(shim, managed)
@@ -311,7 +358,11 @@ def _process_argv(pid: int, platform: str) -> list[str]:
     if platform == "linux":
         try:
             raw = Path(f"/proc/{pid}/cmdline").read_bytes()
-            return [part.decode("utf-8", errors="replace") for part in raw.split(b"\0") if part]
+            return [
+                part.decode("utf-8", errors="replace")
+                for part in raw.split(b"\0")
+                if part
+            ]
         except OSError:
             return []
     if _psutil is not None:
@@ -352,10 +403,14 @@ def _process_cmdline(pid: int, platform: str) -> str:
         return ""
 
 
-def _process_matches_source(pid: int, source_root: Path, hermes_home: Path, platform: str) -> bool:
+def _process_matches_source(
+    pid: int, source_root: Path, hermes_home: Path, platform: str
+) -> bool:
     argv = _process_argv(pid, platform)
     if argv:
-        return _argv_references_source(argv, source_root, hermes_home, platform=platform)
+        return _argv_references_source(
+            argv, source_root, hermes_home, platform=platform
+        )
     cmd = _process_cmdline(pid, platform)
     return _text_references_source(cmd, source_root, hermes_home, platform=platform)
 
@@ -367,21 +422,38 @@ def _extract_source_root_from_path_token(token: str, hermes_home: Path) -> Path 
         return None
     norm = raw.replace("\\", "/")
     norm_lower = norm.lower()
-    for marker in ("/.venv/bin/", "/venv/bin/", "/.venv/scripts/", "/venv/scripts/", "/.venv/", "/venv/"):
+    for marker in (
+        "/.venv/bin/",
+        "/venv/bin/",
+        "/.venv/scripts/",
+        "/venv/scripts/",
+        "/.venv/",
+        "/venv/",
+    ):
         idx = norm_lower.find(marker)
         if idx > 0:
             candidate = raw[:idx]
-            if _is_absolute_target_path(candidate, "win32") or _is_absolute_target_path(candidate, "linux"):
+            if _is_absolute_target_path(candidate, "win32") or _is_absolute_target_path(
+                candidate, "linux"
+            ):
                 return Path(candidate)
     for marker in ("/.hermes/bin/hermes", "/hermes_cli/"):
         idx = norm_lower.find(marker)
         if idx > 0:
             candidate = raw[:idx]
-            if _is_absolute_target_path(candidate, "win32") or _is_absolute_target_path(candidate, "linux"):
+            if _is_absolute_target_path(candidate, "win32") or _is_absolute_target_path(
+                candidate, "linux"
+            ):
                 return Path(candidate)
     installs_match = re.search(r"installs[/\\]([0-9a-f]{16})[/\\]", raw, re.IGNORECASE)
     if installs_match:
-        marker_file = hermes_home / "installs" / installs_match.group(1) / "inputs" / ".project-root"
+        marker_file = (
+            hermes_home
+            / "installs"
+            / installs_match.group(1)
+            / "inputs"
+            / ".project-root"
+        )
         if marker_file.is_file():
             try:
                 recorded = marker_file.read_text(encoding="utf-8-sig").strip()
@@ -415,7 +487,9 @@ def _extract_source_root_from_argv(argv: list[str], hermes_home: Path) -> Path |
     return None
 
 
-def _source_root_from_active_gateways(hermes_home: Path, platform: str) -> tuple[Path | None, list[int]]:
+def _source_root_from_active_gateways(
+    hermes_home: Path, platform: str
+) -> tuple[Path | None, list[int]]:
     """Probe active gateway control sockets and PIDs to find a running source-checkout gateway."""
     from hermes_cli.gateway_runtime_discovery import DiscoveryError, query_identify
 
@@ -467,7 +541,9 @@ def find_source_cli_shims(
             if _is_bundle_path_text(raw_target):
                 continue
         ref_root, _ = _source_root_from_shim(candidate, hermes_home)
-        if ref_root is not None and _norm_path_key(ref_root) == _norm_path_key(source_root):
+        if ref_root is not None and _norm_path_key(ref_root) == _norm_path_key(
+            source_root
+        ):
             shims.append(candidate)
             continue
         if plat != "win32" and _owns_launcher(candidate, source_root):
@@ -487,7 +563,9 @@ def _is_bundled_mac_app(app_bundle: Path) -> bool:
             if isinstance(data, dict) and data.get("payload") in {"bundled", "light"}:
                 return True
         except (OSError, ValueError):
-            return True  # fail closed: unreadable stamp on an .app bundle -> do not delete
+            return (
+                True  # fail closed: unreadable stamp on an .app bundle -> do not delete
+            )
     return False
 
 
@@ -502,7 +580,8 @@ def _is_source_owned_mac_app(app_bundle: Path) -> bool:
 
             data = json.loads(stamp_path.read_text(encoding="utf-8-sig"))
             if isinstance(data, dict) and (
-                data.get("payload") in {"bootstrap", "source"} or data.get("updateMechanism") == "self"
+                data.get("payload") in {"bootstrap", "source"}
+                or data.get("updateMechanism") == "self"
             ):
                 return True
         except (OSError, ValueError):
@@ -516,7 +595,9 @@ def _is_source_owned_mac_app(app_bundle: Path) -> bool:
                 info = plistlib.load(fh)
             if isinstance(info, dict):
                 bundle_id = str(info.get("CFBundleIdentifier") or "").lower()
-                if bundle_id.startswith(("ai.hermes.", "com.nousresearch.hermes", "io.nousresearch.hermes")):
+                if bundle_id.startswith(
+                    ("ai.hermes.", "com.nousresearch.hermes", "io.nousresearch.hermes")
+                ):
                     return True
         except (OSError, ValueError):
             return False
@@ -531,7 +612,8 @@ def _is_source_owned_windows_gui(legacy_dir: Path) -> bool:
 
             data = json.loads(stamp_path.read_text(encoding="utf-8-sig"))
             if isinstance(data, dict) and (
-                data.get("payload") in {"bootstrap", "source"} or data.get("updateMechanism") == "self"
+                data.get("payload") in {"bootstrap", "source"}
+                or data.get("updateMechanism") == "self"
             ):
                 return True
         except (OSError, ValueError):
@@ -549,13 +631,21 @@ def find_source_gui_leftovers(
 ) -> list[Path]:
     """Source-built GUI artifacts safe to remove without touching the running bundle or userData."""
     plat = platform or sys.platform
-    running_key = _norm_path_key(running_app_path) if running_app_path is not None else None
+    running_key = (
+        _norm_path_key(running_app_path) if running_app_path is not None else None
+    )
     leftovers: list[Path] = []
-    for record in (hermes_home / "desktop-build-stamp.json", hermes_home / "desktop-installed-apps.json"):
+    for record in (
+        hermes_home / "desktop-build-stamp.json",
+        hermes_home / "desktop-installed-apps.json",
+    ):
         if record.is_file():
             leftovers.append(record)
     if plat == "darwin":
-        app_dirs = mac_applications_dirs or (Path("/Applications"), Path.home() / "Applications")
+        app_dirs = mac_applications_dirs or (
+            Path("/Applications"),
+            Path.home() / "Applications",
+        )
         for app_dir in app_dirs:
             app_path = app_dir / "Hermes.app"
             if not app_path.exists():
@@ -566,7 +656,9 @@ def find_source_gui_leftovers(
                 continue
             leftovers.append(app_path)
     elif plat == "win32":
-        local_app = Path(os.environ.get("LOCALAPPDATA", "") or (Path.home() / "AppData" / "Local"))
+        local_app = Path(
+            os.environ.get("LOCALAPPDATA", "") or (Path.home() / "AppData" / "Local")
+        )
         for legacy in (local_app / "Programs" / "Hermes", local_app / "hermes-desktop"):
             if (
                 legacy.exists()
@@ -576,8 +668,14 @@ def find_source_gui_leftovers(
                 leftovers.append(legacy)
     elif plat == "linux":
         xdg_data = os.environ.get("XDG_DATA_HOME", "").strip()
-        apps_dir = (Path(xdg_data) if xdg_data else Path.home() / ".local" / "share") / "applications"
-        for name in ("com.nousresearch.hermes.desktop", "hermes.desktop", "Hermes.desktop"):
+        apps_dir = (
+            Path(xdg_data) if xdg_data else Path.home() / ".local" / "share"
+        ) / "applications"
+        for name in (
+            "com.nousresearch.hermes.desktop",
+            "hermes.desktop",
+            "Hermes.desktop",
+        ):
             entry = apps_dir / name
             if not entry.is_file():
                 continue
@@ -602,7 +700,9 @@ def find_stale_install_keys(source_root: Path, hermes_home: Path) -> list[str]:
         cfg = backend.read_user_doc(hermes_home)
     except (OSError, ValueError, ImportError):
         return []
-    installs = (cfg.get("update") or {}).get("installs") if isinstance(cfg, dict) else None
+    installs = (
+        (cfg.get("update") or {}).get("installs") if isinstance(cfg, dict) else None
+    )
     if not isinstance(installs, dict):
         return []
     target_key = install_key(source_root)
@@ -613,7 +713,11 @@ def find_stale_install_keys(source_root: Path, hermes_home: Path) -> list[str]:
             matches.append(sha16)
             continue
         rec_path = rec.get("path") if isinstance(rec, dict) else None
-        if isinstance(rec_path, str) and rec_path and _norm_path_key(Path(rec_path)) == target_norm:
+        if (
+            isinstance(rec_path, str)
+            and rec_path
+            and _norm_path_key(Path(rec_path)) == target_norm
+        ):
             matches.append(sha16)
     return matches
 
@@ -637,7 +741,9 @@ def _linux_pid_hermes_home(pid: int) -> Path | None:
     home_val: str | None = None
     for entry in raw.split(b"\0"):
         if entry.startswith(b"HERMES_HOME="):
-            val = entry[len(b"HERMES_HOME=") :].decode("utf-8", errors="replace").strip()
+            val = (
+                entry[len(b"HERMES_HOME=") :].decode("utf-8", errors="replace").strip()
+            )
             if val and _is_absolute_target_path(val, "linux"):
                 return Path(val)
             return None
@@ -674,7 +780,9 @@ def _lexical_path_key(path: Path) -> str:
 def _pid_hermes_home(pid: int, argv: list[str], platform: str) -> Path | None:
     """Resolve a live gateway PID's owning HERMES_HOME across platforms, or None if unverifiable."""
     with suppress(*_PID_LOOKUP_ERRORS):
-        resolved = _dashboard_procs._hermes_home_for_pid(pid, require_launch_identity=True)
+        resolved = _dashboard_procs._hermes_home_for_pid(
+            pid, require_launch_identity=True
+        )
         if resolved and _is_absolute_target_path(resolved, platform):
             return Path(resolved)
     if platform == "linux":
@@ -697,7 +805,9 @@ def _dangling_roots_by_home(
     roots_by_home: dict[str, list[Path]] = {}
     seen_homes: set[str] = set()
     for svc in gateways:
-        svc_home_key = _norm_path_key(Path(svc.hermes_home)) if svc.hermes_home else None
+        svc_home_key = (
+            _norm_path_key(Path(svc.hermes_home)) if svc.hermes_home else None
+        )
         for profile, home in homes:
             norm_key = _norm_path_key(home)
             lex_key = _lexical_path_key(home)
@@ -727,7 +837,14 @@ def _verified_pid_for_home_fallback(home: Path) -> int | None:
     return None
 
 
-def _pid_is_bundled(pid: int, argv: list[str], cmd: str, running_bundle_root: Path | None, hermes_home: Path, plat: str) -> bool:
+def _pid_is_bundled(
+    pid: int,
+    argv: list[str],
+    cmd: str,
+    running_bundle_root: Path | None,
+    hermes_home: Path,
+    plat: str,
+) -> bool:
     if argv:
         if any(_is_bundle_path_text(arg) for arg in argv):
             return True
@@ -751,10 +868,14 @@ def _pid_matches_any_missing_root(
     hermes_home: Path,
     plat: str,
 ) -> bool:
-    return any(_process_matches_source(pid, root, hermes_home, plat) for root in missing_roots)
+    return any(
+        _process_matches_source(pid, root, hermes_home, plat) for root in missing_roots
+    )
 
 
-def capture_pid_start_times(pids: tuple[int, ...] | list[int]) -> tuple[tuple[int, float | None], ...]:
+def capture_pid_start_times(
+    pids: tuple[int, ...] | list[int],
+) -> tuple[tuple[int, float | None], ...]:
     """Snapshot OS process start times at discovery so later termination refuses recycled PIDs."""
     if not pids:
         return ()
@@ -774,7 +895,9 @@ def find_surviving_dangling_gateway_targets(
     from hermes_cli.gateway_runtime_discovery import DiscoveryError, query_identify
 
     plat = platform or sys.platform
-    target_homes, roots_by_home = _dangling_roots_by_home(hermes_home, dangling_services)
+    target_homes, roots_by_home = _dangling_roots_by_home(
+        hermes_home, dangling_services
+    )
     if not target_homes:
         return {}
 
@@ -803,35 +926,44 @@ def find_surviving_dangling_gateway_targets(
             continue
         argv = _process_argv(identified_pid, plat)
         cmd = "" if argv else _process_cmdline(identified_pid, plat)
-        if _pid_is_bundled(identified_pid, argv, cmd, running_bundle_root, hermes_home, plat):
+        if _pid_is_bundled(
+            identified_pid, argv, cmd, running_bundle_root, hermes_home, plat
+        ):
             continue
         proc_home = _pid_hermes_home(identified_pid, argv, plat)
         if proc_home is not None and (
-            _lexical_path_key(proc_home) not in home_keys and _norm_path_key(proc_home) not in home_keys
+            _lexical_path_key(proc_home) not in home_keys
+            and _norm_path_key(proc_home) not in home_keys
         ):
             continue
         if not argv and not cmd:
             # Unreadable cmdline on a live PID serving this dangling home: retain ONLY this home's roots.
             _record(identified_pid, home_roots)
             continue
-        if home_roots and not _pid_matches_any_missing_root(identified_pid, home_roots, hermes_home, plat):
+        if home_roots and not _pid_matches_any_missing_root(
+            identified_pid, home_roots, hermes_home, plat
+        ):
             continue
         _record(identified_pid, home_roots)
 
     if roots_by_home:
-        all_missing_roots = list(dict.fromkeys(r for roots in roots_by_home.values() for r in roots))
+        all_missing_roots = list(
+            dict.fromkeys(r for roots in roots_by_home.values() for r in roots)
+        )
         with suppress(ImportError, OSError):
             from hermes_cli.gateway import find_gateway_pids
 
             for pid in find_gateway_pids(all_profiles=True):
-                if not _pid_matches_any_missing_root(pid, all_missing_roots, hermes_home, plat):
+                if not _pid_matches_any_missing_root(
+                    pid, all_missing_roots, hermes_home, plat
+                ):
                     continue
                 proc_home = _pid_hermes_home(pid, _process_argv(pid, plat), plat)
                 if proc_home is None:
                     continue
-                pid_roots = roots_by_home.get(_lexical_path_key(proc_home)) or roots_by_home.get(
-                    _norm_path_key(proc_home)
-                )
+                pid_roots = roots_by_home.get(
+                    _lexical_path_key(proc_home)
+                ) or roots_by_home.get(_norm_path_key(proc_home))
                 if not pid_roots:
                     continue
                 if _pid_matches_any_missing_root(pid, pid_roots, hermes_home, plat):
@@ -916,7 +1048,9 @@ def collect_live_work_units(
             continue
         prefix = f"[{profile}] " if profile != "default" else ""
         if units:
-            descriptions.extend(f"{prefix}{describe_active_work_unit(u, home)}" for u in units)
+            descriptions.extend(
+                f"{prefix}{describe_active_work_unit(u, home)}" for u in units
+            )
         else:
             descriptions.append(f"{prefix}{count} active agent run(s)")
     return descriptions

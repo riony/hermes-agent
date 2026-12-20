@@ -10,30 +10,41 @@ from hermes_cli.subcommands._shared import add_json_flag
 def build_config_parser(subparsers, *, cmd_config: Callable) -> None:
     """Attach the ``config`` subcommand to ``subparsers``."""
     config_parser = subparsers.add_parser(
-        "config", help="View and edit configuration",
-        description="Manage Hermes Agent configuration")
+        "config",
+        help="View and edit configuration",
+        description="Manage Hermes Agent configuration",
+    )
     config_subparsers = config_parser.add_subparsers(dest="config_command")
 
     config_subparsers.add_parser("show", help="Show current configuration")
     config_subparsers.add_parser("edit", help="Open config file in editor")
 
-    config_get = config_subparsers.add_parser("get", help="Print a resolved configuration value")
+    config_get = config_subparsers.add_parser(
+        "get", help="Print a resolved configuration value"
+    )
     config_get.add_argument("key", nargs="?", help="Configuration key (e.g., model)")
     add_json_flag(config_get, "Print value as JSON")
     config_get.add_argument(
-        "--raw", action="store_true",
-        help="Print credential values unmasked (default masks api_key/token/secret-shaped values)")
+        "--raw",
+        action="store_true",
+        help="Print credential values unmasked (default masks api_key/token/secret-shaped values)",
+    )
 
     config_set = config_subparsers.add_parser("set", help="Set a configuration value")
     config_set.add_argument(
-        "key", nargs="?", help="Configuration key (e.g., model, terminal.backend)")
+        "key", nargs="?", help="Configuration key (e.g., model, terminal.backend)"
+    )
     config_set.add_argument("value", nargs="?", help="Value to set")
     config_set.add_argument(
-        "--force", action="store_true",
+        "--force",
+        action="store_true",
         help="Write a key the running version doesn't recognize: an unknown path under a known "
-        "section is otherwise refused, and an unknown top-level key is written with a notice.")
+        "section is otherwise refused, and an unknown top-level key is written with a notice.",
+    )
 
-    config_unset = config_subparsers.add_parser("unset", help="Remove a configuration value")
+    config_unset = config_subparsers.add_parser(
+        "unset", help="Remove a configuration value"
+    )
     config_unset.add_argument("key", nargs="?", help="Configuration key to remove")
 
     config_subparsers.add_parser("path", help="Print config file path")

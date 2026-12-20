@@ -10,6 +10,7 @@ recognised by ``state`` alone: the first callback's response already deleted the
 browser that honours that sends none. Only digests of ``state`` and the browser sign-in's landing
 path are kept, for :data:`TTL_SECONDS`; nothing here grants a session.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -28,6 +29,7 @@ _MAX_ENTRIES = 1024
 class CompletedSignIn:
     """What a repeat of a completed callback needs: whether the sign-in was native (the app
     holds it) and, for a browser sign-in, the landing URL its first callback redirected to."""
+
     native: bool
     landing: str = ""
 
@@ -47,7 +49,9 @@ def record(state: str, sign_in: CompletedSignIn) -> None:
     with _lock:
         _completed[_digest(state)] = (now + TTL_SECONDS, sign_in)
         _completed.move_to_end(_digest(state))
-        while _completed and (len(_completed) > _MAX_ENTRIES or next(iter(_completed.values()))[0] <= now):
+        while _completed and (
+            len(_completed) > _MAX_ENTRIES or next(iter(_completed.values()))[0] <= now
+        ):
             _completed.popitem(last=False)
 
 

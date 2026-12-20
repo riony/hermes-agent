@@ -30,7 +30,10 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from hermes_cli.web_server_skew_exit import DEFAULT_SKEW_POLL_S, _run_retirement_watchdog
+from hermes_cli.web_server_skew_exit import (
+    DEFAULT_SKEW_POLL_S,
+    _run_retirement_watchdog,
+)
 from pm.generation_retirement import collect_unused, superseded_reason
 
 _log = logging.getLogger(__name__)
@@ -49,12 +52,17 @@ def user_session_open() -> Optional[str]:
         from hermes_cli.web_server_mcp import pending_oauth_flow_count
         from terminal_backends.process_registry import process_registry
 
-        sockets = getattr(app.state, "live_sockets", None)  # counted at the ASGI boundary when supervised
+        sockets = getattr(
+            app.state, "live_sockets", None
+        )  # counted at the ASGI boundary when supervised
         if sockets is not None and sockets.live_count():
             return "browser connection"
         if PTY_REGISTRY.open_count():
             return "chat terminal"
-        if any(registry.open_count() for registry in list(getattr(app.state, "_host_terminal_registries", ()))):
+        if any(
+            registry.open_count()
+            for registry in list(getattr(app.state, "_host_terminal_registries", ()))
+        ):
             return "host terminal"
         with gateway._sessions_lock:
             if gateway._sessions:
@@ -64,7 +72,9 @@ def user_session_open() -> Optional[str]:
         if pending_oauth_flow_count():
             return "MCP sign-in"
         return ""
-    except Exception:  # health: allow BLE001 -- an unreadable session table keeps the dashboard up
+    except (
+        Exception
+    ):  # health: allow BLE001 -- an unreadable session table keeps the dashboard up
         _log.debug("dashboard session probe failed; staying up", exc_info=True)
         return None
 
@@ -72,10 +82,15 @@ def user_session_open() -> Optional[str]:
 class GenerationObserver:
     """``observe`` callback for ``_run_retirement_watchdog``: the retirement reason, or None to stay."""
 
-    def __init__(self, project_root: Path, *, reason: Callable[[Path], Optional[str]] = superseded_reason,
-                 sessions: Callable[[], Optional[str]] = user_session_open,
-                 collect: Callable[[Path], object] = collect_unused,
-                 now: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        project_root: Path,
+        *,
+        reason: Callable[[Path], Optional[str]] = superseded_reason,
+        sessions: Callable[[], Optional[str]] = user_session_open,
+        collect: Callable[[Path], object] = collect_unused,
+        now: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._root = project_root
         self._reason = reason
         self._sessions = sessions
@@ -94,8 +109,10 @@ class GenerationObserver:
         held_by = self._sessions()
         if held_by != "":
             if held_by != self._held_by:
-                _log.info("dashboard restart for a new dependency generation waits: %s open",
-                          held_by or "an unreadable session table")
+                _log.info(
+                    "dashboard restart for a new dependency generation waits: %s open",
+                    held_by or "an unreadable session table",
+                )
             self._held_by = held_by
             return None
         return f"Dashboard: {reason}."
@@ -106,11 +123,24 @@ class GenerationObserver:
         return self._reason(self._root) is not None and self._sessions() == ""
 
 
-def start_generation_watchdog(server, *, project_root: Path, observe: Optional[GenerationObserver] = None,
-                              fence=None, poll_s: float = DEFAULT_SKEW_POLL_S,
-                              max_polls: Optional[int] = None) -> threading.Thread:
+def start_generation_watchdog(
+    server,
+    *,
+    project_root: Path,
+    observe: Optional[GenerationObserver] = None,
+    fence=None,
+    poll_s: float = DEFAULT_SKEW_POLL_S,
+    max_polls: Optional[int] = None,
+) -> threading.Thread:
     """Daemon thread that sets ``server.should_exit`` once the dashboard pins a superseded generation
     and is provably idle. Call only for a dashboard whose supervisor restarts it."""
     observer = observe or GenerationObserver(project_root)
-    return _run_retirement_watchdog(server, observe=observer, fence=fence, poll_s=poll_s, max_polls=max_polls,
-                                    thread_name="dependency-generation-watchdog", confirm=observer.confirm)
+    return _run_retirement_watchdog(
+        server,
+        observe=observer,
+        fence=fence,
+        poll_s=poll_s,
+        max_polls=max_polls,
+        thread_name="dependency-generation-watchdog",
+        confirm=observer.confirm,
+    )

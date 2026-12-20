@@ -68,7 +68,10 @@ class OnReadError(str, Enum):
 
 
 def _merge_user_config_into(
-    target_path: Path, path_key: str, config: dict[str, Any], write_backup: bool,
+    target_path: Path,
+    path_key: str,
+    config: dict[str, Any],
+    write_backup: bool,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     from hermes_cli import config as _config
     from hermes_cli.config_backend import read_config_doc
@@ -77,10 +80,14 @@ def _merge_user_config_into(
 
     loaded_doc = read_config_doc(target_path)
     if loaded_doc is not None and not isinstance(loaded_doc, dict):
-        raise TypeError(f"top-level YAML must be a mapping, got {type(loaded_doc).__name__}")
+        raise TypeError(
+            f"top-level YAML must be a mapping, got {type(loaded_doc).__name__}"
+        )
     user_config = loaded_doc or {}
     _CONFIG_PARSE_FAILURES.pop(path_key, None)
-    if "agent" in user_config or "max_turns" in user_config:  # non-mapping `agent:` -> defaults (#144067)
+    if (
+        "agent" in user_config or "max_turns" in user_config
+    ):  # non-mapping `agent:` -> defaults (#144067)
         agent_user = user_config["agent"] = section_mapping(user_config, "agent")
         if "max_turns" in user_config and agent_user.get("max_turns") is None:
             agent_user["max_turns"] = user_config["max_turns"]
@@ -89,6 +96,7 @@ def _merge_user_config_into(
     apply_user_moa_presets(config, user_config)
     if write_backup:
         from hermes_cli.config_backups import backup_config
+
         backup_config(target_path, "good")
     return config, user_config
 
@@ -101,7 +109,12 @@ def _evict_caches(path_key: Optional[str], *, keep_lkg: bool = False) -> None:
     ``_LAST_GOOD_USER_RAW`` (in-process last-known-good fallback).
     """
     from hermes_cli import config as _config
-    from hermes_cli import config_effective, config_read_errors, config_strict_read, managed_scope
+    from hermes_cli import (
+        config_effective,
+        config_read_errors,
+        config_strict_read,
+        managed_scope,
+    )
 
     caches: tuple[dict[str, Any], ...] = (
         _config._RAW_CONFIG_CACHE,
@@ -112,7 +125,11 @@ def _evict_caches(path_key: Optional[str], *, keep_lkg: bool = False) -> None:
         config_read_errors._CONFIG_PARSE_FAILURES,
     )
     if not keep_lkg:
-        caches = (*caches, _config._LAST_EXPANDED_CONFIG_BY_PATH, config_effective._LAST_GOOD_USER_RAW)
+        caches = (
+            *caches,
+            _config._LAST_EXPANDED_CONFIG_BY_PATH,
+            config_effective._LAST_GOOD_USER_RAW,
+        )
     with _config._CONFIG_LOCK:
         if path_key is None:
             for cache in caches:
@@ -146,7 +163,9 @@ def _refuse_worker_cross_profile(home: Path) -> None:
     from hermes_constants import hermes_home_key
 
     if hermes_home_key(home) != hermes_home_key():
-        raise PermissionError(f"a managed worker cannot access config for another profile: {home}")
+        raise PermissionError(
+            f"a managed worker cannot access config for another profile: {home}"
+        )
 
 
 def invalid_config_key_reason(key: Any) -> Optional[str]:
@@ -164,7 +183,8 @@ def invalid_config_key_reason(key: Any) -> Optional[str]:
 
 
 def _validate_patch_keys(
-    sets: dict[str, Any], unsets: tuple[str, ...],
+    sets: dict[str, Any],
+    unsets: tuple[str, ...],
 ) -> None:
     """Validate dotted key paths and forbid overlapping set/unset paths in one batch."""
     from hermes_cli import config as _config
@@ -249,7 +269,9 @@ class ConfigStore:
         if home is not None and config_path is not None:
             raise ValueError("pass either home or config_path, not both")
         if _is_root and (home is not None or config_path is not None):
-            raise ValueError("ConfigStore.root() cannot be combined with explicit home/config_path")
+            raise ValueError(
+                "ConfigStore.root() cannot be combined with explicit home/config_path"
+            )
         if config_path is not None:
             self._explicit_path: Optional[Path] = Path(config_path)
         elif home is not None:
@@ -355,7 +377,9 @@ class ConfigStore:
             )
         if self._is_root:
             return self._run_root(
-                lambda: handler(_ACTIVE_STORE, readonly=readonly, backup=backup, allow_backup=backup),
+                lambda: handler(
+                    _ACTIVE_STORE, readonly=readonly, backup=backup, allow_backup=backup
+                ),
             )
         if self._explicit_path is not None:
             return self._run_explicit(
@@ -421,23 +445,36 @@ class ConfigStore:
 
         from hermes_cli import config as _config
         from hermes_cli.config_backend import (
-            CONFIG_MUTATION_LOCK, Changes, ConfigVersionConflictError, ConfigWriteError,
-            keeping_read_base, refuse_ignored_write, supports_file_tooling, write_changes,
+            CONFIG_MUTATION_LOCK,
+            Changes,
+            ConfigVersionConflictError,
+            ConfigWriteError,
+            keeping_read_base,
+            refuse_ignored_write,
+            supports_file_tooling,
+            write_changes,
         )
         from hermes_cli.config_effective import RootConfigUnavailable
         from hermes_cli.config_strict_read import require_readable_strict_config
         from hermes_cli.observability.shared_metrics_disabled import (
-            record_config_saved, snapshot_before_write,
+            record_config_saved,
+            snapshot_before_write,
         )
         from hermes_constants import get_default_hermes_root, hermes_home_key
 
         if self._is_root:
             root = get_default_hermes_root()
-            if _config._worker_config_snapshot() is not None and hermes_home_key() != hermes_home_key(root):
+            if (
+                _config._worker_config_snapshot() is not None
+                and hermes_home_key() != hermes_home_key(root)
+            ):
                 raise RootConfigUnavailable(
                     "a managed worker serving a named profile cannot write the root config"
                 )
-        elif self._explicit_path is not None and _config._worker_config_snapshot() is not None:
+        elif (
+            self._explicit_path is not None
+            and _config._worker_config_snapshot() is not None
+        ):
             _refuse_worker_cross_profile(self.home)
 
         refuse_ignored_write()
@@ -458,15 +495,27 @@ class ConfigStore:
                 )
             with _config._CONFIG_LOCK:
                 if file_tooling and not sets and not target_path.exists():
-                    if expected_version is not _UNSET and self.cas_version() != expected_version:
+                    if (
+                        expected_version is not _UNSET
+                        and self.cas_version() != expected_version
+                    ):
                         raise ConfigVersionConflictError()
                     return
-                file_lock = _config._path_write_lock(target_path, "config") if file_tooling else nullcontext()
+                file_lock = (
+                    _config._path_write_lock(target_path, "config")
+                    if file_tooling
+                    else nullcontext()
+                )
                 with file_lock:
-                    if expected_version is not _UNSET and self.cas_version() != expected_version:
+                    if (
+                        expected_version is not _UNSET
+                        and self.cas_version() != expected_version
+                    ):
                         raise ConfigVersionConflictError()
                     if file_tooling:
-                        keeping_read_base(lambda: require_readable_strict_config(target_path))
+                        keeping_read_base(
+                            lambda: require_readable_strict_config(target_path)
+                        )
                     if same_home:
                         before_metrics = snapshot_before_write(target_path)
                     try:
@@ -527,7 +576,9 @@ class ConfigStore:
 
         if _config._worker_config_snapshot() is not None:
             _refuse_worker_cross_profile(self.home)
-            return handler(_ACTIVE_STORE, readonly=readonly, backup=backup, allow_backup=backup)
+            return handler(
+                _ACTIVE_STORE, readonly=readonly, backup=backup, allow_backup=backup
+            )
 
         same_as_active = (
             hermes_home_key(self.home) == hermes_home_key()
@@ -536,11 +587,20 @@ class ConfigStore:
         allow_backup = backup and same_as_active
         if layer in (ConfigLayer.EFFECTIVE, ConfigLayer.MERGED) and not same_as_active:
             with _bind_scope_if_available(self.home):
-                return handler(self, readonly=readonly, backup=backup, allow_backup=allow_backup)
-        return handler(self, readonly=readonly, backup=backup, allow_backup=allow_backup)
+                return handler(
+                    self, readonly=readonly, backup=backup, allow_backup=allow_backup
+                )
+        return handler(
+            self, readonly=readonly, backup=backup, allow_backup=allow_backup
+        )
 
     def _read_merged(
-        self, *, fail_closed: bool, readonly: bool, backup: bool, allow_backup: bool,
+        self,
+        *,
+        fail_closed: bool,
+        readonly: bool,
+        backup: bool,
+        allow_backup: bool,
     ) -> dict[str, Any]:
         from hermes_cli import config as _config
 
@@ -553,7 +613,12 @@ class ConfigStore:
         )
 
     def _read_effective(
-        self, *, fail_closed: bool, readonly: bool, backup: bool, allow_backup: bool,
+        self,
+        *,
+        fail_closed: bool,
+        readonly: bool,
+        backup: bool,
+        allow_backup: bool,
     ) -> dict[str, Any]:
         from hermes_cli.config_effective import load_user_config_effective
 
@@ -564,7 +629,9 @@ class ConfigStore:
             allow_backup=allow_backup,
         )
 
-    def _read_raw_empty(self, *, readonly: bool, backup: bool, allow_backup: bool) -> dict[str, Any]:
+    def _read_raw_empty(
+        self, *, readonly: bool, backup: bool, allow_backup: bool
+    ) -> dict[str, Any]:
         from hermes_cli import config as _config
 
         return _config._read_raw_config_impl(
@@ -572,7 +639,9 @@ class ConfigStore:
             config_path=self._explicit_path,
         )
 
-    def _read_raw_recover(self, *, readonly: bool, backup: bool, allow_backup: bool) -> dict[str, Any]:
+    def _read_raw_recover(
+        self, *, readonly: bool, backup: bool, allow_backup: bool
+    ) -> dict[str, Any]:
         from hermes_cli.config_effective import load_user_config_raw_last_good
 
         return load_user_config_raw_last_good(
@@ -580,7 +649,9 @@ class ConfigStore:
             want_deepcopy=not readonly,
         )
 
-    def _read_raw_raise(self, *, readonly: bool, backup: bool, allow_backup: bool) -> dict[str, Any]:
+    def _read_raw_raise(
+        self, *, readonly: bool, backup: bool, allow_backup: bool
+    ) -> dict[str, Any]:
         from hermes_cli import config as _config
         from hermes_cli.config_strict_read import require_readable_strict_config
 
@@ -594,10 +665,18 @@ class ConfigStore:
 
 _ReadHandler = Callable[..., dict[str, Any]]
 _READ_HANDLERS: dict[tuple[ConfigLayer, OnReadError], _ReadHandler] = {
-    (ConfigLayer.MERGED, OnReadError.RECOVER): partial(ConfigStore._read_merged, fail_closed=False),
-    (ConfigLayer.MERGED, OnReadError.RAISE): partial(ConfigStore._read_merged, fail_closed=True),
-    (ConfigLayer.EFFECTIVE, OnReadError.RECOVER): partial(ConfigStore._read_effective, fail_closed=False),
-    (ConfigLayer.EFFECTIVE, OnReadError.RAISE): partial(ConfigStore._read_effective, fail_closed=True),
+    (ConfigLayer.MERGED, OnReadError.RECOVER): partial(
+        ConfigStore._read_merged, fail_closed=False
+    ),
+    (ConfigLayer.MERGED, OnReadError.RAISE): partial(
+        ConfigStore._read_merged, fail_closed=True
+    ),
+    (ConfigLayer.EFFECTIVE, OnReadError.RECOVER): partial(
+        ConfigStore._read_effective, fail_closed=False
+    ),
+    (ConfigLayer.EFFECTIVE, OnReadError.RAISE): partial(
+        ConfigStore._read_effective, fail_closed=True
+    ),
     (ConfigLayer.RAW, OnReadError.EMPTY): ConfigStore._read_raw_empty,
     (ConfigLayer.RAW, OnReadError.RECOVER): ConfigStore._read_raw_recover,
     (ConfigLayer.RAW, OnReadError.RAISE): ConfigStore._read_raw_raise,

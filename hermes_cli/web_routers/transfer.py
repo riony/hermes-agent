@@ -30,7 +30,7 @@ router = APIRouter()
 
 CHUNK_MAX = 8 * 1024 * 1024
 # A whole Hermes home (state.db, media) can be many GB; the managed-file upload cap is 100 MB.
-TRANSFER_MAX_BYTES = 32 * 1024 ** 3
+TRANSFER_MAX_BYTES = 32 * 1024**3
 # One chunk in base64 plus the JSON around it.
 _BODY_MAX = CHUNK_MAX * 4 // 3 + 4096
 _UPLOAD_PREFIX = "transfer-upload-"
@@ -40,6 +40,7 @@ _UPLOAD_STALE_SECONDS = 3600
 
 def _backups(profile: Optional[str]) -> Path:
     from hermes_cli.web_routers.ops import _dashboard_backup_dir
+
     return _dashboard_backup_dir(profile)
 
 
@@ -66,7 +67,9 @@ async def _bounded_json(request: Request) -> dict[str, Any]:
 
 
 def _upload_path(profile: Optional[str], upload_id: str) -> Path:
-    if len(upload_id) != _UPLOAD_ID_LEN or not all(c in "0123456789abcdef" for c in upload_id):
+    if len(upload_id) != _UPLOAD_ID_LEN or not all(
+        c in "0123456789abcdef" for c in upload_id
+    ):
         raise HTTPException(status_code=404, detail="Unknown upload")
     return _backups(profile) / f"{_UPLOAD_PREFIX}{upload_id}.zip"
 
@@ -76,15 +79,24 @@ def _read_chunk(target: Path, offset: int, length: int) -> dict[str, Any]:
     with target.open("rb") as handle:
         handle.seek(offset)
         data = handle.read(length)
-    return {"data": base64.b64encode(data).decode("ascii"), "offset": offset, "size": size,
-            "done": offset + len(data) >= size}
+    return {
+        "data": base64.b64encode(data).decode("ascii"),
+        "offset": offset,
+        "size": size,
+        "done": offset + len(data) >= size,
+    }
 
 
 @router.get("/api/ops/backup/chunk")
-async def read_dashboard_backup_chunk(archive: str, offset: int = 0, length: int = CHUNK_MAX,
-                                      profile: Optional[str] = None):
+async def read_dashboard_backup_chunk(
+    archive: str,
+    offset: int = 0,
+    length: int = CHUNK_MAX,
+    profile: Optional[str] = None,
+):
     """One base64 slice of a backup this dashboard wrote."""
     from hermes_cli.web_routers.ops import _dashboard_backup_path
+
     if offset < 0 or not 0 < length <= CHUNK_MAX:
         raise HTTPException(status_code=400, detail="offset/length out of range")
     target = _dashboard_backup_path(archive, profile)
@@ -111,15 +123,26 @@ def _append(path: Path, offset: int, data: bytes, create: bool) -> int:
     with _upload_lock(path), path.open("r+b") as handle:
         received = handle.seek(0, os.SEEK_END)
         if offset > received:
-            raise HTTPException(status_code=409, detail={"code": "offset_gap", "received": received,
-                                                         "message": f"offset_gap: received {received}"})
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "offset_gap",
+                    "received": received,
+                    "message": f"offset_gap: received {received}",
+                },
+            )
         if offset + len(data) > TRANSFER_MAX_BYTES:
-            raise HTTPException(status_code=413, detail="The backup is too large to transfer")
+            raise HTTPException(
+                status_code=413, detail="The backup is too large to transfer"
+            )
         handle.seek(offset)
         held = handle.read(len(data))
-        if held != data[:len(held)]:
-            raise HTTPException(status_code=409, detail="The chunk differs from the bytes already received")
-        handle.write(data[len(held):])
+        if held != data[: len(held)]:
+            raise HTTPException(
+                status_code=409,
+                detail="The chunk differs from the bytes already received",
+            )
+        handle.write(data[len(held) :])
         return max(received, handle.tell())
 
 
@@ -130,7 +153,9 @@ async def append_transfer_chunk(request: Request, profile: Optional[str] = None)
     body = await _bounded_json(request)
     offset, upload_id = body.get("offset"), str(body.get("upload_id") or "")
     if not isinstance(offset, int) or offset < 0:
-        raise HTTPException(status_code=400, detail="offset must be a non-negative integer")
+        raise HTTPException(
+            status_code=400, detail="offset must be a non-negative integer"
+        )
     try:
         data = base64.b64decode(str(body.get("data") or ""), validate=True)
     except (binascii.Error, ValueError):
@@ -141,9 +166,12 @@ async def append_transfer_chunk(request: Request, profile: Optional[str] = None)
     if create:
         # The restore at the end would refuse; refuse before a many-GB upload instead.
         from hermes_cli.web_routers.ops import refuse_without_config_file
+
         refuse_without_config_file("Receiving a transfer")
         if offset:
-            raise HTTPException(status_code=400, detail="A new upload starts at offset 0")
+            raise HTTPException(
+                status_code=400, detail="A new upload starts at offset 0"
+            )
         upload_id = secrets.token_hex(_UPLOAD_ID_LEN // 2)
     path = _upload_path(profile, upload_id)
     if not create and not path.is_file():
@@ -160,20 +188,35 @@ async def restore_transfer(request: Request, profile: Optional[str] = None):
     --routines-paused``: the agent's bots arrive switched off and its scheduled jobs paused, so the
     computer it came from keeps answering and stays the only one running each routine."""
     from hermes_cli.web_routers.ops import _spawn_import
+
     profile = destructive_profile(profile, "POST /api/ops/transfer/restore")
     body = await _bounded_json(request)
-    path, size = _upload_path(profile, str(body.get("upload_id") or "")), body.get("size")
+    path, size = (
+        _upload_path(profile, str(body.get("upload_id") or "")),
+        body.get("size"),
+    )
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Unknown upload")
     received = path.stat().st_size
     if not isinstance(size, int) or received != size:
-        raise HTTPException(status_code=409, detail=f"The upload holds {received} bytes, not {size}")
+        raise HTTPException(
+            status_code=409, detail=f"The upload holds {received} bytes, not {size}"
+        )
     if not await asyncio.to_thread(zipfile.is_zipfile, path):
         path.unlink(missing_ok=True)
-        raise HTTPException(status_code=400, detail="The upload is not a valid zip file")
+        raise HTTPException(
+            status_code=400, detail="The upload is not a valid zip file"
+        )
     request_key = body.get("request_key")
-    started = _spawn_import(str(path), True, profile, keep_host=True, messaging_off=True, routines_paused=True,
-                            request_key=request_key if isinstance(request_key, str) else None)
+    started = _spawn_import(
+        str(path),
+        True,
+        profile,
+        keep_host=True,
+        messaging_off=True,
+        routines_paused=True,
+        request_key=request_key if isinstance(request_key, str) else None,
+    )
     await asyncio.to_thread(_prune_uploads, path)
     return {**started, "archive": str(path), "keep_host": True}
 
@@ -182,5 +225,8 @@ def _prune_uploads(current: Path) -> None:
     """Drop earlier uploads (restored or abandoned) untouched for an hour; a live one is kept."""
     for path in current.parent.glob(f"{_UPLOAD_PREFIX}*.zip"):
         with contextlib.suppress(OSError):
-            if path != current and time.time() - path.stat().st_mtime > _UPLOAD_STALE_SECONDS:
+            if (
+                path != current
+                and time.time() - path.stat().st_mtime > _UPLOAD_STALE_SECONDS
+            ):
                 path.unlink()

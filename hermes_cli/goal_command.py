@@ -3,6 +3,7 @@
 Adapters supply authorization and schedule the returned prompt; this module alone
 parses subcommands and mutates goal state. It never changes conversation history.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -39,7 +40,8 @@ def _show(mgr, arg, render):
 def _pause(mgr, arg, render):
     state = mgr.pause(reason="user-paused")
     return GoalCommandResult(
-        render("gateway.goal.paused", "⏸ Goal paused: {goal}", goal=state.goal) if state
+        render("gateway.goal.paused", "⏸ Goal paused: {goal}", goal=state.goal)
+        if state
         else render("gateway.goal.no_goal_set", "No goal set."),
         clear_pending="pause" if state else None,
     )
@@ -53,26 +55,45 @@ def _resume(mgr, arg, render):
     """``/goal resume|continue [N]``: a fresh round of N turns (default: the goal's own budget)."""
     turns = int(arg) if arg else None
     if turns is not None and not 1 <= turns <= _MAX_CONTINUE_TURNS:
-        return GoalCommandResult(render("gateway.goal.continue_range", "/goal continue: N must be 1-{max} turns.",
-                                        max=_MAX_CONTINUE_TURNS), error=True)
+        return GoalCommandResult(
+            render(
+                "gateway.goal.continue_range",
+                "/goal continue: N must be 1-{max} turns.",
+                max=_MAX_CONTINUE_TURNS,
+            ),
+            error=True,
+        )
     state = mgr.resume(max_turns=turns)
     if state is None:
         return GoalCommandResult(render("gateway.goal.no_resume", "No goal to resume."))
     resumed = render("gateway.goal.resumed", "▶ Goal resumed: {goal}", goal=state.goal)
-    budget = render("gateway.goal.round_budget", "{turns} more turns before it pauses again.", turns=state.max_turns)
-    return GoalCommandResult(f"{resumed}\n{budget}", prompt=mgr.next_continuation_prompt())
+    budget = render(
+        "gateway.goal.round_budget",
+        "{turns} more turns before it pauses again.",
+        turns=state.max_turns,
+    )
+    return GoalCommandResult(
+        f"{resumed}\n{budget}", prompt=mgr.next_continuation_prompt()
+    )
 
 
 def _clear(mgr, arg, render):
     had = mgr.has_goal()
     mgr.clear()
-    return GoalCommandResult(render("gateway.goal_cleared", "✓ Goal cleared.") if had else
-                             render("gateway.no_active_goal", "No active goal."), clear_pending="clear")
+    return GoalCommandResult(
+        render("gateway.goal_cleared", "✓ Goal cleared.")
+        if had
+        else render("gateway.no_active_goal", "No active goal."),
+        clear_pending="clear",
+    )
 
 
 def _unwait(mgr, arg, render):
-    return GoalCommandResult("▶ Wait barrier cleared — goal loop resumes." if mgr.stop_waiting()
-                             else "No wait barrier set.")
+    return GoalCommandResult(
+        "▶ Wait barrier cleared — goal loop resumes."
+        if mgr.stop_waiting()
+        else "No wait barrier set."
+    )
 
 
 def _wait(mgr, arg):
@@ -82,11 +103,15 @@ def _wait(mgr, arg):
     try:
         pid = int(tokens[0])
     except ValueError:
-        return GoalCommandResult("/goal wait: <pid> must be an integer process id.", error=True)
+        return GoalCommandResult(
+            "/goal wait: <pid> must be an integer process id.", error=True
+        )
     reason = tokens[1].strip() if len(tokens) > 1 else ""
     mgr.wait_on(pid, reason=reason)
     suffix = f" ({reason})" if reason else ""
-    return GoalCommandResult(f"⏳ Goal parked on pid {pid}{suffix}. Loop pauses until it exits.")
+    return GoalCommandResult(
+        f"⏳ Goal parked on pid {pid}{suffix}. Loop pauses until it exits."
+    )
 
 
 # Value: a double- or single-quoted path (kept whole) or a bare comma-separated list.
@@ -103,12 +128,18 @@ def _gate_add(mgr, arg):
             # Dropping it would add the gate with less protection than was asked for.
             raise ValueError("--freeze needs a path")
         freeze.extend(values)
-        arg = arg[match.end():]
+        arg = arg[match.end() :]
     gate = mgr.add_gate(arg, freeze=freeze) if freeze else mgr.add_gate(arg)
-    frozen = (f" Frozen: {', '.join(gate.frozen)} (any edit to them fails the gate)." if freeze else "")
-    return GoalCommandResult(f"⚿ Gate added: $ {gate.command} "
-                             f"({gate.max_retries} retries, {gate.timeout_seconds}s timeout). "
-                             f"It must pass before the goal can complete.{frozen}")
+    frozen = (
+        f" Frozen: {', '.join(gate.frozen)} (any edit to them fails the gate)."
+        if freeze
+        else ""
+    )
+    return GoalCommandResult(
+        f"⚿ Gate added: $ {gate.command} "
+        f"({gate.max_retries} retries, {gate.timeout_seconds}s timeout). "
+        f"It must pass before the goal can complete.{frozen}"
+    )
 
 
 def _gate_remove(mgr, arg):
@@ -122,49 +153,98 @@ def _gate_clear(mgr, arg):
 
 def _subgoals(mgr, arg, render):
     if not mgr.has_goal():
-        return GoalCommandResult(render("gateway.subgoal.no_goal", "No active goal. Set one with /goal <text>."))
+        return GoalCommandResult(
+            render(
+                "gateway.subgoal.no_goal", "No active goal. Set one with /goal <text>."
+            )
+        )
     return GoalCommandResult(f"{mgr.status_line()}\n{mgr.render_subgoals()}")
 
 
 def _subgoal_add(mgr, arg, render):
     if not arg:
-        return GoalCommandResult("Usage: /goal add <criterion> (use /goal -- <text> for a goal that starts with 'add')",
-                                 error=True)
+        return GoalCommandResult(
+            "Usage: /goal add <criterion> (use /goal -- <text> for a goal that starts with 'add')",
+            error=True,
+        )
     text = mgr.add_subgoal(arg)
-    return GoalCommandResult(render("gateway.subgoal.added", "✓ Added subgoal {index}: {text}",
-                                    index=len(mgr.state.subgoals), text=text))
+    return GoalCommandResult(
+        render(
+            "gateway.subgoal.added",
+            "✓ Added subgoal {index}: {text}",
+            index=len(mgr.state.subgoals),
+            text=text,
+        )
+    )
 
 
 def _subgoal_remove(mgr, arg, render):
     if arg.lower() == "all":
         count = mgr.clear_subgoals()
         if not count:
-            return GoalCommandResult(render("gateway.subgoal.none_to_clear", "No subgoals to clear."))
-        key = "gateway.subgoal.cleared_one" if count == 1 else "gateway.subgoal.cleared_other"
-        return GoalCommandResult(render(key, "✓ Cleared {count} subgoal" + ("." if count == 1 else "s."), count=count))
+            return GoalCommandResult(
+                render("gateway.subgoal.none_to_clear", "No subgoals to clear.")
+            )
+        key = (
+            "gateway.subgoal.cleared_one"
+            if count == 1
+            else "gateway.subgoal.cleared_other"
+        )
+        return GoalCommandResult(
+            render(
+                key,
+                "✓ Cleared {count} subgoal" + ("." if count == 1 else "s."),
+                count=count,
+            )
+        )
     try:
         index = int(arg)
     except ValueError:
-        return GoalCommandResult("Usage: /goal remove <N|all> (N is the 1-based subgoal number from /goal subgoals; "
-                                 "use /goal -- <text> for a goal that starts with 'remove')", error=True)
+        return GoalCommandResult(
+            "Usage: /goal remove <N|all> (N is the 1-based subgoal number from /goal subgoals; "
+            "use /goal -- <text> for a goal that starts with 'remove')",
+            error=True,
+        )
     removed = mgr.remove_subgoal(index)
-    return GoalCommandResult(render("gateway.subgoal.removed", "✓ Removed subgoal {index}: {text}",
-                                    index=index, text=removed))
+    return GoalCommandResult(
+        render(
+            "gateway.subgoal.removed",
+            "✓ Removed subgoal {index}: {text}",
+            index=index,
+            text=removed,
+        )
+    )
 
 
 # The /subgoal forms as /goal verbs: ``add <text>``, ``remove <N|all>``, bare ``subgoals`` lists them.
 _SUBGOAL_HANDLERS = {"add": _subgoal_add, "remove": _subgoal_remove}
 
-_GATE_HANDLERS = {"add": _gate_add, "remove": _gate_remove, "rm": _gate_remove, "clear": _gate_clear}
+_GATE_HANDLERS = {
+    "add": _gate_add,
+    "remove": _gate_remove,
+    "rm": _gate_remove,
+    "clear": _gate_clear,
+}
 _EXACT_HANDLERS = {
-    "": _status, "status": _status, "show": _show, "pause": _pause,
-    "resume": _resume, "continue": _resume, "unpause": _resume,
-    "clear": _clear, "stop": _clear, "done": _clear, "unwait": _unwait, "subgoals": _subgoals,
+    "": _status,
+    "status": _status,
+    "show": _show,
+    "pause": _pause,
+    "resume": _resume,
+    "continue": _resume,
+    "unpause": _resume,
+    "clear": _clear,
+    "stop": _clear,
+    "done": _clear,
+    "unwait": _unwait,
+    "subgoals": _subgoals,
 }
 # Non-destructive control verbs: with trailing words the verb still wins, so
 # `/goal resume last goal` resumes instead of silently replacing the goal text.
 # clear/stop/done stay out — guessing wrong would end a goal the user meant to keep.
-_BARE_CONTROL_VERBS = frozenset({"resume", "continue", "unpause", "pause", "status", "show", "unwait", "subgoals"})
+_BARE_CONTROL_VERBS = frozenset(
+    {"resume", "continue", "unpause", "pause", "status", "show", "unwait", "subgoals"}
+)
 _RESUME_VERBS = frozenset({"resume", "continue", "unpause"})
 _TURN_COUNT = re.compile(r"[+-]?\d+")
 # First words that make a command goal control (the gateway busy path dispatches these).
@@ -173,9 +253,14 @@ _CONTROL_FIRST_WORDS = _BARE_CONTROL_VERBS | {"wait", "gate", *_SUBGOAL_HANDLERS
 
 def _bare_control(mgr, verb, rest, render):
     result = _EXACT_HANDLERS[verb](mgr, "", render)
-    return replace(result, output=result.output + (
-        f"\n(ignored {rest!r}: a control command never sets goal text — use /goal -- <text> "
-        "when the goal really starts with a control word.)"))
+    return replace(
+        result,
+        output=result.output
+        + (
+            f"\n(ignored {rest!r}: a control command never sets goal text — use /goal -- <text> "
+            "when the goal really starts with a control word.)"
+        ),
+    )
 
 
 def _gate(mgr, arg, authorize_gate):
@@ -185,8 +270,10 @@ def _gate(mgr, arg, authorize_gate):
     verb, rest = tokens[0].lower(), tokens[1].strip() if len(tokens) > 1 else ""
     handler = _GATE_HANDLERS.get(verb)
     if handler is None or (verb == "clear" and rest) or (verb != "clear" and not rest):
-        return GoalCommandResult("Usage: /goal gate [list | add [--freeze <path>] <command> | remove <N> | clear]",
-                                 error=True)
+        return GoalCommandResult(
+            "Usage: /goal gate [list | add [--freeze <path>] <command> | remove <N> | clear]",
+            error=True,
+        )
     # Gates run shell commands without a later approval. The adapter must explicitly
     # authorize creation; recovery commands remain available to non-admin senders.
     if verb == "add" and (denial := authorize_gate()):
@@ -201,7 +288,9 @@ def _gate(mgr, arg, authorize_gate):
 def _set(mgr, arg, *, drafting, last_user_message, render, progress):
     if drafting:
         if not arg:
-            return GoalCommandResult("Usage: /goal draft <objective in plain language>", error=True)
+            return GoalCommandResult(
+                "Usage: /goal draft <objective in plain language>", error=True
+            )
         if progress is not None:
             progress("Drafting completion contract…")
         try:
@@ -215,32 +304,44 @@ def _set(mgr, arg, *, drafting, last_user_message, render, progress):
         contract = contract if not contract.is_empty() else None
     previous = mgr.state.goal if mgr.has_goal() else ""
     state = mgr.set(headline or arg, contract=contract)
-    output = render("gateway.goal.set", "⊙ Goal set ({budget}-turn budget): {goal}",
-                    budget=state.max_turns, goal=state.goal)
+    output = render(
+        "gateway.goal.set",
+        "⊙ Goal set ({budget}-turn budget): {goal}",
+        budget=state.max_turns,
+        goal=state.goal,
+    )
     if previous and previous != state.goal:
         output += f"\n(replaced the previous goal)\n  was: {previous}"
     if state.has_contract():
         label = "Drafted completion contract:" if drafting else "Completion contract:"
         output += f"\n{label}\n{state.contract.render_block()}"
     if drafting:
-        output += ("\nTighten any field by re-setting the goal with inline lines "
-                   "(e.g. verify: <command>), then /goal resume. Use /goal show to review."
-                   if state.has_contract() else
-                   "\nCouldn't draft a contract (aux model unavailable) — running as a "
-                   "free-form goal. The per-turn judge still applies.")
+        output += (
+            "\nTighten any field by re-setting the goal with inline lines "
+            "(e.g. verify: <command>), then /goal resume. Use /goal show to review."
+            if state.has_contract()
+            else "\nCouldn't draft a contract (aux model unavailable) — running as a "
+            "free-form goal. The per-turn judge still applies."
+        )
     else:
         against = " against the contract above" if state.has_contract() else ""
-        output += (f"\nAfter each turn, a judge model checks if the goal is done{against}. "
-                   "Hermes keeps working until it is, you pause/clear it, or the budget is "
-                   "exhausted. Use /goal status, /goal show, /goal pause, /goal resume, /goal clear.")
-    return GoalCommandResult(output, goals.goal_kick_prompt(state.goal, last_user_message), kickoff=True)
+        output += (
+            f"\nAfter each turn, a judge model checks if the goal is done{against}. "
+            "Hermes keeps working until it is, you pause/clear it, or the budget is "
+            "exhausted. Use /goal status, /goal show, /goal pause, /goal resume, /goal clear."
+        )
+    return GoalCommandResult(
+        output, goals.goal_kick_prompt(state.goal, last_user_message), kickoff=True
+    )
 
 
 def is_subgoal_form(arg: str) -> bool:
     """Whether this /goal command is a /subgoal form (``add``, ``remove``, ``subgoals``): the
     gateway gates it on the ``goal-add`` slash permission too."""
     words = arg.strip().split(None, 1)
-    return bool(words) and (words[0].lower() in _SUBGOAL_HANDLERS or words[0].lower() == "subgoals")
+    return bool(words) and (
+        words[0].lower() in _SUBGOAL_HANDLERS or words[0].lower() == "subgoals"
+    )
 
 
 def is_goal_control(arg: str) -> bool:
@@ -251,8 +352,12 @@ def is_goal_control(arg: str) -> bool:
 
 
 def dispatch_goal_command(
-    mgr: goals.GoalManager, arg: str, *, authorize_gate: Callable[[], str | None],
-    last_user_message=None, render: Callable = _english,
+    mgr: goals.GoalManager,
+    arg: str,
+    *,
+    authorize_gate: Callable[[], str | None],
+    last_user_message=None,
+    render: Callable = _english,
     progress: Callable[[str], None] | None = None,
 ) -> GoalCommandResult:
     """Apply one command. ``authorize_gate`` returns a denial or None (explicit approval).
@@ -268,8 +373,14 @@ def dispatch_goal_command(
     try:
         if verb == "--":
             # Verbatim goal text for goals that start with a control word (`/goal -- pause the cron`).
-            return _set(mgr, rest, drafting=False, last_user_message=last_user_message,
-                        render=render, progress=progress)
+            return _set(
+                mgr,
+                rest,
+                drafting=False,
+                last_user_message=last_user_message,
+                render=render,
+                progress=progress,
+            )
         if handler := _EXACT_HANDLERS.get(arg.lower()):
             return handler(mgr, "", render)
         # A count, signed or not, is a count: `continue -1` is refused, never a bare resume.
@@ -288,10 +399,18 @@ def dispatch_goal_command(
             if not mgr.has_goal():
                 return _subgoals(mgr, "", render)
             return subgoal_handler(mgr, rest, render)
-        return _set(mgr, rest if verb == "draft" else arg,
-                    drafting=verb == "draft", last_user_message=last_user_message,
-                    render=render, progress=progress)
+        return _set(
+            mgr,
+            rest if verb == "draft" else arg,
+            drafting=verb == "draft",
+            last_user_message=last_user_message,
+            render=render,
+            progress=progress,
+        )
     except (RuntimeError, ValueError, IndexError) as exc:
-        output = (render("gateway.goal.invalid", "Invalid goal: {error}", error=str(exc))
-                  if prefix == "Invalid goal" else f"{prefix}: {exc}")
+        output = (
+            render("gateway.goal.invalid", "Invalid goal: {error}", error=str(exc))
+            if prefix == "Invalid goal"
+            else f"{prefix}: {exc}"
+        )
         return GoalCommandResult(output, error=True)

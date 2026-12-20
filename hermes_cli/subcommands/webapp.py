@@ -34,20 +34,45 @@ def build_webapp_parser(
             "change) and opens a one-use sign-in link."
         ),
     )
-    parser.add_argument("--host", default=None,
-                        help="Address the gateway serves the Webapp on, saved as webapp.host (default 127.0.0.1; "
-                             "an address beyond this machine needs sign-in)")
-    parser.add_argument("--port", type=int, default=None,
-                        help="Port the gateway serves the Webapp on, saved as webapp.port (default 9120)")
-    parser.add_argument("--no-open", action="store_true", help="Print the one-use link instead of opening a browser")
-    parser.add_argument("--force-build", action="store_true",
-                        help="Rebuild the Webapp bundle even when its build receipt is current")
-    parser.add_argument("--skip-build", action="store_true", help="Use the existing Webapp bundle as is")
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="Address the gateway serves the Webapp on, saved as webapp.host (default 127.0.0.1; "
+        "an address beyond this machine needs sign-in)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Port the gateway serves the Webapp on, saved as webapp.port (default 9120)",
+    )
+    parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Print the one-use link instead of opening a browser",
+    )
+    parser.add_argument(
+        "--force-build",
+        action="store_true",
+        help="Rebuild the Webapp bundle even when its build receipt is current",
+    )
+    parser.add_argument(
+        "--skip-build", action="store_true", help="Use the existing Webapp bundle as is"
+    )
     action = parser.add_mutually_exclusive_group()
-    action.add_argument("--build-only", action="store_true", help="Build the Webapp bundle and stop")
-    action.add_argument("--status", action="store_true", help="Show whether the gateway is serving the Webapp")
-    action.add_argument("--sign-out", action="store_true",
-                        help="Sign out every Webapp tab (each needs a new link from hermes webapp)")
+    action.add_argument(
+        "--build-only", action="store_true", help="Build the Webapp bundle and stop"
+    )
+    action.add_argument(
+        "--status",
+        action="store_true",
+        help="Show whether the gateway is serving the Webapp",
+    )
+    action.add_argument(
+        "--sign-out",
+        action="store_true",
+        help="Sign out every Webapp tab (each needs a new link from hermes webapp)",
+    )
     parser.set_defaults(func=cmd_webapp)
 
     webapp_subparsers = parser.add_subparsers()
@@ -67,7 +92,7 @@ def build_webapp_parser(
         "--lan",
         action="store_true",
         help="Register for LAN/Tailscale access (http://<ip>:<port>/auth/callback), set webapp.enabled: true "
-             "and webapp.host (0.0.0.0 or existing specific IP), and clear webapp.public_url",
+        "and webapp.host (0.0.0.0 or existing specific IP), and clear webapp.public_url",
     )
     target_group.add_argument(
         "--public-url",

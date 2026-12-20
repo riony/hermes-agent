@@ -24,18 +24,34 @@ from hermes_cli import kanban_db_notify as kbn
 from hermes_cli import kanban_swarm as ks
 from hermes_cli import kanban_workflow
 from hermes_cli.kanban_output import (
-    _ATTACHMENT_FIELDS, _RUNS_RUN_FIELDS, _SHOW_RUN_FIELDS, _bulk_apply, _err,
-    _fmt_counts, _fmt_task_line, _fmt_ts, _json_out, _obj_dict, _print_json,
+    _ATTACHMENT_FIELDS,
+    _RUNS_RUN_FIELDS,
+    _SHOW_RUN_FIELDS,
+    _bulk_apply,
+    _err,
+    _fmt_counts,
+    _fmt_task_line,
+    _fmt_ts,
+    _json_out,
+    _obj_dict,
+    _print_json,
     _task_to_dict,
 )
 from hermes_cli.kanban_boards import _dispatch_boards
 from hermes_cli.kanban_ops import (
-    _cmd_daemon, _kanban_config, _cmd_dispatch, _cmd_gc, _cmd_repair, _cmd_tail, _cmd_watch,
+    _cmd_daemon,
+    _kanban_config,
+    _cmd_dispatch,
+    _cmd_gc,
+    _cmd_repair,
+    _cmd_tail,
+    _cmd_watch,
 )
 from hermes_cli.kanban_parser import build_parser
 
 
 # --- Flag parsing helpers ---
+
 
 def _none_profile(value: str) -> Optional[str]:
     """``none`` / ``-`` / ``null`` mean "unassign"."""
@@ -55,12 +71,16 @@ def _parse_metadata_flag(raw: Optional[str]) -> tuple[Optional[dict], int]:
     return metadata, 0
 
 
-def _run_state_kwargs(args: argparse.Namespace, cmd: str) -> tuple[Optional[dict[str, str]], int]:
+def _run_state_kwargs(
+    args: argparse.Namespace, cmd: str
+) -> tuple[Optional[dict[str, str]], int]:
     """``--state-type``/``--state-name`` must be given together: ``(kwargs, 0)`` or ``(None, 2)``."""
     st = getattr(args, "state_type", None)
     sn = getattr(args, "state_name", None)
     if (st is None) != (sn is None):
-        return None, _err(f"kanban {cmd}: pass both --state-type and --state-name, or omit both", 2)
+        return None, _err(
+            f"kanban {cmd}: pass both --state-type and --state-name, or omit both", 2
+        )
     return ({} if st is None else {"state_type": str(st), "state_name": str(sn)}), 0
 
 
@@ -75,12 +95,16 @@ def _parse_workspace_flag(value: Optional[str]) -> tuple[Optional[str], Optional
     for prefix, kind in (("dir:", "dir"), ("worktree:", "worktree")):
         if not v.startswith(prefix):
             continue
-        path = v[len(prefix):].strip()
+        path = v[len(prefix) :].strip()
         if not path:
-            raise argparse.ArgumentTypeError(f"--workspace {prefix} requires a path after the colon")
+            raise argparse.ArgumentTypeError(
+                f"--workspace {prefix} requires a path after the colon"
+            )
         return (kind, os.path.expanduser(path))
-    raise argparse.ArgumentTypeError(f"unknown --workspace value {value!r}: use scratch, worktree, "
-                                     "worktree:<path>, or dir:<path>")
+    raise argparse.ArgumentTypeError(
+        f"unknown --workspace value {value!r}: use scratch, worktree, "
+        "worktree:<path>, or dir:<path>"
+    )
 
 
 def _parse_branch_flag(value: Optional[str]) -> Optional[str]:
@@ -116,25 +140,34 @@ def _check_dispatcher_presence(hermes_home: Optional[Path] = None) -> tuple[bool
         liveness = resolve_gateway_liveness(profile_dir=hermes_home, use_cache=False)
     except Exception:
         return (True, "")  # can't probe — silent
-    if liveness.probe_error:  # resolver swallows per-rung failures; "can't tell" != "no gateway"
+    if (
+        liveness.probe_error
+    ):  # resolver swallows per-rung failures; "can't tell" != "no gateway"
         return (True, "")
     pid = liveness.pid
     # Even if the gateway is up, dispatch_in_gateway may be off (can't tell -> assume default).
     if pid and bool(_kanban_config().get("dispatch_in_gateway", True)):
         return (True, f"gateway pid={pid}, dispatch enabled")
     if pid:
-        return (False, "Gateway is running but kanban.dispatch_in_gateway=false in "
-                "config.yaml — the task will sit in 'ready' until you flip it "
-                "back on and restart the gateway, OR run the legacy "
-                "standalone daemon (`hermes kanban daemon --force`).")
-    return (False, "No gateway is running — the task will sit in 'ready' until you "
-            "start it. Run:\n    hermes gateway start\n"
-            "The gateway hosts an embedded dispatcher (tick interval 60s by "
-            "default); your task will be picked up on the next tick after "
-            "the gateway comes up.")
+        return (
+            False,
+            "Gateway is running but kanban.dispatch_in_gateway=false in "
+            "config.yaml — the task will sit in 'ready' until you flip it "
+            "back on and restart the gateway, OR run the legacy "
+            "standalone daemon (`hermes kanban daemon --force`).",
+        )
+    return (
+        False,
+        "No gateway is running — the task will sit in 'ready' until you "
+        "start it. Run:\n    hermes gateway start\n"
+        "The gateway hosts an embedded dispatcher (tick interval 60s by "
+        "default); your task will be picked up on the next tick after "
+        "the gateway comes up.",
+    )
 
 
 # --- Command dispatch ---
+
 
 def kanban_command(args: argparse.Namespace) -> int:
     """Entry point from ``hermes kanban …``; returns a shell-style exit code."""
@@ -144,14 +177,19 @@ def kanban_command(args: argparse.Namespace) -> int:
         if parser is not None:
             parser.print_help()
         else:
-            print("usage: hermes kanban <action> [options]\n"
-                  "Run 'hermes kanban --help' for the full list of actions.", file=sys.stderr)
+            print(
+                "usage: hermes kanban <action> [options]\n"
+                "Run 'hermes kanban --help' for the full list of actions.",
+                file=sys.stderr,
+            )
         return 0
 
     # Fast-fail for UX only; the durable trust boundary is in kanban_db, since children can
     # import DB mutators directly.
     if _is_delegated_child_cli_mutation(args):
-        return _err("kanban: delegate_task child contexts cannot mutate Kanban tasks via the CLI")
+        return _err(
+            "kanban: delegate_task child contexts cannot mutate Kanban tasks via the CLI"
+        )
 
     # `boards …` manages board metadata and the current-board pointer itself, so it must ignore
     # the `--board` routing override (else `--board beta boards show` reports beta).
@@ -172,8 +210,10 @@ def kanban_command(args: argparse.Namespace) -> int:
         # Boards other than 'default' must already exist — typoed slugs would otherwise silently
         # create an empty board.
         if normed != kb.DEFAULT_BOARD and not kb.board_exists(normed):
-            return _err(f"kanban: board {normed!r} does not exist. "
-                        f"Create it with `hermes kanban boards create {normed}`.")
+            return _err(
+                f"kanban: board {normed!r} does not exist. "
+                f"Create it with `hermes kanban boards create {normed}`."
+            )
         board_scope = kb.scoped_current_board(normed)
 
     with board_scope:
@@ -199,37 +239,80 @@ def kanban_command(args: argparse.Namespace) -> int:
 
 # --- Handlers ---
 
+
 def _profile_author() -> str:
     """Best-effort author name for an interactive CLI call."""
     from hermes_cli.profiles import current_profile_name
+
     return current_profile_name("user") or "user"
 
 
-_DELEGATED_CHILD_DENIED_ACTIONS: frozenset[str] = frozenset({
-    "init", "create", "swarm", "assign", "reclaim", "reassign", "link", "unlink",
-    "claim", "comment", "attach", "attach-rm", "complete", "edit", "block",
-    "schedule", "unblock", "promote", "archive", "dispatch", "daemon", "repair",
-    "heartbeat", "notify-subscribe", "notify-unsubscribe", "specify", "decompose",
-    "request-review", "request-changes", "reopen-review",
-    "gc",
-})
+_DELEGATED_CHILD_DENIED_ACTIONS: frozenset[str] = frozenset(
+    {
+        "init",
+        "create",
+        "swarm",
+        "assign",
+        "reclaim",
+        "reassign",
+        "link",
+        "unlink",
+        "claim",
+        "comment",
+        "attach",
+        "attach-rm",
+        "complete",
+        "edit",
+        "block",
+        "schedule",
+        "unblock",
+        "promote",
+        "archive",
+        "dispatch",
+        "daemon",
+        "repair",
+        "heartbeat",
+        "notify-subscribe",
+        "notify-unsubscribe",
+        "specify",
+        "decompose",
+        "request-review",
+        "request-changes",
+        "reopen-review",
+        "gc",
+    }
+)
 
-_DELEGATED_CHILD_DENIED_BOARD_ACTIONS: frozenset[str] = frozenset({
-    "create", "new", "rm", "remove", "delete", "switch", "use", "rename",
-    "set-default-workdir", "import",
-})
+_DELEGATED_CHILD_DENIED_BOARD_ACTIONS: frozenset[str] = frozenset(
+    {
+        "create",
+        "new",
+        "rm",
+        "remove",
+        "delete",
+        "switch",
+        "use",
+        "rename",
+        "set-default-workdir",
+        "import",
+    }
+)
 
 
 def _is_delegated_child_cli_mutation(args: argparse.Namespace) -> bool:
     action = getattr(args, "kanban_action", None)
     if action == "boards":
-        if (getattr(args, "boards_action", None) or "list") not in _DELEGATED_CHILD_DENIED_BOARD_ACTIONS:
+        if (
+            getattr(args, "boards_action", None) or "list"
+        ) not in _DELEGATED_CHILD_DENIED_BOARD_ACTIONS:
             return False
     elif action not in _DELEGATED_CHILD_DENIED_ACTIONS:
         return False
     from agent.delegation_context import kanban_path_is_fenced
 
-    return kanban_path_is_fenced(kb.kanban_home()) or kanban_path_is_fenced(kb.kanban_db_path())
+    return kanban_path_is_fenced(kb.kanban_home()) or kanban_path_is_fenced(
+        kb.kanban_db_path()
+    )
 
 
 def _joined_words(words) -> Optional[str]:
@@ -275,7 +358,9 @@ def _parse_duration(val) -> Optional[int]:
         pass
     units = {"s": 1, "m": 60, "h": 3600, "d": 86400}
     if not (s and s[-1] in units):
-        raise ValueError(f"malformed duration {val!r} (expected 30s, 5m, 2h, 1d, or a number)")
+        raise ValueError(
+            f"malformed duration {val!r} (expected 30s, 5m, 2h, 1d, or a number)"
+        )
     try:
         n = float(s[:-1])
     except ValueError as exc:
@@ -293,12 +378,16 @@ def _cmd_init(args: argparse.Namespace) -> int:
     except Exception:
         profiles = []
     if profiles:
-        print(f"Discovered {len(profiles)} profile(s) on disk; any of these can be an --assignee:")
+        print(
+            f"Discovered {len(profiles)} profile(s) on disk; any of these can be an --assignee:"
+        )
         for name in profiles:
             print(f"  {name}")
     else:
-        print("No profiles found under ~/.hermes/profiles/.\n"
-              "Create one with `hermes -p <name> setup` before assigning tasks.")
+        print(
+            "No profiles found under ~/.hermes/profiles/.\n"
+            "Create one with `hermes -p <name> setup` before assigning tasks."
+        )
     print(
         "\nNext step: start the gateway so ready tasks actually get picked up.\n"
         "  hermes gateway start\n\n"
@@ -311,10 +400,17 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 def _cmd_heartbeat(args: argparse.Namespace) -> int:
     with kbc.connect_closing() as conn:
-        ok = kbd.heartbeat_worker(conn, args.task_id, note=getattr(args, "note", None),
-                                 expected_run_id=_worker_run_id_for(args.task_id))
-    return _ok_or_err(ok, f"cannot heartbeat {args.task_id} (not running?)",
-                      f"Heartbeat recorded for {args.task_id}")
+        ok = kbd.heartbeat_worker(
+            conn,
+            args.task_id,
+            note=getattr(args, "note", None),
+            expected_run_id=_worker_run_id_for(args.task_id),
+        )
+    return _ok_or_err(
+        ok,
+        f"cannot heartbeat {args.task_id} (not running?)",
+        f"Heartbeat recorded for {args.task_id}",
+    )
 
 
 def _cmd_assignees(args: argparse.Namespace) -> int:
@@ -328,7 +424,9 @@ def _cmd_assignees(args: argparse.Namespace) -> int:
     print(f"{'NAME':20s}  {'ON DISK':8s}  COUNTS")
     for entry in data:
         on_disk = "yes" if entry["on_disk"] else "no"
-        print(f"{entry['name']:20s}  {on_disk:8s}  {_fmt_counts(entry['counts'] or {}, '(idle)')}")
+        print(
+            f"{entry['name']:20s}  {on_disk:8s}  {_fmt_counts(entry['counts'] or {}, '(idle)')}"
+        )
     return 0
 
 
@@ -341,7 +439,11 @@ def _cmd_create(args: argparse.Namespace) -> int:
         return _err("kanban: --body and --body-file are mutually exclusive", 2)
     if body_file is not None:
         try:
-            body = sys.stdin.read() if body_file == "-" else Path(body_file).read_text(encoding="utf-8-sig")
+            body = (
+                sys.stdin.read()
+                if body_file == "-"
+                else Path(body_file).read_text(encoding="utf-8-sig")
+            )
         except OSError as exc:
             return _err(f"kanban: --body-file: {exc}", 2)
 
@@ -358,25 +460,41 @@ def _cmd_create(args: argparse.Namespace) -> int:
         return _err(f"kanban: --max-runtime: {exc}", 2)
     max_retries = getattr(args, "max_retries", None)
     if max_retries is not None and max_retries < 1:
-        return _err(f"kanban: --max-retries must be >= 1 (got {max_retries}); "
-                    "use 1 to trip on the first failure.", 2)
+        return _err(
+            f"kanban: --max-retries must be >= 1 (got {max_retries}); "
+            "use 1 to trip on the first failure.",
+            2,
+        )
     with kbc.connect_closing() as conn:
         task_id = kb.create_task(
-            conn, title=args.title, body=body, assignee=args.assignee,
+            conn,
+            title=args.title,
+            body=body,
+            assignee=args.assignee,
             created_by=args.created_by or _profile_author(),
-            workspace_kind=ws_kind, workspace_path=ws_path, branch_name=branch_name,
-            project_id=getattr(args, "project", None), tenant=args.tenant, priority=args.priority,
-            parents=tuple(args.parent or ()), triage=bool(getattr(args, "triage", False)),
+            workspace_kind=ws_kind,
+            workspace_path=ws_path,
+            branch_name=branch_name,
+            project_id=getattr(args, "project", None),
+            tenant=args.tenant,
+            priority=args.priority,
+            parents=tuple(args.parent or ()),
+            triage=bool(getattr(args, "triage", False)),
             idempotency_key=getattr(args, "idempotency_key", None),
-            max_runtime_seconds=max_runtime, skills=getattr(args, "skills", None) or None,
-            max_retries=max_retries, model_override=getattr(args, "model_override", None),
+            max_runtime_seconds=max_runtime,
+            skills=getattr(args, "skills", None) or None,
+            max_retries=max_retries,
+            model_override=getattr(args, "model_override", None),
             provider_override=getattr(args, "provider_override", None),
             goal_mode=bool(getattr(args, "goal_mode", False)),
             goal_max_turns=getattr(args, "goal_max_turns", None),
             completion_contract=getattr(args, "completion_contract", None),
             initial_status=getattr(args, "initial_status", "running"),
-            creator_task_id=(os.environ.get("HERMES_KANBAN_TASK")
-                             if is_dispatcher_owned_worker_context() else None),
+            creator_task_id=(
+                os.environ.get("HERMES_KANBAN_TASK")
+                if is_dispatcher_owned_worker_context()
+                else None
+            ),
         )
         task = kb.get_task(conn, task_id)
     if getattr(args, "json", False):
@@ -401,18 +519,25 @@ def _cmd_swarm(args: argparse.Namespace) -> int:
         return _err("kanban swarm: at least one --worker is required", 2)
     with kbc.connect_closing() as conn:
         created = ks.create_swarm(
-            conn, goal=args.goal, workers=workers, verifier_assignee=args.verifier,
-            synthesizer_assignee=args.synthesizer, tenant=args.tenant,
-            created_by=args.created_by or _profile_author(), priority=args.priority,
+            conn,
+            goal=args.goal,
+            workers=workers,
+            verifier_assignee=args.verifier,
+            synthesizer_assignee=args.synthesizer,
+            tenant=args.tenant,
+            created_by=args.created_by or _profile_author(),
+            priority=args.priority,
             idempotency_key=getattr(args, "idempotency_key", None),
         )
     if getattr(args, "json", False):
         _print_json(created.as_dict())
     else:
-        print(f"Swarm root: {created.root_id}\n"
-              "Workers: " + ", ".join(created.worker_ids) + "\n"
-              f"Verifier: {created.verifier_id}\n"
-              f"Synthesizer: {created.synthesizer_id}")
+        print(
+            f"Swarm root: {created.root_id}\n"
+            "Workers: " + ", ".join(created.worker_ids) + "\n"
+            f"Verifier: {created.verifier_id}\n"
+            f"Synthesizer: {created.synthesizer_id}"
+        )
     return 0
 
 
@@ -424,9 +549,15 @@ def _cmd_list(args: argparse.Namespace) -> int:
         # Cheap mini-dispatch so list reflects dependencies cleared since the last tick.
         kb.recompute_ready(conn)
         tasks = kb.list_tasks(
-            conn, assignee=assignee, status=args.status, tenant=args.tenant, session_id=args.session,
-            include_archived=args.archived, order_by=getattr(args, "sort", None),
-            workflow_template_id=args.workflow_template_id, current_step_key=args.current_step_key,
+            conn,
+            assignee=assignee,
+            status=args.status,
+            tenant=args.tenant,
+            session_id=args.session,
+            include_archived=args.archived,
+            order_by=getattr(args, "sort", None),
+            workflow_template_id=args.workflow_template_id,
+            current_step_key=args.current_step_key,
         )
     if _json_out(args, [_task_to_dict(t) for t in tasks]):
         return 0
@@ -437,8 +568,10 @@ def _cmd_list(args: argparse.Namespace) -> int:
         all_boards = []
     if len(all_boards) > 1:
         other_count = len(all_boards) - 1
-        print(f"Board: {kb.get_current_board()} ({other_count} other board{'s' if other_count != 1 else ''} — "
-              f"`hermes kanban boards list`)\n")
+        print(
+            f"Board: {kb.get_current_board()} ({other_count} other board{'s' if other_count != 1 else ''} — "
+            f"`hermes kanban boards list`)\n"
+        )
     if not tasks:
         print("(no matching tasks)")
         return 0
@@ -454,8 +587,12 @@ def _print_diagnostics(diags, indent: str, *, with_kind: bool) -> None:
         head = f"{d.kind}: {d.title}" if with_kind else d.title
         print(f"{indent}{sev_marker.get(d.severity, '?')} [{d.severity}] {head}")
         if d.data:
-            bits = [f"{k}={','.join(str(x) for x in v)}" if isinstance(v, list) else f"{k}={v}"
-                    for k, v in d.data.items()]
+            bits = [
+                f"{k}={','.join(str(x) for x in v)}"
+                if isinstance(v, list)
+                else f"{k}={v}"
+                for k, v in d.data.items()
+            ]
             if bits:
                 print(f"{indent}   data: {' | '.join(bits)}")
         for a in d.actions:
@@ -492,12 +629,22 @@ def _cmd_show(args: argparse.Namespace) -> int:
             graph = kb.task_graph_context(conn, task.id)
 
     if want_json:
-        _print_json({
-            "task": _task_to_dict(task), "latest_summary": latest_summary, "parents": parents, "children": children,
-            "comments": [_obj_dict(c, ("author", "body", "created_at")) for c in comments],
-            "events": [_obj_dict(e, ("kind", "payload", "created_at", "run_id")) for e in events],
-            "runs": [_obj_dict(r, _SHOW_RUN_FIELDS) for r in runs],
-        })
+        _print_json(
+            {
+                "task": _task_to_dict(task),
+                "latest_summary": latest_summary,
+                "parents": parents,
+                "children": children,
+                "comments": [
+                    _obj_dict(c, ("author", "body", "created_at")) for c in comments
+                ],
+                "events": [
+                    _obj_dict(e, ("kind", "payload", "created_at", "run_id"))
+                    for e in events
+                ],
+                "runs": [_obj_dict(r, _SHOW_RUN_FIELDS) for r in runs],
+            }
+        )
         return 0
 
     def field(label: str, value) -> None:
@@ -508,13 +655,19 @@ def _cmd_show(args: argparse.Namespace) -> int:
     field("assignee", task.assignee or "-")
     if task.tenant:
         field("tenant", task.tenant)
-    field("workspace", f"{task.workspace_kind}" + (f" @ {task.workspace_path}" if task.workspace_path else ""))
+    field(
+        "workspace",
+        f"{task.workspace_kind}"
+        + (f" @ {task.workspace_path}" if task.workspace_path else ""),
+    )
     if task.branch_name:
         field("branch", task.branch_name)
     if task.skills:
         field("skills", ", ".join(task.skills))
     if task.model_override:
-        _prov = f" (provider: {task.provider_override})" if task.provider_override else ""
+        _prov = (
+            f" (provider: {task.provider_override})" if task.provider_override else ""
+        )
         field("model", f"{task.model_override}{_prov}")
     # Effective retry threshold (task > config > default) explains auto-blocks.
     if task.max_retries is not None:
@@ -529,6 +682,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
 
     # Diagnostics up top so CLI users see distress signals before scrolling.
     from hermes_cli import kanban_diagnostics as kd
+
     diags = kd.compute_task_diagnostics(task, events, runs, graph=graph)
     if diags:
         print(f"\n  Diagnostics ({len(diags)}):")
@@ -548,12 +702,19 @@ def _cmd_show(args: argparse.Namespace) -> int:
     elif latest_summary:
         _print_section("Latest summary:", [latest_summary])
     if comments:
-        _print_section(f"Comments ({len(comments)}):",
-                       (f"  [{_fmt_ts(c.created_at)}] {c.author}: {c.body}" for c in comments))
+        _print_section(
+            f"Comments ({len(comments)}):",
+            (f"  [{_fmt_ts(c.created_at)}] {c.author}: {c.body}" for c in comments),
+        )
     if events:
-        _print_section(f"Events ({len(events)}):", (
-            f"  [{_fmt_ts(e.created_at)}]{f' [run {e.run_id}]' if e.run_id else ''} {e.kind}"
-            f"{f' {e.payload}' if e.payload else ''}" for e in events[-20:]))
+        _print_section(
+            f"Events ({len(events)}):",
+            (
+                f"  [{_fmt_ts(e.created_at)}]{f' [run {e.run_id}]' if e.run_id else ''} {e.kind}"
+                f"{f' {e.payload}' if e.payload else ''}"
+                for e in events[-20:]
+            ),
+        )
     if runs:
         print()
         print(f"Runs ({len(runs)}):")
@@ -562,7 +723,9 @@ def _cmd_show(args: argparse.Namespace) -> int:
             elapsed = max(0, r.ended_at - r.started_at) if r.ended_at else None
             el = f"{elapsed}s" if elapsed is not None else "active"
             outcome = r.outcome or r.status or "active"
-            print(f"  #{r.id:<3} {outcome:<12} @{r.profile or '-'}  {el}  {_fmt_ts(r.started_at)}")
+            print(
+                f"  #{r.id:<3} {outcome:<12} @{r.profile or '-'}  {el}  {_fmt_ts(r.started_at)}"
+            )
             if r.summary:
                 print(f"        → {r.summary.splitlines()[0][:160]}")
             if r.error:
@@ -574,8 +737,11 @@ def _cmd_assign(args: argparse.Namespace) -> int:
     profile = _none_profile(args.profile)
     with kbc.connect_closing() as conn:
         ok = kb.assign_task(conn, args.task_id, profile)
-    return _ok_or_err(ok, f"no such task: {args.task_id}",
-                      f"Assigned {args.task_id} to {profile or '(unassigned)'}")
+    return _ok_or_err(
+        ok,
+        f"no such task: {args.task_id}",
+        f"Assigned {args.task_id} to {profile or '(unassigned)'}",
+    )
 
 
 def _cmd_set_model(args: argparse.Namespace) -> int:
@@ -592,28 +758,42 @@ def _cmd_set_model(args: argparse.Namespace) -> int:
         return _err(f"no such task: {args.task_id}")
     if model:
         label = f"{provider}:{model}" if provider else model
-        print(f"Set model override on {args.task_id}: {label} (applies on next dispatch)")
+        print(
+            f"Set model override on {args.task_id}: {label} (applies on next dispatch)"
+        )
     else:
-        print(f"Cleared model override on {args.task_id} (worker uses its profile default)")
+        print(
+            f"Cleared model override on {args.task_id} (worker uses its profile default)"
+        )
     return 0
 
 
 def _cmd_reclaim(args: argparse.Namespace) -> int:
     with kbc.connect_closing() as conn:
         ok = kb.reclaim_task(conn, args.task_id, reason=getattr(args, "reason", None))
-    return _ok_or_err(ok, f"cannot reclaim {args.task_id} (not running or unknown id)",
-                      f"Reclaimed {args.task_id}")
+    return _ok_or_err(
+        ok,
+        f"cannot reclaim {args.task_id} (not running or unknown id)",
+        f"Reclaimed {args.task_id}",
+    )
 
 
 def _cmd_reassign(args: argparse.Namespace) -> int:
     profile = _none_profile(args.profile)
     reclaim = bool(getattr(args, "reclaim", False))
     with kbc.connect_closing() as conn:
-        ok = kb.reassign_task(conn, args.task_id, profile, reclaim_first=reclaim, reason=getattr(args, "reason", None))
+        ok = kb.reassign_task(
+            conn,
+            args.task_id,
+            profile,
+            reclaim_first=reclaim,
+            reason=getattr(args, "reason", None),
+        )
     return _ok_or_err(
         ok,
         f"cannot reassign {args.task_id} (unknown id, or still running — pass --reclaim to release first)",
-        f"Reassigned {args.task_id} to {profile or '(unassigned)'}" + (" (claim reclaimed)" if reclaim else ""),
+        f"Reassigned {args.task_id} to {profile or '(unassigned)'}"
+        + (" (claim reclaimed)" if reclaim else ""),
     )
 
 
@@ -621,7 +801,10 @@ def _rows_by_task(conn, table: str, ids: list[str]) -> dict[str, list]:
     """``{task_id: [rows ordered by id]}`` for every id (empty list when none)."""
     by = {i: [] for i in ids}
     placeholders = ",".join(["?"] * len(ids))
-    for row in conn.execute(f"SELECT * FROM {table} WHERE task_id IN ({placeholders}) ORDER BY id", tuple(ids)):
+    for row in conn.execute(
+        f"SELECT * FROM {table} WHERE task_id IN ({placeholders}) ORDER BY id",
+        tuple(ids),
+    ):
         by.setdefault(row["task_id"], []).append(row)
     return by
 
@@ -629,6 +812,7 @@ def _rows_by_task(conn, table: str, ids: list[str]) -> dict[str, list]:
 def _cmd_diagnostics(args: argparse.Namespace) -> int:
     """List active diagnostics on the board via the same rule engine the dashboard uses."""
     from hermes_cli import kanban_diagnostics as kd
+
     # Honour kanban.default_assignee as the fallback for unassigned ready tasks (#27145),
     # kanban.max_in_progress as the global concurrency cap (#33488), kanban.max_in_progress_per_profile as
     # the per-profile cap (#21582), and kanban.max_spawn as the per-tick spawn limit (#28805). Same
@@ -644,12 +828,22 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
             task = kb.get_task(conn, args.task)
             if task is None:
                 return _err(f"no such task: {args.task}")
-            diags_by_task = {args.task: kd.compute_task_diagnostics(
-                task, kb.list_events(conn, args.task), kb.list_runs(conn, args.task),
-                graph=kb.task_graph_context(conn, args.task), config=diag_config)}
+            diags_by_task = {
+                args.task: kd.compute_task_diagnostics(
+                    task,
+                    kb.list_events(conn, args.task),
+                    kb.list_runs(conn, args.task),
+                    graph=kb.task_graph_context(conn, args.task),
+                    config=diag_config,
+                )
+            }
         else:
             # Fleet mode: pull all non-archived tasks + their events/runs.
-            rows = list(conn.execute("SELECT * FROM tasks WHERE status != 'archived'").fetchall())
+            rows = list(
+                conn.execute(
+                    "SELECT * FROM tasks WHERE status != 'archived'"
+                ).fetchall()
+            )
             ids = [r["id"] for r in rows]
             diags_by_task = {}
             if ids:
@@ -658,23 +852,37 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
                 graph_by = kb.task_graph_contexts(conn, ids)
                 for r in rows:
                     tid = r["id"]
-                    dl = kd.compute_task_diagnostics(r, ev_by.get(tid, []), run_by.get(tid, []),
-                                                     graph=graph_by.get(tid), config=diag_config)
+                    dl = kd.compute_task_diagnostics(
+                        r,
+                        ev_by.get(tid, []),
+                        run_by.get(tid, []),
+                        graph=graph_by.get(tid),
+                        config=diag_config,
+                    )
                     if dl:
                         diags_by_task[tid] = dl
 
         sev = getattr(args, "severity", None)
         if sev:
             floor = kd.SEVERITY_ORDER.index(sev)
-            diags_by_task = {tid: kept for tid, dl in diags_by_task.items()
-                             if (kept := [d for d in dl if kd.SEVERITY_ORDER.index(d.severity) >= floor])}
+            diags_by_task = {
+                tid: kept
+                for tid, dl in diags_by_task.items()
+                if (
+                    kept := [
+                        d for d in dl if kd.SEVERITY_ORDER.index(d.severity) >= floor
+                    ]
+                )
+            }
 
         # Map task_id → title/status/assignee for the table output.
         meta: dict[str, dict] = {}
         if diags_by_task:
             placeholders = ",".join(["?"] * len(diags_by_task))
-            for r in conn.execute(f"SELECT id, title, status, assignee FROM tasks WHERE id IN ({placeholders})",
-                                  tuple(diags_by_task.keys())):
+            for r in conn.execute(
+                f"SELECT id, title, status, assignee FROM tasks WHERE id IN ({placeholders})",
+                tuple(diags_by_task.keys()),
+            ):
                 meta[r["id"]] = {k: r[k] for k in ("title", "status", "assignee")}
 
     # What this home believes it may claim on a shared board (#113620).
@@ -683,9 +891,17 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
     if getattr(args, "json", False):
         # Per-task rows unchanged; the home-scope allowlist rides as a trailing row
         # (task_id null) so existing `payload[0]["diagnostics"]` consumers keep working.
-        _print_json([{"task_id": tid, **meta.get(tid, {}), "diagnostics": [d.to_dict() for d in dl]}
-                     for tid, dl in diags_by_task.items()]
-                    + [{"task_id": None, "dispatch_profiles": allowlist, "diagnostics": []}])
+        _print_json(
+            [
+                {
+                    "task_id": tid,
+                    **meta.get(tid, {}),
+                    "diagnostics": [d.to_dict() for d in dl],
+                }
+                for tid, dl in diags_by_task.items()
+            ]
+            + [{"task_id": None, "dispatch_profiles": allowlist, "diagnostics": []}]
+        )
         return 0
 
     print(f"kanban.dispatch_profiles: {allowlist}")
@@ -697,8 +913,10 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
     print(f"{total} active diagnostic(s) across {len(diags_by_task)} task(s):\n")
     for tid, dl in diags_by_task.items():
         m = meta.get(tid, {})
-        print(f"  {tid}  {m.get('status') or '?':8s}  @{m.get('assignee') or '(unassigned)':18s}  "
-              f"{m.get('title') or '(untitled)'}")
+        print(
+            f"  {tid}  {m.get('status') or '?':8s}  @{m.get('assignee') or '(unassigned)':18s}  "
+            f"{m.get('title') or '(untitled)'}"
+        )
         _print_diagnostics(dl, "    ", with_kind=True)
         print()
     return 0
@@ -709,10 +927,16 @@ def _cmd_link(args: argparse.Namespace) -> int:
     # ownership with its run id; linking a foreign task never needs one.
     expected_child_run_id = (
         _worker_run_id_for(args.child_id)
-        if args.child_id == os.environ.get("HERMES_KANBAN_TASK") else None)
+        if args.child_id == os.environ.get("HERMES_KANBAN_TASK")
+        else None
+    )
     with kbc.connect_closing() as conn:
-        gated = kb.link_tasks(conn, args.parent_id, args.child_id,
-                              expected_child_run_id=expected_child_run_id)
+        gated = kb.link_tasks(
+            conn,
+            args.parent_id,
+            args.child_id,
+            expected_child_run_id=expected_child_run_id,
+        )
     print(f"Linked {args.parent_id} -> {args.child_id}")
     if gated:
         print(
@@ -728,8 +952,11 @@ def _cmd_link(args: argparse.Namespace) -> int:
 def _cmd_unlink(args: argparse.Namespace) -> int:
     with kbc.connect_closing() as conn:
         ok = kb.unlink_tasks(conn, args.parent_id, args.child_id)
-    return _ok_or_err(ok, f"No such link: {args.parent_id} -> {args.child_id}",
-                      f"Unlinked {args.parent_id} -> {args.child_id}")
+    return _ok_or_err(
+        ok,
+        f"No such link: {args.parent_id} -> {args.child_id}",
+        f"Unlinked {args.parent_id} -> {args.child_id}",
+    )
 
 
 def _cmd_claim(args: argparse.Namespace) -> int:
@@ -739,8 +966,10 @@ def _cmd_claim(args: argparse.Namespace) -> int:
             existing = kb.get_task(conn, args.task_id)
             if existing is None:
                 return _err(f"no such task: {args.task_id}")
-            return _err(f"cannot claim {args.task_id}: status={existing.status} "
-                        f"lock={existing.claim_lock or '(none)'}")
+            return _err(
+                f"cannot claim {args.task_id}: status={existing.status} "
+                f"lock={existing.claim_lock or '(none)'}"
+            )
         workspace = kbw.resolve_workspace(task)
         kbw.set_workspace_path(conn, task.id, str(workspace))
     print(f"Claimed {task.id}\nWorkspace: {workspace}")
@@ -766,6 +995,7 @@ def _cmd_attach(args: argparse.Namespace) -> int:
     """Attach a local file via the shared ``store_attachment_bytes`` path (same 25 MB cap and name
     sanitisation as the dashboard upload and agent tool)."""
     import mimetypes
+
     _worker_run_id_for(args.task_id)
 
     src = Path(args.path).expanduser()
@@ -777,8 +1007,14 @@ def _cmd_attach(args: argparse.Namespace) -> int:
     uploaded_by = args.author or _profile_author()
     try:
         with kbc.connect_closing() as conn:
-            att_id = kb.store_attachment_bytes(conn, args.task_id, name, data, content_type=content_type,
-                                               uploaded_by=uploaded_by)
+            att_id = kb.store_attachment_bytes(
+                conn,
+                args.task_id,
+                name,
+                data,
+                content_type=content_type,
+                uploaded_by=uploaded_by,
+            )
     except kb.AttachmentTooLarge as exc:
         return _err(f"kanban: {exc}")
     print(f"Attached {name} to {args.task_id} (attachment {att_id}, {len(data)} bytes)")
@@ -798,7 +1034,9 @@ def _cmd_attachments(args: argparse.Namespace) -> int:
     print(f"Attachments on {args.task_id}:")
     for a in atts:
         ct = a.content_type or "-"
-        print(f"  [{a.id}] {a.filename}  ({a.size} bytes, {ct}, by {a.uploaded_by or '-'})")
+        print(
+            f"  [{a.id}] {a.filename}  ({a.size} bytes, {ct}, by {a.uploaded_by or '-'})"
+        )
         print(f"        {a.stored_path}")
     return 0
 
@@ -808,14 +1046,18 @@ def _cmd_attach_rm(args: argparse.Namespace) -> int:
         removed = kb.delete_attachment(conn, args.attachment_id)
     if removed is None:
         return _err(f"no such attachment: {args.attachment_id}")
-    print(f"Deleted attachment {args.attachment_id} ({removed.filename}) from {removed.task_id}")
+    print(
+        f"Deleted attachment {args.attachment_id} ({removed.filename}) from {removed.task_id}"
+    )
     return 0
 
 
 def _worker_run_id_for(task_id: str) -> Optional[int]:
     env_tid = os.environ.get("HERMES_KANBAN_TASK")
     if env_tid and env_tid != task_id:
-        raise ValueError(f"worker is scoped to task {env_tid}; refusing to mutate {task_id}")
+        raise ValueError(
+            f"worker is scoped to task {env_tid}; refusing to mutate {task_id}"
+        )
     raw = os.environ.get("HERMES_KANBAN_RUN_ID")
     if os.environ.get("HERMES_KANBAN_TASK") != task_id or not raw:
         return None
@@ -854,39 +1096,55 @@ def _goal_mode_handoff_rejection(task: Optional[kb.Task], evidence: str):
     try:
         # Headless handoff checks run outside any agent turn: bind the per-task relay-affinity
         # scope (mirrors kanban_specify) so the relay does not reject the judge call (#113669).
-        from agent.portal_tags import get_affinity_scope, reset_affinity_scope, set_affinity_scope
-        affinity_token = None if get_affinity_scope() else set_affinity_scope(f"kanban:{task.id}")
+        from agent.portal_tags import (
+            get_affinity_scope,
+            reset_affinity_scope,
+            set_affinity_scope,
+        )
+
+        affinity_token = (
+            None if get_affinity_scope() else set_affinity_scope(f"kanban:{task.id}")
+        )
         try:
             verdict, reason, _, _, transport_failed = judge_goal(
                 goal=f"{task.title}\n\n{task.body or ''}".strip(),
-                last_response=evidence.strip())
+                last_response=evidence.strip(),
+            )
         finally:
             if affinity_token is not None:
                 reset_affinity_scope(affinity_token)
     except Exception as judge_exc:
         import logging as _logging
 
-        _logging.getLogger(__name__).warning("goal judge check failed, allowing lifecycle handoff: %s",
-                                             judge_exc, exc_info=True)
+        _logging.getLogger(__name__).warning(
+            "goal judge check failed, allowing lifecycle handoff: %s",
+            judge_exc,
+            exc_info=True,
+        )
     if transport_failed:
         # ``judge_goal`` fails open to ``continue`` on transport errors (relay 400, auth, timeout);
         # an unreachable judge is not a human "not done" and must not reject the handoff (#83610).
         import logging as _logging
 
-        _logging.getLogger(__name__).warning("goal judge unreachable (%s), allowing lifecycle handoff", reason)
+        _logging.getLogger(__name__).warning(
+            "goal judge unreachable (%s), allowing lifecycle handoff", reason
+        )
         return ("done", None)
     return (verdict, None if verdict == "done" else reason)
 
 
-def _goal_gate_error(conn, tid: str, evidence: str, handoff: str, blocked_hint: str,
-                     continue_hint: str) -> Optional[str]:
+def _goal_gate_error(
+    conn, tid: str, evidence: str, handoff: str, blocked_hint: str, continue_hint: str
+) -> Optional[str]:
     """Goal-mode judge gate shared by ``complete`` / ``request-review`` (mirrors tools/kanban_tools.py);
     applied to every terminal handoff so request-review can't bypass it. Returns the error line, or
     None to allow."""
     verdict, rejection = _goal_mode_handoff_rejection(kb.get_task(conn, tid), evidence)
     if verdict in ("blocked", "needs_user"):
-        return (f"kanban: goal {handoff} of {tid} rejected: judge ruled "
-                f"the goal unachievable — {rejection}. {blocked_hint}")
+        return (
+            f"kanban: goal {handoff} of {tid} rejected: judge ruled "
+            f"the goal unachievable — {rejection}. {blocked_hint}"
+        )
     if rejection is not None:
         return f"kanban: goal {handoff} of {tid} rejected by judge: {rejection}. {continue_hint}"
     return None
@@ -901,35 +1159,53 @@ def _cmd_complete(args: argparse.Namespace) -> int:
     raw_meta = getattr(args, "metadata", None)
     # Handoff fields are per-run; refuse to copy them across N runs.
     if len(ids) > 1 and (summary or raw_meta):
-        return _err("kanban: --summary / --metadata are per-task and can't be used "
-                    "with multiple ids (would apply the same handoff to every task). "
-                    "Complete tasks one at a time, or drop the flags for the bulk close.", 2)
+        return _err(
+            "kanban: --summary / --metadata are per-task and can't be used "
+            "with multiple ids (would apply the same handoff to every task). "
+            "Complete tasks one at a time, or drop the flags for the bulk close.",
+            2,
+        )
     metadata, rc = _parse_metadata_flag(raw_meta)
     if rc:
         return rc
     fail_msg: dict[str, str] = {}
     with kbc.connect_closing() as conn:
+
         def op(tid):
             gate_err = _goal_gate_error(
-                conn, tid, (summary or args.result or "").strip(), "completion",
+                conn,
+                tid,
+                (summary or args.result or "").strip(),
+                "completion",
                 "Re-scope with kanban edit, or record the block with kanban block instead of completing.",
-                "Provide evidence matching the task's acceptance criteria.")
+                "Provide evidence matching the task's acceptance criteria.",
+            )
             if gate_err:
                 fail_msg[tid] = gate_err
                 return False
             fail_msg[tid] = f"cannot complete {tid} (unknown id or terminal state)"
             try:
-                done = kb.complete_task(conn, tid, result=args.result, summary=summary, metadata=metadata,
-                                        expected_run_id=_worker_run_id_for(tid),
-                                        force=bool(getattr(args, "force", False)))
+                done = kb.complete_task(
+                    conn,
+                    tid,
+                    result=args.result,
+                    summary=summary,
+                    metadata=metadata,
+                    expected_run_id=_worker_run_id_for(tid),
+                    force=bool(getattr(args, "force", False)),
+                )
             except kb.LiveClaimError:
-                fail_msg[tid] = (f"cannot complete {tid}: a live worker is running it. Wait for the "
-                                 f"worker, `hermes kanban reclaim {tid}` to release it, or re-run with "
-                                 f"--force to close its run and complete anyway.")
+                fail_msg[tid] = (
+                    f"cannot complete {tid}: a live worker is running it. Wait for the "
+                    f"worker, `hermes kanban reclaim {tid}` to release it, or re-run with "
+                    f"--force to close its run and complete anyway."
+                )
                 return False
             except kb.EmptyCompletionError as empty_err:
-                fail_msg[tid] = (f"cannot complete {tid}: {empty_err}. Pass --result/--summary "
-                                 f"describing what was done (an empty completion is not evidence).")
+                fail_msg[tid] = (
+                    f"cannot complete {tid}: {empty_err}. Pass --result/--summary "
+                    f"describing what was done (an empty completion is not evidence)."
+                )
                 return False
             if not done:
                 # complete_task returns bare False for a dependency refusal too;
@@ -937,11 +1213,15 @@ def _cmd_complete(args: argparse.Namespace) -> int:
                 blockers = kb.unsatisfied_parents(conn, tid)
                 if blockers:
                     detail = ", ".join(f"{pid} ({status})" for pid, status in blockers)
-                    fail_msg[tid] = (f"cannot complete {tid}: unsatisfied parent dependencies: {detail}; "
-                                     f"complete the parents first, or `hermes kanban unlink <parent> {tid}`.")
+                    fail_msg[tid] = (
+                        f"cannot complete {tid}: unsatisfied parent dependencies: {detail}; "
+                        f"complete the parents first, or `hermes kanban unlink <parent> {tid}`."
+                    )
             return done
 
-        return _bulk_apply(ids, op, lambda tid: f"Completed {tid}", fail_msg.__getitem__)
+        return _bulk_apply(
+            ids, op, lambda tid: f"Completed {tid}", fail_msg.__getitem__
+        )
 
 
 def _cmd_edit(args: argparse.Namespace) -> int:
@@ -960,8 +1240,14 @@ def _cmd_edit(args: argparse.Namespace) -> int:
         return rc
     with kbc.connect_closing() as conn:
         ok = kb.edit_task(
-            conn, args.task_id, title=title, body=body, priority=priority,
-            result=result, summary=summary, metadata=metadata,
+            conn,
+            args.task_id,
+            title=title,
+            body=body,
+            priority=priority,
+            result=result,
+            summary=summary,
+            metadata=metadata,
         )
     return _ok_or_err(
         ok,
@@ -972,10 +1258,12 @@ def _cmd_edit(args: argparse.Namespace) -> int:
 
 def _commented(conn, reason: Optional[str], author, prefix: str, op):
     """Wrap a per-task ``op`` so a ``reason`` is first recorded as a ``PREFIX: reason`` comment."""
+
     def run(tid):
         if reason:
             kb.add_comment(conn, tid, author, f"{prefix}: {reason}")
         return op(tid)
+
     return run
 
 
@@ -986,6 +1274,7 @@ def _cmd_block(args: argparse.Namespace) -> int:
     ids = _bulk_ids(args)
     suffix = f": {reason}" if reason else ""
     with kbc.connect_closing() as conn:
+
         def ok_msg(tid):
             # Report where it landed: dependency blocks -> todo, tripped unblock-loop breaker -> triage.
             landed = kb.get_task(conn, tid)
@@ -993,16 +1282,32 @@ def _cmd_block(args: argparse.Namespace) -> int:
             if where == "todo":
                 return f"{tid} → todo (dependency wait){suffix}"
             if kind == "dependency" and where == "blocked":
-                return f"Blocked {tid} as needs_input (no open parent to wait on){suffix}"
+                return (
+                    f"Blocked {tid} as needs_input (no open parent to wait on){suffix}"
+                )
             if where == "triage":
                 # Only a typed owner-input block carries a question for a human.
-                verdict = ("needs a human decision" if (landed.block_kind if landed else kind) == "needs_input"
-                           else "orchestration attention needed")
+                verdict = (
+                    "needs a human decision"
+                    if (landed.block_kind if landed else kind) == "needs_input"
+                    else "orchestration attention needed"
+                )
                 return f"{tid} → triage (unblock loop detected — {verdict}){suffix}"
             return f"Blocked {tid}{suffix}"
 
-        op = _commented(conn, reason, author, "BLOCKED", lambda tid: kb.block_task(
-            conn, tid, reason=reason, kind=kind, expected_run_id=_worker_run_id_for(tid)))
+        op = _commented(
+            conn,
+            reason,
+            author,
+            "BLOCKED",
+            lambda tid: kb.block_task(
+                conn,
+                tid,
+                reason=reason,
+                kind=kind,
+                expected_run_id=_worker_run_id_for(tid),
+            ),
+        )
         return _bulk_apply(ids, op, ok_msg, lambda tid: f"cannot block {tid}")
 
 
@@ -1020,14 +1325,32 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
     ids = _bulk_ids(args)
     suffix = f": {reason}" if reason else ""
     with kbc.connect_closing() as conn:
-        op = _commented(conn, reason, author, "SCHEDULED", lambda tid: kb.schedule_task(
-            conn, tid, reason=reason, expected_run_id=_worker_run_id_for(tid), until=until))
-        return _bulk_apply(ids, op, lambda tid: f"Scheduled {tid}{suffix}", lambda tid: f"cannot schedule {tid}")
+        op = _commented(
+            conn,
+            reason,
+            author,
+            "SCHEDULED",
+            lambda tid: kb.schedule_task(
+                conn,
+                tid,
+                reason=reason,
+                expected_run_id=_worker_run_id_for(tid),
+                until=until,
+            ),
+        )
+        return _bulk_apply(
+            ids,
+            op,
+            lambda tid: f"Scheduled {tid}{suffix}",
+            lambda tid: f"cannot schedule {tid}",
+        )
 
 
 def _cmd_unblock(args: argparse.Namespace) -> int:
     if os.environ.get("HERMES_KANBAN_TASK"):
-        return _err("kanban unblock is orchestrator-only; workers must hand off their assigned task")
+        return _err(
+            "kanban unblock is orchestrator-only; workers must hand off their assigned task"
+        )
     ids, rc = _require_ids(args)
     if rc:
         return rc
@@ -1035,9 +1358,15 @@ def _cmd_unblock(args: argparse.Namespace) -> int:
     author = _profile_author() if reason else None
     suffix = f": {reason}" if reason else ""
     with kbc.connect_closing() as conn:
-        op = _commented(conn, reason, author, "UNBLOCK", lambda tid: kb.unblock_task(conn, tid))
-        return _bulk_apply(ids, op, lambda tid: f"Unblocked {tid}{suffix}",
-                           lambda tid: f"cannot unblock {tid} (not blocked/scheduled?)")
+        op = _commented(
+            conn, reason, author, "UNBLOCK", lambda tid: kb.unblock_task(conn, tid)
+        )
+        return _bulk_apply(
+            ids,
+            op,
+            lambda tid: f"Unblocked {tid}{suffix}",
+            lambda tid: f"cannot unblock {tid} (not blocked/scheduled?)",
+        )
 
 
 def _cmd_request_review(args: argparse.Namespace) -> int:
@@ -1048,19 +1377,35 @@ def _cmd_request_review(args: argparse.Namespace) -> int:
         return rc
     with kbc.connect_closing() as conn:
         gate_err = _goal_gate_error(
-            conn, tid, summary or "", "review handoff",
+            conn,
+            tid,
+            summary or "",
+            "review handoff",
             "Record the block with kanban block instead of requesting review.",
-            "Provide acceptance evidence matching the task.")
+            "Provide acceptance evidence matching the task.",
+        )
         if gate_err:
             return _err(gate_err)
         ok, reason = kb.request_review(
-            conn, tid, summary=summary, metadata=metadata, reviewer=getattr(args, "reviewer", None),
-            expected_run_id=_worker_run_id_for(tid), force=bool(getattr(args, "force", False)), with_reason=True)
+            conn,
+            tid,
+            summary=summary,
+            metadata=metadata,
+            reviewer=getattr(args, "reviewer", None),
+            expected_run_id=_worker_run_id_for(tid),
+            force=bool(getattr(args, "force", False)),
+            with_reason=True,
+        )
         if not ok:
-            return _err(f"cannot request review for {tid}: {reason or 'not running/ready?'}")
+            return _err(
+                f"cannot request review for {tid}: {reason or 'not running/ready?'}"
+            )
         persisted_run = kb.latest_run(conn, tid)
         display_summary = persisted_run.summary if persisted_run else None
-        print(f"Requested review for {tid}" + (f": {display_summary}" if display_summary else ""))
+        print(
+            f"Requested review for {tid}"
+            + (f": {display_summary}" if display_summary else "")
+        )
     return 0
 
 
@@ -1068,10 +1413,16 @@ def _cmd_request_changes(args: argparse.Namespace) -> int:
     tid = args.task_id
     reason = " ".join(args.reason).strip()
     with kbc.connect_closing() as conn:
-        ok, detail = kb.request_changes(conn, tid, reason=reason, expected_run_id=_worker_run_id_for(tid))
+        ok, detail = kb.request_changes(
+            conn, tid, reason=reason, expected_run_id=_worker_run_id_for(tid)
+        )
         if not ok:
-            return _err(f"cannot request changes for {tid}: {detail or 'invalid review state'}")
-        print(f"Requested changes for {tid}" + (f"; routed to {detail}" if detail else ""))
+            return _err(
+                f"cannot request changes for {tid}: {detail or 'invalid review state'}"
+            )
+        print(
+            f"Requested changes for {tid}" + (f"; routed to {detail}" if detail else "")
+        )
     return 0
 
 
@@ -1085,15 +1436,22 @@ def _cmd_reopen_review(args: argparse.Namespace) -> int:
     author = _profile_author() if reason else None
     suffix = f": {reason}" if reason else ""
     with kbc.connect_closing() as conn:
+
         def op(tid):
             if not kb.reopen_review_task(conn, tid):
                 return False
             if reason:
-                kb.add_comment(conn, tid, author or "operator", f"CHANGES REQUESTED: {reason}")
+                kb.add_comment(
+                    conn, tid, author or "operator", f"CHANGES REQUESTED: {reason}"
+                )
             return True
 
-        return _bulk_apply(ids, op, lambda tid: f"Reopened {tid}{suffix}",
-                           lambda tid: f"cannot reopen {tid} (not in review?)")
+        return _bulk_apply(
+            ids,
+            op,
+            lambda tid: f"Reopened {tid}{suffix}",
+            lambda tid: f"cannot reopen {tid} (not in review?)",
+        )
 
 
 def _cmd_promote(args: argparse.Namespace) -> int:
@@ -1106,9 +1464,18 @@ def _cmd_promote(args: argparse.Namespace) -> int:
     results: list[dict[str, object]] = []
     with kbc.connect_closing() as conn:
         for tid in ids:
-            ok, err = kb.promote_task(conn, tid, actor=author, reason=reason, dry_run=dry_run)
-            results.append({"task_id": tid, "promoted": ok, "dry_run": dry_run,
-                            "reason": reason, "error": err})
+            ok, err = kb.promote_task(
+                conn, tid, actor=author, reason=reason, dry_run=dry_run
+            )
+            results.append(
+                {
+                    "task_id": tid,
+                    "promoted": ok,
+                    "dry_run": dry_run,
+                    "reason": reason,
+                    "error": err,
+                }
+            )
 
     failed = [r for r in results if not r["promoted"]]
     if getattr(args, "json", False):
@@ -1136,10 +1503,18 @@ def _cmd_archive(args: argparse.Namespace) -> int:
         return _err("at least one task_id is required")
     with kbc.connect_closing() as conn:
         if purge_ids:
-            return _bulk_apply(purge_ids, lambda tid: kb.delete_archived_task(conn, tid), lambda tid: f"Deleted {tid}",
-                               lambda tid: f"cannot delete {tid} (must already be archived)")
-        return _bulk_apply(ids, lambda tid: kb.archive_task(conn, tid),
-                           lambda tid: f"Archived {tid}", lambda tid: f"cannot archive {tid}")
+            return _bulk_apply(
+                purge_ids,
+                lambda tid: kb.delete_archived_task(conn, tid),
+                lambda tid: f"Deleted {tid}",
+                lambda tid: f"cannot delete {tid} (must already be archived)",
+            )
+        return _bulk_apply(
+            ids,
+            lambda tid: kb.archive_task(conn, tid),
+            lambda tid: f"Archived {tid}",
+            lambda tid: f"cannot archive {tid}",
+        )
 
 
 def _cmd_stats(args: argparse.Namespace) -> int:
@@ -1160,21 +1535,31 @@ def _cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
-def _caller_identity_for_target(platform: str, chat_id: str, thread_id, user_id, user_id_alt) -> tuple:
+def _caller_identity_for_target(
+    platform: str, chat_id: str, thread_id, user_id, user_id_alt
+) -> tuple:
     """``(user_id, user_id_alt)`` for a subscription, the calling gateway session's sender filled
     in when the target IS that session's chat and no id was given. An agent running this command
     from a group chat omits ``--user-id``; under ``group_sessions_per_user`` the wake would then key
     a second, participant-less session (#147522). Another chat's (or topic's) subscription is
     never stamped with the caller's identity."""
-    if user_id or user_id_alt:  # an explicit recipient is never paired with the caller's other id
+    if (
+        user_id or user_id_alt
+    ):  # an explicit recipient is never paired with the caller's other id
         return user_id, user_id_alt
     from gateway.session_context import get_session_env
-    if (str(get_session_env("HERMES_SESSION_PLATFORM", "")).lower() != str(platform or "").lower()
-            or str(get_session_env("HERMES_SESSION_CHAT_ID", "")) != str(chat_id or "")
-            or str(get_session_env("HERMES_SESSION_THREAD_ID", "")) != str(thread_id or "")):
+
+    if (
+        str(get_session_env("HERMES_SESSION_PLATFORM", "")).lower()
+        != str(platform or "").lower()
+        or str(get_session_env("HERMES_SESSION_CHAT_ID", "")) != str(chat_id or "")
+        or str(get_session_env("HERMES_SESSION_THREAD_ID", "")) != str(thread_id or "")
+    ):
         return user_id, user_id_alt
-    return (get_session_env("HERMES_SESSION_USER_ID", "") or None,
-            get_session_env("HERMES_SESSION_USER_ID_ALT", "") or None)
+    return (
+        get_session_env("HERMES_SESSION_USER_ID", "") or None,
+        get_session_env("HERMES_SESSION_USER_ID_ALT", "") or None,
+    )
 
 
 def _cmd_notify_subscribe(args: argparse.Namespace) -> int:
@@ -1187,21 +1572,36 @@ def _cmd_notify_subscribe(args: argparse.Namespace) -> int:
         if value
     }
     from hermes_cli.kanban_notify_thread import resolve_subscribe_thread
+
     with kbc.connect_closing() as conn:
         if kb.get_task(conn, args.task_id) is None:
             return _err(f"no such task: {args.task_id}")
         thread_id = resolve_subscribe_thread(conn, args)
         user_id, user_id_alt = _caller_identity_for_target(
-            args.platform, args.chat_id, thread_id, args.user_id, getattr(args, "user_id_alt", None))
+            args.platform,
+            args.chat_id,
+            thread_id,
+            args.user_id,
+            getattr(args, "user_id_alt", None),
+        )
         kbn.add_notify_sub(
-            conn, task_id=args.task_id, platform=args.platform, chat_id=args.chat_id,
-            chat_type=args.chat_type, thread_id=thread_id, user_id=user_id,
+            conn,
+            task_id=args.task_id,
+            platform=args.platform,
+            chat_id=args.chat_id,
+            chat_type=args.chat_type,
+            thread_id=thread_id,
+            user_id=user_id,
             user_id_alt=user_id_alt,
             notifier_profile=args.notifier_profile or _profile_author(),
             delivery_mode=getattr(args, "delivery_mode", None),
             delivery_metadata=delivery_metadata or None,
         )
-    print(f"Subscribed {args.platform}:{args.chat_id}" + (f":{thread_id}" if thread_id else "") + f" to {args.task_id}")
+    print(
+        f"Subscribed {args.platform}:{args.chat_id}"
+        + (f":{thread_id}" if thread_id else "")
+        + f" to {args.task_id}"
+    )
     return 0
 
 
@@ -1216,21 +1616,31 @@ def _cmd_notify_list(args: argparse.Namespace) -> int:
     for s in subs:
         thr = f":{s['thread_id']}" if s.get("thread_id") else ""
         dmode, ctype = s.get("delivery_mode") or "notify", s.get("chat_type") or "dm"
-        extras = "".join((
-            f"  owner={s['notifier_profile']}" if s.get("notifier_profile") else "",
-            "" if ctype == "dm" else f"  chat_type={ctype}",
-            f"  user_id_alt={s['user_id_alt']}" if s.get("user_id_alt") else "",
-            "" if dmode == "notify" else f"  mode={dmode}",
-        ))
-        print(f"  {s['task_id']:10s}  {s['platform']}:{s['chat_id']}{thr}  (since event {s['last_event_id']}){extras}")
+        extras = "".join(
+            (
+                f"  owner={s['notifier_profile']}" if s.get("notifier_profile") else "",
+                "" if ctype == "dm" else f"  chat_type={ctype}",
+                f"  user_id_alt={s['user_id_alt']}" if s.get("user_id_alt") else "",
+                "" if dmode == "notify" else f"  mode={dmode}",
+            )
+        )
+        print(
+            f"  {s['task_id']:10s}  {s['platform']}:{s['chat_id']}{thr}  (since event {s['last_event_id']}){extras}"
+        )
     return 0
 
 
 def _cmd_notify_unsubscribe(args: argparse.Namespace) -> int:
     from hermes_cli.kanban_notify_thread import resolve_unsubscribe_thread
+
     with kbc.connect_closing() as conn:
-        ok = kbn.remove_notify_sub(conn, task_id=args.task_id, platform=args.platform, chat_id=args.chat_id,
-                                  thread_id=resolve_unsubscribe_thread(conn, args))
+        ok = kbn.remove_notify_sub(
+            conn,
+            task_id=args.task_id,
+            platform=args.platform,
+            chat_id=args.chat_id,
+            thread_id=resolve_unsubscribe_thread(conn, args),
+        )
     return _ok_or_err(ok, "(no such subscription)", f"Unsubscribed from {args.task_id}")
 
 
@@ -1261,9 +1671,17 @@ def _cmd_runs(args: argparse.Namespace) -> int:
         end = r.ended_at or int(time.time())
         # Clamp to 0 so NTP backward-jumps don't print negative durations.
         elapsed = max(0, end - r.started_at)
-        el = f"{elapsed}s" if elapsed < 60 else f"{elapsed // 60}m" if elapsed < 3600 else f"{elapsed / 3600:.1f}h"
+        el = (
+            f"{elapsed}s"
+            if elapsed < 60
+            else f"{elapsed // 60}m"
+            if elapsed < 3600
+            else f"{elapsed / 3600:.1f}h"
+        )
         outcome = r.outcome or ("(running)" if not r.ended_at else r.status)
-        print(f"{i:3d}  {outcome:12s}  {(r.profile or '-'):16s}  {el:>8s}  {_fmt_ts(r.started_at)}")
+        print(
+            f"{i:3d}  {outcome:12s}  {(r.profile or '-'):16s}  {el:>8s}  {_fmt_ts(r.started_at)}"
+        )
         if r.summary:
             print(f"     → {r.summary.splitlines()[0][:100]}")
         if r.error:
@@ -1278,8 +1696,15 @@ def _cmd_context(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_triage_sweep(args: argparse.Namespace, verb: str, mod, run_one, json_key: str,
-                      json_fields: tuple[str, ...], human_ok) -> int:
+def _run_triage_sweep(
+    args: argparse.Namespace,
+    verb: str,
+    mod,
+    run_one,
+    json_key: str,
+    json_fields: tuple[str, ...],
+    human_ok,
+) -> int:
     """Shared driver for ``specify`` / ``decompose``: validate ids (one task id XOR ``--all``), run
     ``run_one(tid, author=...)`` per id, print JSON or human lines, exit code."""
     all_flag = bool(getattr(args, "all_triage", False))
@@ -1294,7 +1719,11 @@ def _run_triage_sweep(args: argparse.Namespace, verb: str, mod, run_one, json_ke
             if want_json:
                 print(json.dumps({json_key: 0, "total": 0}))
             else:
-                print("No triage tasks" + (f" for tenant {tenant!r}" if tenant else "") + ".")
+                print(
+                    "No triage tasks"
+                    + (f" for tenant {tenant!r}" if tenant else "")
+                    + "."
+                )
             return 0
     elif args.task_id:
         ids = [args.task_id]
@@ -1311,7 +1740,9 @@ def _run_triage_sweep(args: argparse.Namespace, verb: str, mod, run_one, json_ke
         elif outcome.ok:
             print(human_ok(outcome))
         else:
-            print(f"kanban: {verb} {outcome.task_id}: {outcome.reason}", file=sys.stderr)
+            print(
+                f"kanban: {verb} {outcome.task_id}: {outcome.reason}", file=sys.stderr
+            )
     if not all_flag:
         return 0 if ok_count == 1 else 1
     # --all: exit 1 only when every candidate failed (honest signal for scripts).
@@ -1326,15 +1757,23 @@ def _cmd_specify(args: argparse.Namespace) -> int:
     """Spec a triage task (or all) via the auxiliary LLM, promote to todo."""
     from hermes_cli import kanban_specify as spec
 
-    return _run_triage_sweep(args, "specify", spec, spec.specify_task, "specified",
-                             ("task_id", "ok", "reason", "new_title"),
-                             lambda o: f"Specified {o.task_id} → todo{_retitled_suffix(o)}")
+    return _run_triage_sweep(
+        args,
+        "specify",
+        spec,
+        spec.specify_task,
+        "specified",
+        ("task_id", "ok", "reason", "new_title"),
+        lambda o: f"Specified {o.task_id} → todo{_retitled_suffix(o)}",
+    )
 
 
 def _decompose_ok_line(o) -> str:
     if o.fanout and o.child_ids:
-        return (f"Decomposed {o.task_id} → {len(o.child_ids)} "
-                f"children ({', '.join(o.child_ids)}); root promoted to todo")
+        return (
+            f"Decomposed {o.task_id} → {len(o.child_ids)} "
+            f"children ({', '.join(o.child_ids)}); root promoted to todo"
+        )
     return f"Specified {o.task_id} → todo (no fanout){_retitled_suffix(o)}"
 
 
@@ -1342,29 +1781,62 @@ def _cmd_decompose(args: argparse.Namespace) -> int:
     """Fan a triage task (or all) out into child tasks via the auxiliary LLM."""
     from hermes_cli import kanban_decompose as decomp
 
-    return _run_triage_sweep(args, "decompose", decomp, decomp.decompose_task, "decomposed",
-                             ("task_id", "ok", "reason", "fanout", "child_ids", "new_title"), _decompose_ok_line)
+    return _run_triage_sweep(
+        args,
+        "decompose",
+        decomp,
+        decomp.decompose_task,
+        "decomposed",
+        ("task_id", "ok", "reason", "fanout", "child_ids", "new_title"),
+        _decompose_ok_line,
+    )
 
 
 _HANDLERS = {
-    "init": _cmd_init, "create": _cmd_create, "swarm": _cmd_swarm,
-    "list": _cmd_list, "ls": _cmd_list, "show": _cmd_show,
-    "assign": _cmd_assign, "set-model": _cmd_set_model,
-    "reclaim": _cmd_reclaim, "reassign": _cmd_reassign,
-    "diagnostics": _cmd_diagnostics, "diag": _cmd_diagnostics,
-    "link": _cmd_link, "unlink": _cmd_unlink, "claim": _cmd_claim,
-    "comment": _cmd_comment, "attach": _cmd_attach,
-    "attachments": _cmd_attachments, "attach-rm": _cmd_attach_rm,
-    "complete": _cmd_complete, "edit": _cmd_edit, "block": _cmd_block,
-    "schedule": _cmd_schedule, "unblock": _cmd_unblock,
-    "request-review": _cmd_request_review, "request-changes": _cmd_request_changes,
-    "reopen-review": _cmd_reopen_review, "promote": _cmd_promote,
-    "archive": _cmd_archive, "tail": _cmd_tail, "dispatch": _cmd_dispatch,
-    "daemon": _cmd_daemon, "watch": _cmd_watch, "stats": _cmd_stats,
-    "log": _cmd_log, "runs": _cmd_runs, "heartbeat": _cmd_heartbeat,
-    "assignees": _cmd_assignees, "notify-subscribe": _cmd_notify_subscribe,
-    "notify-list": _cmd_notify_list, "notify-unsubscribe": _cmd_notify_unsubscribe,
-    "context": _cmd_context, "specify": _cmd_specify, "decompose": _cmd_decompose,
+    "init": _cmd_init,
+    "create": _cmd_create,
+    "swarm": _cmd_swarm,
+    "list": _cmd_list,
+    "ls": _cmd_list,
+    "show": _cmd_show,
+    "assign": _cmd_assign,
+    "set-model": _cmd_set_model,
+    "reclaim": _cmd_reclaim,
+    "reassign": _cmd_reassign,
+    "diagnostics": _cmd_diagnostics,
+    "diag": _cmd_diagnostics,
+    "link": _cmd_link,
+    "unlink": _cmd_unlink,
+    "claim": _cmd_claim,
+    "comment": _cmd_comment,
+    "attach": _cmd_attach,
+    "attachments": _cmd_attachments,
+    "attach-rm": _cmd_attach_rm,
+    "complete": _cmd_complete,
+    "edit": _cmd_edit,
+    "block": _cmd_block,
+    "schedule": _cmd_schedule,
+    "unblock": _cmd_unblock,
+    "request-review": _cmd_request_review,
+    "request-changes": _cmd_request_changes,
+    "reopen-review": _cmd_reopen_review,
+    "promote": _cmd_promote,
+    "archive": _cmd_archive,
+    "tail": _cmd_tail,
+    "dispatch": _cmd_dispatch,
+    "daemon": _cmd_daemon,
+    "watch": _cmd_watch,
+    "stats": _cmd_stats,
+    "log": _cmd_log,
+    "runs": _cmd_runs,
+    "heartbeat": _cmd_heartbeat,
+    "assignees": _cmd_assignees,
+    "notify-subscribe": _cmd_notify_subscribe,
+    "notify-list": _cmd_notify_list,
+    "notify-unsubscribe": _cmd_notify_unsubscribe,
+    "context": _cmd_context,
+    "specify": _cmd_specify,
+    "decompose": _cmd_decompose,
     "gc": _cmd_gc,
 }
 
@@ -1424,7 +1896,9 @@ def run_slash(rest: str) -> str:
     kanban_parser = build_parser(_wrap.add_subparsers(dest="_top"))
     kanban_parser.prog = "/kanban"
     kanban_parser.exit_on_error = False  # type: ignore[attr-defined]
-    subparsers = [a for a in kanban_parser._actions if isinstance(a, argparse._SubParsersAction)]
+    subparsers = [
+        a for a in kanban_parser._actions if isinstance(a, argparse._SubParsersAction)
+    ]
     for _action in subparsers:
         for _name, _choice in _action.choices.items():
             _choice.prog = f"/kanban {_name}"

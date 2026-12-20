@@ -33,6 +33,7 @@ Portal's token exchange for Hermes Desktop and the mobile apps), as long as that
 it (``dashboard_auth.middleware.verify_bearer``): no browser login on this listener holds it either, and
 the refresh route still refuses it.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -72,7 +73,9 @@ def binding(token: str) -> str:
 def applies(request: Request) -> bool:
     """Whether *request* reaches the gateway's Webapp behind the sign-in gate."""
     state = request.app.state
-    return getattr(state, "ui_surface", None) == "webapp" and bool(getattr(state, "auth_required", False))
+    return getattr(state, "ui_surface", None) == "webapp" and bool(
+        getattr(state, "auth_required", False)
+    )
 
 
 def check(request: Request) -> bool:
@@ -98,8 +101,13 @@ def _set(response: Response, request: Request, token: str) -> None:
     from hermes_cli.dashboard_auth.cookies import detect_https, set_webapp_signin_cookie
     from hermes_cli.dashboard_auth.prefix import prefix_from_request
 
-    set_webapp_signin_cookie(response, value=binding(token), use_https=detect_https(request),
-                             prefix=prefix_from_request(request), gateway=_gateway(request))
+    set_webapp_signin_cookie(
+        response,
+        value=binding(token),
+        use_https=detect_https(request),
+        prefix=prefix_from_request(request),
+        gateway=_gateway(request),
+    )
 
 
 def bind(response: Response, request: Request) -> None:
@@ -143,7 +151,9 @@ def _is_deployment_token(token: str) -> bool:
     startup. No browser login holds it: that provider has no sign-in."""
     from hermes_cli.dashboard_auth import get_provider
 
-    matches = getattr(get_provider("session-token"), "matches_token", None) if token else None
+    matches = (
+        getattr(get_provider("session-token"), "matches_token", None) if token else None
+    )
     return callable(matches) and bool(matches(token))
 
 
@@ -153,8 +163,13 @@ def gave_native_app(request: Request, session) -> None:
     if not applies(request):
         return
     now = int(time.time())
-    given = ((session.access_token, int(session.expires_at or 0) or now + REFRESH_TOKEN_LIFETIME),
-             (session.refresh_token, now + REFRESH_TOKEN_LIFETIME))
+    given = (
+        (
+            session.access_token,
+            int(session.expires_at or 0) or now + REFRESH_TOKEN_LIFETIME,
+        ),
+        (session.refresh_token, now + REFRESH_TOKEN_LIFETIME),
+    )
     home = _home(request)
     with _records_lock:
         records = _loaded(home)
@@ -180,14 +195,22 @@ def cookie_gateway(request: Request) -> str:
     """The suffix the gateway's Webapp gives every sign-in cookie it sets (``hermes_session_at_<it>``
     and the rest, ``hermes_cli.dashboard_auth.cookies``): cookies are not scoped to a port. ``""`` off
     the Webapp, where the standalone dashboard keeps main's names."""
-    return _gateway(request) if getattr(request.app.state, "ui_surface", None) == "webapp" else ""
+    return (
+        _gateway(request)
+        if getattr(request.app.state, "ui_surface", None) == "webapp"
+        else ""
+    )
 
 
 def _gateway(request: Request) -> str:
     """This gateway's name in its sign-in cookie: a digest of its home, the same across restarts and
     different for every gateway on one machine (each home has its own); ``""`` without a home."""
     home = _home(request)
-    return "" if home is None else hashlib.sha256(str(home.absolute()).encode()).hexdigest()[:16]
+    return (
+        ""
+        if home is None
+        else hashlib.sha256(str(home.absolute()).encode()).hexdigest()[:16]
+    )
 
 
 def _loaded(home: Optional[Path]) -> dict[str, int]:
@@ -202,9 +225,14 @@ def _loaded(home: Optional[Path]) -> dict[str, int]:
         except FileNotFoundError:
             pass
         except (OSError, ValueError) as exc:  # native apps sign in again
-            _log.warning("Could not read the Webapp's record of native sign-ins: %s", exc)
-    records = ({key: value for key, value in stored.items() if isinstance(value, int)}
-               if isinstance(stored, dict) else {})
+            _log.warning(
+                "Could not read the Webapp's record of native sign-ins: %s", exc
+            )
+    records = (
+        {key: value for key, value in stored.items() if isinstance(value, int)}
+        if isinstance(stored, dict)
+        else {}
+    )
     _records[home] = records
     return records
 
@@ -214,7 +242,9 @@ def _write(path: Path, records: dict[str, int]) -> None:
 
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        atomic_write_text(path, json.dumps(records, separators=(",", ":")) + "\n", mode=0o600)
+        atomic_write_text(
+            path, json.dumps(records, separators=(",", ":")) + "\n", mode=0o600
+        )
     except OSError as exc:  # this process still accepts them; after a restart native apps sign in again
         _log.warning("Could not save the Webapp's record of native sign-ins: %s", exc)
 

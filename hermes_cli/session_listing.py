@@ -27,11 +27,16 @@ def show_subagent_sessions(hermes_home: str | Path) -> bool:
         return False
     finally:
         reset_hermes_home_override(token)
-    return isinstance(sessions_cfg, dict) and is_truthy_value(sessions_cfg.get("show_subagents"))
+    return isinstance(sessions_cfg, dict) and is_truthy_value(
+        sessions_cfg.get("show_subagents")
+    )
 
 
 def subagent_listing_scope(
-    hermes_home: str | Path, *, source: str | None = None, sources: list[str] | None = None,
+    hermes_home: str | Path,
+    *,
+    source: str | None = None,
+    sources: list[str] | None = None,
     exclude_sources: list[str] | None = None,
 ) -> tuple[bool, list[str] | None]:
     """``(include_subagents, exclude_sources)`` for one human-facing session list (#97202).
@@ -68,7 +73,7 @@ def parse_session_listing_parts(parts: list[str]) -> tuple[bool, bool, str, str 
                 flags[lower.lstrip("-")] = True
                 continue
             if lower in _SEARCH_WORDS:
-                return flags["all"], flags["full"], "", " ".join(parts[i + 1:]).strip()
+                return flags["all"], flags["full"], "", " ".join(parts[i + 1 :]).strip()
         target_parts.append(part)
     return flags["all"], flags["full"], " ".join(target_parts).strip(), None
 
@@ -100,15 +105,25 @@ def query_session_listing(
     """
     search = (search_query or "").strip()
     if persistence is not None:
-        from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
+        from persistence.conversation.sessions import (
+            SessionOrder,
+            SessionQuery,
+            SessionWindow,
+        )
+
         scoped = None if include_all_sources else source
-        entries = persistence.sessions.list_sessions(SessionQuery(
-            sources=(scoped,) if scoped else None,
-            session_key=session_key,
-            exclude_sources=tuple(exclude_sources or ()),
-            search_text=search or None,
-            order=SessionOrder.LAST_ACTIVE if search or order_by_last_active else SessionOrder.STARTED_AT,
-        ), SessionWindow(limit=max(limit * 4, limit)))
+        entries = persistence.sessions.list_sessions(
+            SessionQuery(
+                sources=(scoped,) if scoped else None,
+                session_key=session_key,
+                exclude_sources=tuple(exclude_sources or ()),
+                search_text=search or None,
+                order=SessionOrder.LAST_ACTIVE
+                if search or order_by_last_active
+                else SessionOrder.STARTED_AT,
+            ),
+            SessionWindow(limit=max(limit * 4, limit)),
+        )
         rows = [entry.as_list_row() for entry in entries]
     else:
         rows = session_db.list_sessions_rich(
@@ -123,7 +138,10 @@ def query_session_listing(
     for row in rows:
         is_current = bool(current_session_id and row.get("id") == current_session_id)
         if (is_current and not include_current_session) or (
-            not include_unnamed and not row.get("title") and not search and not is_current
+            not include_unnamed
+            and not row.get("title")
+            and not search
+            and not is_current
         ):
             continue
         result.append({**row, "is_current_session": True} if is_current else row)
@@ -149,7 +167,9 @@ def format_gateway_session_listing(
     (``all``) was declined, so the caller isn't left guessing why sessions are missing.
     """
     if not rows:
-        return "\n".join([t("gateway.sessions.listing_empty"), *([notice] if notice else [])])
+        return "\n".join(
+            [t("gateway.sessions.listing_empty"), *([notice] if notice else [])]
+        )
     lines = [f"📋 **{title}**", ""]
     numbered = 0
     for row in rows:
@@ -165,9 +185,14 @@ def format_gateway_session_listing(
             f"{marker} **{row.get('title') or '—'}**{current_part}{source_part}"
             f" — `{row.get('id') or ''}`{preview_part}"
         )
-    return "\n".join([
-        *lines, "", *([notice] if notice else []),
-        t("gateway.sessions.listing_footer_pick", command=resume_command) if resume_command
-        else t("gateway.sessions.listing_footer_ids"),
-        t("gateway.sessions.listing_footer_more"),
-    ])
+    return "\n".join(
+        [
+            *lines,
+            "",
+            *([notice] if notice else []),
+            t("gateway.sessions.listing_footer_pick", command=resume_command)
+            if resume_command
+            else t("gateway.sessions.listing_footer_ids"),
+            t("gateway.sessions.listing_footer_more"),
+        ]
+    )

@@ -66,7 +66,9 @@ def _is_disposable_ignored_path(rel_path: str) -> bool:
     if not parts:
         return True
     for part in parts:
-        if part in _DISPOSABLE_IGNORED_NAMES or part.endswith(_DISPOSABLE_IGNORED_SUFFIXES):
+        if part in _DISPOSABLE_IGNORED_NAMES or part.endswith(
+            _DISPOSABLE_IGNORED_SUFFIXES
+        ):
             return True
     return False
 
@@ -93,7 +95,9 @@ def is_official_origin_url(url: str | None) -> bool:
     raw = url.strip()
     if not raw:
         return False
-    scp_match = re.match(r"^(?:[^@\s]+@)?github\.com:([^/\s]+/[^/\s]+?)(?:\.git)?/?$", raw, re.IGNORECASE)
+    scp_match = re.match(
+        r"^(?:[^@\s]+@)?github\.com:([^/\s]+/[^/\s]+?)(?:\.git)?/?$", raw, re.IGNORECASE
+    )
     if scp_match:
         return scp_match.group(1).lower() in _OFFICIAL_ORIGIN_SLUGS
     parsed = urlsplit(raw)
@@ -107,7 +111,9 @@ def is_official_origin_url(url: str | None) -> bool:
     return slug.lower() in _OFFICIAL_ORIGIN_SLUGS
 
 
-def parse_semver(raw: str | None) -> tuple[int, int, int, tuple[tuple[int, int | str], ...]] | None:
+def parse_semver(
+    raw: str | None,
+) -> tuple[int, int, int, tuple[tuple[int, int | str], ...]] | None:
     """Parse a SemVer string into a comparable tuple, or ``None`` if unorderable."""
     if not raw or not isinstance(raw, str):
         return None
@@ -193,7 +199,9 @@ def _offline_git_env() -> dict[str, str]:
     )
 
 
-def _run_git(source_root: Path, *args: str, git_cmd: str | None = None) -> tuple[int, str]:
+def _run_git(
+    source_root: Path, *args: str, git_cmd: str | None = None
+) -> tuple[int, str]:
     """``(returncode, stdout)``; ``(-1, "")`` when git is unusable, cannot start, or times out.
 
     Git runs offline (see ``_offline_git_env``): an object missing from a partial clone is an
@@ -229,7 +237,9 @@ def _concrete_version(value: object) -> str | None:
     return value
 
 
-def _release_tag_version_at_head(source_root: Path, *, git_cmd: str | None = None) -> str | None:
+def _release_tag_version_at_head(
+    source_root: Path, *, git_cmd: str | None = None
+) -> str | None:
     """Highest stable release tag pointing exactly at *source_root*'s HEAD, or None.
 
     Source installs check out a release tag while ``pyproject.toml`` carries the ``0.0.0``
@@ -247,7 +257,14 @@ def _release_tag_version_at_head(source_root: Path, *, git_cmd: str | None = Non
 
     # _run_git already changes into source_root with -C, even when the path is relative.
     rc, out = _run_git(
-        source_root, "--git-dir=.git", "tag", "--points-at", "HEAD", "--list", "v[0-9]*", git_cmd=git_cmd
+        source_root,
+        "--git-dir=.git",
+        "tag",
+        "--points-at",
+        "HEAD",
+        "--list",
+        "v[0-9]*",
+        git_cmd=git_cmd,
     )
     if rc != 0:
         return None
@@ -260,7 +277,9 @@ def _release_tag_version_at_head(source_root: Path, *, git_cmd: str | None = Non
     return ".".join(map(str, max(versions))) if versions else None
 
 
-def read_checkout_version(source_root: Path, *, git_cmd: str | None = None) -> str | None:
+def read_checkout_version(
+    source_root: Path, *, git_cmd: str | None = None
+) -> str | None:
     """The version of the inspected checkout at *source_root*, or None when it cannot be proven.
 
     A concrete version declared in ``pyproject.toml`` or ``hermes_cli/__init__.py`` (older trees)
@@ -272,33 +291,54 @@ def read_checkout_version(source_root: Path, *, git_cmd: str | None = None) -> s
         with suppress(OSError, ValueError):
             with pyproject.open("rb") as fh:
                 project = tomllib.load(fh).get("project", {})
-            version = _concrete_version(project.get("version") if isinstance(project, dict) else None)
+            version = _concrete_version(
+                project.get("version") if isinstance(project, dict) else None
+            )
             if version:
                 return version
     init_file = source_root / "hermes_cli" / "__init__.py"
     if init_file.is_file():
         with suppress(OSError, UnicodeError):
-            match = re.search(r"""__version__\s*=\s*['"]([^'"]+)['"]""", init_file.read_text(encoding="utf-8-sig"))
+            match = re.search(
+                r"""__version__\s*=\s*['"]([^'"]+)['"]""",
+                init_file.read_text(encoding="utf-8-sig"),
+            )
             version = _concrete_version(match.group(1)) if match else None
             if version:
                 return version
     return _release_tag_version_at_head(source_root, git_cmd=git_cmd)
 
 
-def _has_unpushed_commits(source_root: Path, *, git_cmd: str | None = None) -> tuple[bool, str | None]:
+def _has_unpushed_commits(
+    source_root: Path, *, git_cmd: str | None = None
+) -> tuple[bool, str | None]:
     """Fail-closed check for commits not present on ``origin`` or any branch upstream."""
     rc_refs, out_refs = _run_git(
-        source_root, "for-each-ref", "--format=%(refname)", "refs/remotes/origin", git_cmd=git_cmd
+        source_root,
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/remotes/origin",
+        git_cmd=git_cmd,
     )
     if rc_refs != 0 or not out_refs.strip():
         return True, "unverified_remote_refs"
 
-    rc_up, out_up = _run_git(source_root, "rev-list", "--count", "@{u}..HEAD", git_cmd=git_cmd)
+    rc_up, out_up = _run_git(
+        source_root, "rev-list", "--count", "@{u}..HEAD", git_cmd=git_cmd
+    )
     if rc_up == 0 and out_up.isdigit() and int(out_up) > 0:
         return True, "unpushed_commits"
 
     rc_rem, out_rem = _run_git(
-        source_root, "rev-list", "--count", "HEAD", "--branches", "--tags", "--not", "--remotes=origin", git_cmd=git_cmd
+        source_root,
+        "rev-list",
+        "--count",
+        "HEAD",
+        "--branches",
+        "--tags",
+        "--not",
+        "--remotes=origin",
+        git_cmd=git_cmd,
     )
     if rc_rem != 0 or not out_rem.isdigit():
         return True, "git_inspection_failed"
@@ -307,11 +347,17 @@ def _has_unpushed_commits(source_root: Path, *, git_cmd: str | None = None) -> t
     return False, None
 
 
-def _has_linked_worktrees(source_root: Path, *, git_cmd: str | None = None) -> tuple[bool, str | None]:
-    rc_wt, out_wt = _run_git(source_root, "worktree", "list", "--porcelain", git_cmd=git_cmd)
+def _has_linked_worktrees(
+    source_root: Path, *, git_cmd: str | None = None
+) -> tuple[bool, str | None]:
+    rc_wt, out_wt = _run_git(
+        source_root, "worktree", "list", "--porcelain", git_cmd=git_cmd
+    )
     if rc_wt != 0:
         return True, "git_inspection_failed"
-    worktree_entries = [line for line in out_wt.splitlines() if line.startswith("worktree ")]
+    worktree_entries = [
+        line for line in out_wt.splitlines() if line.startswith("worktree ")
+    ]
     if len(worktree_entries) > 1:
         return True, "has_linked_worktrees"
     return False, None
@@ -330,7 +376,9 @@ def _is_link_or_junction(path: Path) -> bool:
     return False
 
 
-def _default_path_redirects_outside_home(default_candidate: Path, hermes_home: Path) -> bool:
+def _default_path_redirects_outside_home(
+    default_candidate: Path, hermes_home: Path
+) -> bool:
     """True when ``HERMES_HOME/hermes-agent`` is a symlink, Windows junction, or reparse point."""
     if _is_link_or_junction(default_candidate):
         return True
@@ -350,26 +398,41 @@ _V0236_MODULE_EVICTION = """\
 def _generated_launcher(path: Path, root: Path, python: Path) -> bool:
     from hermes_cli import _launchers
 
-    if _is_link_or_junction(path) or not path.is_file() or path.stem not in _launchers.WINDOWS_BIN_LAUNCHERS:
+    if (
+        _is_link_or_junction(path)
+        or not path.is_file()
+        or path.stem not in _launchers.WINDOWS_BIN_LAUNCHERS
+    ):
         return False
     # Vary only the trusted bundled template. Never normalize or run the checkout's script.
     current = _launchers._launcher_script(path.stem, root, None)
-    scripts = (current, current.replace(_launchers._MODULE_EVICTION, _V0236_MODULE_EVICTION))
+    scripts = (
+        current,
+        current.replace(_launchers._MODULE_EVICTION, _V0236_MODULE_EVICTION),
+    )
     if path.suffix == ".exe":
         with ZipFile(path) as archive:
             return (
                 _launchers._launcher_python(path) == python
                 and archive.namelist() == ["__main__.py"]
-                and archive.read("__main__.py") in (script.encode() for script in scripts)
+                and archive.read("__main__.py")
+                in (script.encode() for script in scripts)
             )
     if path.suffix == ".cmd":
-        lines = [line for line in path.read_text(encoding="utf-8-sig").splitlines() if line]
-        return any(lines == _launchers._cmd_launcher_body(python, script).splitlines() for script in scripts)
+        lines = [
+            line for line in path.read_text(encoding="utf-8-sig").splitlines() if line
+        ]
+        return any(
+            lines == _launchers._cmd_launcher_body(python, script).splitlines()
+            for script in scripts
+        )
     if path.suffix:
         return False
     body = path.read_bytes()
     commands = (shlex.join([str(python), "-I", "-c", script]) for script in scripts)
-    return any(body == f'#!/bin/sh\nexec {command} "$@"\n'.encode() for command in commands)
+    return any(
+        body == f'#!/bin/sh\nexec {command} "$@"\n'.encode() for command in commands
+    )
 
 
 def are_generated_launchers(root: Path, files: tuple[Path, ...]) -> bool:
@@ -379,8 +442,14 @@ def are_generated_launchers(root: Path, files: tuple[Path, ...]) -> bool:
 
     try:
         # Read the source store's pin, not an inherited Desktop runtime or the launcher itself.
-        python = _launchers._store_python(store_root(root, honor_runtime_override=False))
-        return python is not None and bool(files) and all(_generated_launcher(path, root, python) for path in files)
+        python = _launchers._store_python(
+            store_root(root, honor_runtime_override=False)
+        )
+        return (
+            python is not None
+            and bool(files)
+            and all(_generated_launcher(path, root, python) for path in files)
+        )
     except (OSError, ValueError, BadZipFile, RuntimeError, TypeError, AttributeError):
         return False
 
@@ -401,10 +470,12 @@ def _matches_bootstrap_stamp(root: Path, directory: Path, commit: str) -> bool:
         return False
     stamp = read_install_stamp(directory)
     return (
-        stamp.get("commit") == commit and stamp.get("dirty") is False
+        stamp.get("commit") == commit
+        and stamp.get("dirty") is False
         and stamp.get("source") == ("git" if directory == root else "local")
         and stamp.get("distribution") == (None if directory == root else "desktop-app")
-        and stamp.get("payload") == "bootstrap" and stamp.get("updateMechanism") == "self"
+        and stamp.get("payload") == "bootstrap"
+        and stamp.get("updateMechanism") == "self"
     )
 
 
@@ -413,7 +484,7 @@ def _installer_desktop_output(root: Path, release: Path, commit: str) -> bool:
     # files alongside it are not explained by the source installer.
     if _is_link_or_junction(release):
         return False
-    app, = release.iterdir()
+    (app,) = release.iterdir()
     if app.name in {"mac", "mac-arm64"}:
         contents = app / "Hermes.app" / "Contents"
         binaries = (contents / "MacOS" / "Hermes",)
@@ -426,26 +497,36 @@ def _installer_desktop_output(root: Path, release: Path, commit: str) -> bool:
         resources = app / "resources"
     else:
         return False
-    return any(_regular_output(root, path) for path in binaries) and _matches_bootstrap_stamp(root, resources, commit)
+    return any(
+        _regular_output(root, path) for path in binaries
+    ) and _matches_bootstrap_stamp(root, resources, commit)
 
 
 def _intact_frontend(root: Path, output: Path, product: str) -> bool:
     """Check the compiler receipt without executing scripts from the source checkout."""
     marker = output / ".hermes-product"
     receipt = output / "hermes-build.json"
-    if not all(_regular_output(root, path) for path in (marker, receipt, output / "index.html")):
+    if not all(
+        _regular_output(root, path) for path in (marker, receipt, output / "index.html")
+    ):
         return False
     if marker.read_bytes() != b"hermes-frontend-product-v1\n":
         return False
     saved = json.loads(receipt.read_text(encoding="utf-8-sig"))
-    if not isinstance(saved, dict) or saved.get("schema") != 1 or saved.get("product") != product:
+    if (
+        not isinstance(saved, dict)
+        or saved.get("schema") != 1
+        or saved.get("product") != product
+    ):
         return False
 
     # scripts/build/freshness.mjs outputHash: sorted pre-order, NUL-delimited.
     # Browser outputs have no native binaries; require intact bytes throughout.
     def children(directory: Path) -> list[Path]:
         # Array.sort() on the publisher's side orders UTF-16 code units.
-        return sorted(directory.iterdir(), key=lambda p: p.name.encode("utf-16-be"), reverse=True)
+        return sorted(
+            directory.iterdir(), key=lambda p: p.name.encode("utf-16-be"), reverse=True
+        )
 
     digest = hashlib.sha256()
     pending = children(output)
@@ -486,23 +567,37 @@ def _idle_web_build_lock(root: Path) -> bool:
         os.close(fd)
 
 
-def _only_installer_outputs(root: Path, status: str, commit: str | None, branch: str | None) -> bool:
+def _only_installer_outputs(
+    root: Path, status: str, commit: str | None, branch: str | None
+) -> bool:
     """Allow verified installer artifacts for handoff only, never for deletion."""
     from hermes_cli.source_stamp import BOOTSTRAP_RECEIPT
 
     ignored = {
-        _unquote_git_path(line[3:]).rstrip("/") for line in status.splitlines()
+        _unquote_git_path(line[3:]).rstrip("/")
+        for line in status.splitlines()
         if line.startswith("!! ") and not _is_disposable_ignored_path(line[3:])
     }
     release = "apps/desktop/release"
     frontends = {"hermes_cli/web_dist": "web", "apps/desktop/dist-webapp": "webapp"}
-    known = {".hermes", release, "install-stamp.json", ".bytecode-fingerprint", ".web_ui_build.lock", *frontends}
+    known = {
+        ".hermes",
+        release,
+        "install-stamp.json",
+        ".bytecode-fingerprint",
+        ".web_ui_build.lock",
+        *frontends,
+    }
     if ".hermes" not in ignored or ignored - known:
         return False
     local = root / ".hermes"
     commands = local / "bin"
     try:
-        if _is_link_or_junction(local) or _is_link_or_junction(commands) or set(local.iterdir()) != {commands}:
+        if (
+            _is_link_or_junction(local)
+            or _is_link_or_junction(commands)
+            or set(local.iterdir()) != {commands}
+        ):
             return False
         if not are_generated_launchers(root, tuple(commands.iterdir())):
             return False
@@ -512,9 +607,15 @@ def _only_installer_outputs(root: Path, status: str, commit: str | None, branch:
         if not commit or not _regular_output(root, receipt):
             return False
         marker = json.loads(receipt.read_text(encoding="utf-8-sig"))
-        if not isinstance(marker, dict) or marker.get("schemaVersion") != 1 or marker.get("pinnedCommit") != commit:
+        if (
+            not isinstance(marker, dict)
+            or marker.get("schemaVersion") != 1
+            or marker.get("pinnedCommit") != commit
+        ):
             return False
-        if "install-stamp.json" in ignored and not _matches_bootstrap_stamp(root, root, commit):
+        if "install-stamp.json" in ignored and not _matches_bootstrap_stamp(
+            root, root, commit
+        ):
             return False
         if ".bytecode-fingerprint" in ignored:
             fingerprint = root / ".bytecode-fingerprint"
@@ -523,11 +624,16 @@ def _only_installer_outputs(root: Path, status: str, commit: str | None, branch:
                 return False
             if fingerprint.read_text(encoding="utf-8-sig") != f"git:{ref}:{commit}":
                 return False
-        if release in ignored and not _installer_desktop_output(root, root / release, commit):
+        if release in ignored and not _installer_desktop_output(
+            root, root / release, commit
+        ):
             return False
         if ".web_ui_build.lock" in ignored and not _idle_web_build_lock(root):
             return False
-        return all(_intact_frontend(root, root / path, frontends[path]) for path in ignored.intersection(frontends))
+        return all(
+            _intact_frontend(root, root / path, frontends[path])
+            for path in ignored.intersection(frontends)
+        )
     except (OSError, ValueError):
         return False
 
@@ -543,9 +649,15 @@ def inspect_git_state(
     is_git_repo = git_entry.exists()
     is_worktree = git_entry.is_file()
     default_candidate = hermes_home / "hermes-agent"
-    matches_default_target = _norm_path_key(source_root) == _norm_path_key(default_candidate)
-    default_redirected = _default_path_redirects_outside_home(default_candidate, hermes_home)
-    is_symlinked = _is_link_or_junction(source_root) or (default_redirected and matches_default_target)
+    matches_default_target = _norm_path_key(source_root) == _norm_path_key(
+        default_candidate
+    )
+    default_redirected = _default_path_redirects_outside_home(
+        default_candidate, hermes_home
+    )
+    is_symlinked = _is_link_or_junction(source_root) or (
+        default_redirected and matches_default_target
+    )
     default_managed = not is_symlinked and matches_default_target
     if is_git_repo:
         # Resolve once for every call below; "" means none is usable, so each call fails closed.
@@ -582,7 +694,12 @@ def inspect_git_state(
             keep_reasons.append(wt_reason)
 
     rc_status, status_out = _run_git(
-        source_root, "status", "--porcelain", "--ignored=matching", "--untracked-files=normal", git_cmd=git_cmd
+        source_root,
+        "status",
+        "--porcelain",
+        "--ignored=matching",
+        "--untracked-files=normal",
+        git_cmd=git_cmd,
     )
     if rc_status != 0:
         is_clean = False
@@ -600,7 +717,9 @@ def inspect_git_state(
         is_clean = False
         keep_reasons.append("stashed_changes")
 
-    rc_origin, origin_out = _run_git(source_root, "remote", "get-url", "origin", git_cmd=git_cmd)
+    rc_origin, origin_out = _run_git(
+        source_root, "remote", "get-url", "origin", git_cmd=git_cmd
+    )
     origin_url = origin_out if rc_origin == 0 and origin_out else None
     official_origin = is_official_origin_url(origin_url)
     if rc_origin == -1:
@@ -613,13 +732,21 @@ def inspect_git_state(
     if unpushed_reason:
         keep_reasons.append(unpushed_reason)
 
-    rc_branch, branch_out = _run_git(source_root, "rev-parse", "--abbrev-ref", "HEAD", git_cmd=git_cmd)
-    branch = branch_out if rc_branch == 0 and branch_out and branch_out != "HEAD" else None
+    rc_branch, branch_out = _run_git(
+        source_root, "rev-parse", "--abbrev-ref", "HEAD", git_cmd=git_cmd
+    )
+    branch = (
+        branch_out if rc_branch == 0 and branch_out and branch_out != "HEAD" else None
+    )
 
     rc_head, head_out = _run_git(source_root, "rev-parse", "HEAD", git_cmd=git_cmd)
-    commit = head_out if rc_head == 0 and re.fullmatch(r"[0-9a-f]{40}", head_out) else None
+    commit = (
+        head_out if rc_head == 0 and re.fullmatch(r"[0-9a-f]{40}", head_out) else None
+    )
 
-    rc_ct, ct_out = _run_git(source_root, "log", "-1", "--format=%ct", "HEAD", git_cmd=git_cmd)
+    rc_ct, ct_out = _run_git(
+        source_root, "log", "-1", "--format=%ct", "HEAD", git_cmd=git_cmd
+    )
     commit_date = int(ct_out) if rc_ct == 0 and ct_out.isdigit() else None
 
     deduped_reasons = tuple(dict.fromkeys(keep_reasons))
@@ -645,7 +772,8 @@ def inspect_git_state(
         version=version,
         is_default_managed_path=default_managed,
         safe_to_delete=safe_to_delete,
-        safe_to_switch=safe_to_delete or (
+        safe_to_switch=safe_to_delete
+        or (
             deduped_reasons == ("ignored_local_files",)
             and _only_installer_outputs(source_root, status_out, commit, branch)
         ),
@@ -660,7 +788,9 @@ def _read_state_db_schema_version(db_path: Path) -> int | None:
         db_path.lstat()
     except FileNotFoundError:
         return None
-    with closing(sqlite3.connect(f"{db_path.absolute().as_uri()}?mode=ro", uri=True, timeout=1)) as conn:
+    with closing(
+        sqlite3.connect(f"{db_path.absolute().as_uri()}?mode=ro", uri=True, timeout=1)
+    ) as conn:
         row = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
         if not row or not isinstance(row[0], int):
             raise ValueError("Missing or invalid schema version")
@@ -708,7 +838,14 @@ def assess_downgrade_risk(
         # A bundle commit absent from the clone fails both checks without a fetch. Every commit
         # reachable from HEAD is local even in a partial clone, so it cannot be an ancestor (not
         # ahead); "is HEAD its ancestor" is unknown, so a newer-dated HEAD is reported (fail-safe).
-        rc_ahead, _ = _run_git(source_root, "merge-base", "--is-ancestor", bundle_commit, "HEAD", git_cmd=git_cmd)
+        rc_ahead, _ = _run_git(
+            source_root,
+            "merge-base",
+            "--is-ancestor",
+            bundle_commit,
+            "HEAD",
+            git_cmd=git_cmd,
+        )
         if rc_ahead == 0:
             newer_than_bundle = True
             reasons.append("source_commit_ahead")
@@ -717,7 +854,14 @@ def assess_downgrade_risk(
             and bundle_commit_date is not None
             and source_git.commit_date > bundle_commit_date
         ):
-            rc_behind, _ = _run_git(source_root, "merge-base", "--is-ancestor", "HEAD", bundle_commit, git_cmd=git_cmd)
+            rc_behind, _ = _run_git(
+                source_root,
+                "merge-base",
+                "--is-ancestor",
+                "HEAD",
+                bundle_commit,
+                git_cmd=git_cmd,
+            )
             if rc_behind != 0:
                 newer_than_bundle = True
                 reasons.append("source_commit_newer")
@@ -735,7 +879,11 @@ def assess_downgrade_risk(
 
     if max_db_schema is not None and bundle_schema is None:
         reasons.append("state_db_schema_unavailable")
-    schema_newer = bundle_schema is not None and max_db_schema is not None and max_db_schema > bundle_schema
+    schema_newer = (
+        bundle_schema is not None
+        and max_db_schema is not None
+        and max_db_schema > bundle_schema
+    )
     if schema_newer:
         reasons.append("state_db_schema_newer")
 
@@ -746,8 +894,12 @@ def assess_downgrade_risk(
             f"this bundled release (schema v{bundle_schema}). Switching may cause data or session incompatibility."
         )
     elif newer_than_bundle:
-        src_label = source_version or (source_git.commit[:8] if source_git and source_git.commit else "source")
-        bnd_label = bundle_version or (bundle_commit[:8] if bundle_commit else "this bundle")
+        src_label = source_version or (
+            source_git.commit[:8] if source_git and source_git.commit else "source"
+        )
+        bnd_label = bundle_version or (
+            bundle_commit[:8] if bundle_commit else "this bundle"
+        )
         warning = (
             f"Your existing source checkout ({src_label}) appears newer than this bundled release "
             f"({bnd_label}). Switching may cause data or schema incompatibility."

@@ -43,14 +43,22 @@ def update_scope_homes() -> set[Path]:
     invoking: Path | None = None
     with suppress(Exception):
         from hermes_constants import get_hermes_home
+
         invoking = _resolved(get_hermes_home())
     inventory: set[Path] = set()
     with suppress(Exception):
         from hermes_cli.update_receipt import _profile_homes
-        inventory = {resolved for _profile, home in _profile_homes() if (resolved := _resolved(home)) is not None}
+
+        inventory = {
+            resolved
+            for _profile, home in _profile_homes()
+            if (resolved := _resolved(home)) is not None
+        }
     if invoking is None:
         return inventory
-    if invoking not in inventory and any(invoking.is_relative_to(home) for home in inventory):
+    if invoking not in inventory and any(
+        invoking.is_relative_to(home) for home in inventory
+    ):
         return {invoking}
     return {invoking, *inventory}
 
@@ -71,6 +79,7 @@ def _ledger_gateway_home(pid: int) -> str | None:
     unreadable (elevated, or another account's service) while its create time still is."""
     with suppress(Exception):
         from hermes_cli.process_identity import ledger_entries
+
         for entry in ledger_entries(verified_only=True):
             if entry.get("pid") == pid and entry.get("purpose") == "gateway":
                 return entry.get("hermes_home") or None
@@ -82,6 +91,7 @@ def gateway_pid_home(pid: int) -> str | None:
     ``None`` when neither proves one. Discovery, the Windows pause record and its readiness check
     share it, so the home discovery proved is the home the restart debt keeps."""
     from hermes_cli.dashboard_procs import _hermes_home_for_pid
+
     try:
         home = _hermes_home_for_pid(pid)
     except Exception:  # health: allow BLE001 -- tri-state resolver: any environment-read failure is "unknown" and the ledger witness decides
@@ -89,7 +99,9 @@ def gateway_pid_home(pid: int) -> str | None:
     return home or _ledger_gateway_home(pid)
 
 
-def gateway_pid_in_update_scope(pid: int, scope: set[Path] | None = None) -> bool | None:
+def gateway_pid_in_update_scope(
+    pid: int, scope: set[Path] | None = None
+) -> bool | None:
     """Does gateway *pid* run on a home this update owns? ``None`` when its home cannot be read."""
     home = gateway_pid_home(pid)
     if home is None:
@@ -97,7 +109,9 @@ def gateway_pid_in_update_scope(pid: int, scope: set[Path] | None = None) -> boo
     return home_in_update_scope(home, scope)
 
 
-def partition_gateway_pids_by_scope(pids, scope: set[Path] | None = None) -> tuple[list[int], list[tuple[int, str | None]]]:
+def partition_gateway_pids_by_scope(
+    pids, scope: set[Path] | None = None
+) -> tuple[list[int], list[tuple[int, str | None]]]:
     """``(owned, foreign)`` split of *pids*; ``foreign`` pairs each PID with its home (None = unreadable)."""
     scope = update_scope_homes() if scope is None else scope
     owned: list[int] = []
@@ -111,6 +125,7 @@ def partition_gateway_pids_by_scope(pids, scope: set[Path] | None = None) -> tup
             if verdict is False:
                 with suppress(Exception):
                     from hermes_cli.dashboard_procs import _hermes_home_for_pid
+
                     home = _hermes_home_for_pid(pid)
             foreign.append((pid, home))
     return owned, foreign
@@ -126,10 +141,14 @@ def systemd_unit_hermes_home(scope_cmd: list, svc_name: str) -> str | None:
     if pid > 0:
         with suppress(Exception):
             from hermes_cli.dashboard_procs import _hermes_home_for_pid
+
             if (home := _hermes_home_for_pid(pid)) is not None:
                 return home
     try:
-        shown = _systemctl(list(scope_cmd) + ["show", svc_name, "--property=Environment", "--value"], timeout=10)
+        shown = _systemctl(
+            list(scope_cmd) + ["show", svc_name, "--property=Environment", "--value"],
+            timeout=10,
+        )
     except Exception:
         return None
     if getattr(shown, "returncode", 1) != 0:
@@ -148,7 +167,9 @@ def systemd_unit_hermes_home(scope_cmd: list, svc_name: str) -> str | None:
     return None
 
 
-def systemd_unit_in_update_scope(scope_cmd: list, svc_name: str, scope: set[Path] | None = None) -> bool | None:
+def systemd_unit_in_update_scope(
+    scope_cmd: list, svc_name: str, scope: set[Path] | None = None
+) -> bool | None:
     """Does unit *svc_name* belong to this update? ``None`` = ownership unreadable (leave it alone)."""
     home = systemd_unit_hermes_home(scope_cmd, svc_name)
     if home is None:
@@ -156,14 +177,18 @@ def systemd_unit_in_update_scope(scope_cmd: list, svc_name: str, scope: set[Path
     return home_in_update_scope(home, scope)
 
 
-def launchd_label_foreign_home(label: str, scope: set[Path] | None = None) -> str | None:
+def launchd_label_foreign_home(
+    label: str, scope: set[Path] | None = None
+) -> str | None:
     """The HERMES_HOME a derived launchd label's installed plist pins when that home is NOT one of
     this update's — labels are account-global, so root B's default profile derives the same bare
     ``ai.hermes.gateway`` root A installed. ``None`` = ours, or no/unreadable plist (the locate step
     decides whether a job exists; only a proven foreign home is refused)."""
     import plistlib
+
     with suppress(Exception):
         from hermes_cli.gateway import get_launchd_plist_path
+
         plist_path = get_launchd_plist_path().with_name(f"{label}.plist")
         if not plist_path.exists():
             return None
@@ -182,9 +207,13 @@ def _checkouts_named(strings) -> set[Path]:
     """Every Hermes checkout an argv names: as an argument, or as a path inside one (the
     ``python -I -c "...sys.path.insert(0, '<root>')..."`` launcher form)."""
     from hermes_cli.update_receipt import _code_root_for_path
+
     roots: set[Path] = set()
     for raw in strings:
-        embedded = (next(group for group in match if group) for match in _EMBEDDED_PATH.findall(str(raw)))
+        embedded = (
+            next(group for group in match if group)
+            for match in _EMBEDDED_PATH.findall(str(raw))
+        )
         for candidate in (str(raw), *embedded):
             if (root := _code_root_for_path(candidate)) is not None:
                 roots.add(root)
@@ -199,12 +228,15 @@ def _source_checkouts(argv, interpreter=()) -> set[Path]:
     It decides only when the argv names no source checkout at all."""
     argv = [str(arg) for arg in argv]
     head = argv[:1] if argv and Path(argv[0]).name.startswith("python") else []
-    return _checkouts_named(argv[len(head):]) or _checkouts_named([*head, *interpreter])
+    return _checkouts_named(argv[len(head) :]) or _checkouts_named(
+        [*head, *interpreter]
+    )
 
 
 def _foreign_of(roots: set[Path]) -> str | None:
     """A checkout from *roots* when none of them is the one running this update, else None."""
     from hermes_cli.update_receipt import _updater_code_root
+
     mine = _updater_code_root()
     if mine is None or not roots or mine in roots:
         return None
@@ -217,6 +249,7 @@ def gateway_pid_foreign_checkout(pid: int) -> str | None:
     interpreter: list[str] = []
     with suppress(Exception):
         import psutil  # type: ignore
+
         process = psutil.Process(pid)
         with suppress(Exception):
             interpreter.append(process.environ().get("VIRTUAL_ENV") or "")
@@ -225,6 +258,7 @@ def gateway_pid_foreign_checkout(pid: int) -> str | None:
     if (home := gateway_pid_home(pid)) is not None:
         with suppress(Exception):
             from gateway.status import read_runtime_status
+
             record = read_runtime_status(Path(home) / "gateway_state.json") or {}
             if record.get("pid") == pid:
                 # sys.argv: its first item is the resolved module path, i.e. source evidence.
@@ -236,7 +270,7 @@ def systemd_exec_start_argv(text: str) -> list[str]:
     """The first ``ExecStart=`` command of systemd unit *text* as argv; ``[]`` when there is none."""
     for line in text.splitlines():
         if line.startswith("ExecStart="):
-            return shlex.split(line[len("ExecStart="):].lstrip("-@:+!"))
+            return shlex.split(line[len("ExecStart=") :].lstrip("-@:+!"))
     return []
 
 
@@ -265,10 +299,17 @@ def systemd_unit_foreign_checkout(scope_cmd: list, svc_name: str) -> str | None:
     if pid > 0 and (foreign := gateway_pid_foreign_checkout(pid)) is not None:
         return foreign
     try:
-        shown = _systemctl(list(scope_cmd) + ["show", svc_name, "--property=FragmentPath", "--value"], timeout=10)
+        shown = _systemctl(
+            list(scope_cmd) + ["show", svc_name, "--property=FragmentPath", "--value"],
+            timeout=10,
+        )
     except Exception:  # health: allow BLE001 -- tri-state probe: unreadable is "unknown", the home rule decides
         return None
-    fragment = (getattr(shown, "stdout", "") or "").strip() if getattr(shown, "returncode", 1) == 0 else ""
+    fragment = (
+        (getattr(shown, "stdout", "") or "").strip()
+        if getattr(shown, "returncode", 1) == 0
+        else ""
+    )
     return definition_foreign_checkout(fragment) if fragment else None
 
 
@@ -280,12 +321,21 @@ def launchd_label_skip_notice(label: str, scope: set[Path] | None = None) -> str
         return describe_skipped_runtime("launchd job", label, home)
     with suppress(Exception):
         from hermes_cli.gateway import get_launchd_plist_path
-        if (checkout := definition_foreign_checkout(get_launchd_plist_path().with_name(f"{label}.plist"))) is not None:
-            return describe_skipped_runtime("launchd job", label, None, checkout=checkout)
+
+        if (
+            checkout := definition_foreign_checkout(
+                get_launchd_plist_path().with_name(f"{label}.plist")
+            )
+        ) is not None:
+            return describe_skipped_runtime(
+                "launchd job", label, None, checkout=checkout
+            )
     return None
 
 
-def describe_skipped_runtime(kind: str, name: str, home: str | None, *, checkout: str | None = None) -> str:
+def describe_skipped_runtime(
+    kind: str, name: str, home: str | None, *, checkout: str | None = None
+) -> str:
     """One notice line for a runtime the update leaves alone (foreign home or checkout, or
     unreadable ownership)."""
     if checkout is not None:
@@ -295,7 +345,9 @@ def describe_skipped_runtime(kind: str, name: str, home: str | None, *, checkout
     return f"  ↷ {name}: {kind} of another Hermes home ({home}) — left alone (not restarted)"
 
 
-def announce_skipped_runtime(kind: str, name: str, home: str | None, *, checkout: str | None = None) -> None:
+def announce_skipped_runtime(
+    kind: str, name: str, home: str | None, *, checkout: str | None = None
+) -> None:
     """Print :func:`describe_skipped_runtime` once per update run, and name the runtime on its receipt.
 
     The pre-swap pause and the post-swap restart phase each scope the same host-wide gateway list,
@@ -303,9 +355,12 @@ def announce_skipped_runtime(kind: str, name: str, home: str | None, *, checkout
     that process) knows what the pause already announced. No open receipt: every call prints.
     """
     from hermes_cli import update_receipt
+
     entry = [kind, name, checkout or home]
     current = update_receipt._current.get()
-    announced = list((current.data if current is not None else {}).get("runtimes_left_alone") or [])
+    announced = list(
+        (current.data if current is not None else {}).get("runtimes_left_alone") or []
+    )
     if entry in announced:
         return
     print(describe_skipped_runtime(kind, name, home, checkout=checkout))

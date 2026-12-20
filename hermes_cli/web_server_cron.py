@@ -18,7 +18,9 @@ from hermes_cli.web_models import CronJobCreate
 _log = logging.getLogger("hermes_cli.web_server")
 
 
-def _cron_optional_text(value: Any, *, strip_trailing_slash: bool = False) -> Optional[str]:
+def _cron_optional_text(
+    value: Any, *, strip_trailing_slash: bool = False
+) -> Optional[str]:
     if value is None:
         return None
     text = str(value).strip()
@@ -39,7 +41,9 @@ def _cron_string_list(value: Any, *, keep_empty: bool = False) -> Optional[list[
     return items if items or keep_empty else None
 
 
-def _keep_zero_tool_allowlist(updates: dict[str, Any], existing: dict[str, Any]) -> None:
+def _keep_zero_tool_allowlist(
+    updates: dict[str, Any], existing: dict[str, Any]
+) -> None:
     """Drop an ``enabled_toolsets: None`` that would widen a stored zero-tool allowlist.
 
     The dashboard's toolset picker cannot render an explicit empty allowlist: it shows the same
@@ -48,8 +52,11 @@ def _keep_zero_tool_allowlist(updates: dict[str, Any], existing: dict[str, Any])
     zero-tool allowlist exists to prevent (#148886). A non-empty stored allowlist stays
     clearable from the same picker, because the user can see and uncheck it.
     """
-    if "enabled_toolsets" in updates and updates["enabled_toolsets"] is None \
-            and existing.get("enabled_toolsets") == []:
+    if (
+        "enabled_toolsets" in updates
+        and updates["enabled_toolsets"] is None
+        and existing.get("enabled_toolsets") == []
+    ):
         updates.pop("enabled_toolsets")
 
 
@@ -60,15 +67,25 @@ def _normalize_dashboard_cron_script(value: Any, profile_home: Path) -> Optional
         return None
     scripts_root = (profile_home / "scripts").resolve()
     raw_path = Path(text).expanduser()
-    candidate = raw_path.resolve() if raw_path.is_absolute() else (scripts_root / raw_path).resolve()
+    candidate = (
+        raw_path.resolve()
+        if raw_path.is_absolute()
+        else (scripts_root / raw_path).resolve()
+    )
     try:
         relative = candidate.relative_to(scripts_root)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"script must be inside {scripts_root}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"script must be inside {scripts_root}"
+        ) from exc
     if not candidate.exists():
-        raise HTTPException(status_code=400, detail=f"script does not exist: {candidate}")
+        raise HTTPException(
+            status_code=400, detail=f"script does not exist: {candidate}"
+        )
     if not candidate.is_file():
-        raise HTTPException(status_code=400, detail=f"script is not a file: {candidate}")
+        raise HTTPException(
+            status_code=400, detail=f"script is not a file: {candidate}"
+        )
     return str(relative)
 
 
@@ -78,14 +95,20 @@ def _validate_dashboard_cron_effective_job(job: dict[str, Any]) -> None:
     skills = _cron_string_list(job.get("skills")) or _cron_string_list(job.get("skill"))
     if job.get("no_agent"):
         if not script:
-            raise HTTPException(status_code=400, detail="no_agent=True requires a script")
+            raise HTTPException(
+                status_code=400, detail="no_agent=True requires a script"
+            )
         return
     if not (prompt or skills or script):
-        raise HTTPException(status_code=400, detail="agent cron jobs require a prompt, skill, or script")
+        raise HTTPException(
+            status_code=400, detail="agent cron jobs require a prompt, skill, or script"
+        )
 
 
 def _validate_dashboard_cron_security(
-    profile: str, effective: dict[str, Any], updates: Optional[dict[str, Any]] = None,
+    profile: str,
+    effective: dict[str, Any],
+    updates: Optional[dict[str, Any]] = None,
 ) -> None:
     """Prompt-scan and credential-safety guards the agent tool path applies
     (``tools/cronjob_tools.py``). A dashboard-created or -edited job must not
@@ -105,7 +128,10 @@ def _validate_dashboard_cron_security(
     """
     from hermes_cli.web_server_profiles import _config_profile_scope
     from cron.job_args import (
-        _normalize_deliver_param, _validate_bot_chat_deliver, _validate_cron_base_url)
+        _normalize_deliver_param,
+        _validate_bot_chat_deliver,
+        _validate_cron_base_url,
+    )
     from cron.prompt_scan import _scan_cron_prompt
 
     def _touched(key: str) -> bool:
@@ -117,21 +143,35 @@ def _validate_dashboard_cron_security(
             # Resolve ``pinned`` into provider/model HERE, in the owning profile's scope, so
             # update_job stores exactly the pair checked below instead of re-resolving it unscoped.
             from cron.jobs import _apply_pin_update
+
             _apply_pin_update(effective, updates)
             effective = {**effective, **updates}
-        base_url_error = _validate_cron_base_url(effective.get("provider"), effective.get("base_url"))
+        base_url_error = _validate_cron_base_url(
+            effective.get("provider"), effective.get("base_url")
+        )
     error = (
         (_touched("prompt") and prompt and _scan_cron_prompt(prompt))
         or base_url_error
-        or (_touched("deliver") and _validate_bot_chat_deliver(
-            _normalize_deliver_param(effective.get("deliver"))))
-        or (_touched("failure_deliver") and _validate_bot_chat_deliver(
-            _normalize_deliver_param(effective.get("failure_deliver")))))
+        or (
+            _touched("deliver")
+            and _validate_bot_chat_deliver(
+                _normalize_deliver_param(effective.get("deliver"))
+            )
+        )
+        or (
+            _touched("failure_deliver")
+            and _validate_bot_chat_deliver(
+                _normalize_deliver_param(effective.get("failure_deliver"))
+            )
+        )
+    )
     if error:
         raise HTTPException(status_code=400, detail=error)
 
 
-def _validate_dashboard_cron_context_from(refs: Optional[list[str]], profile_name: str) -> None:
+def _validate_dashboard_cron_context_from(
+    refs: Optional[list[str]], profile_name: str
+) -> None:
     for ref in refs or ():
         # "self" (the continuity toggle) resolves to the job's own id at run time — it can't be
         # validated against the store (create precedes the job's existence).
@@ -140,7 +180,8 @@ def _validate_dashboard_cron_context_from(refs: Optional[list[str]], profile_nam
         if not _call_cron_for_profile(profile_name, "get_job", ref):
             raise HTTPException(
                 status_code=400,
-                detail=f"context_from job '{ref}' not found in profile '{profile_name}'")
+                detail=f"context_from job '{ref}' not found in profile '{profile_name}'",
+            )
 
 
 def _cron_profile_dicts(*, include_run_elsewhere: bool = False) -> list[dict[str, Any]]:
@@ -148,13 +189,21 @@ def _cron_profile_dicts(*, include_run_elsewhere: bool = False) -> list[dict[str
     whose config parsing, gateway probes and skill counts are GIL pressure on large pools."""
     from hermes_cli.web_server_profiles import _fallback_profile_dicts
     from hermes_cli import profiles as profiles_mod
+
     try:
         return [
             {"name": name, "path": str(home), "is_default": name == "default"}
-            for name, home in profiles_mod.profiles_to_serve(multiplex=True, include_standalone=True, include_parked=True,
-                                                             include_run_elsewhere=include_run_elsewhere)]
+            for name, home in profiles_mod.profiles_to_serve(
+                multiplex=True,
+                include_standalone=True,
+                include_parked=True,
+                include_run_elsewhere=include_run_elsewhere,
+            )
+        ]
     except Exception:
-        _log.exception("Failed to list profiles for cron dashboard; falling back to directory scan")
+        _log.exception(
+            "Failed to list profiles for cron dashboard; falling back to directory scan"
+        )
         return _fallback_profile_dicts(profiles_mod)
 
 
@@ -168,6 +217,7 @@ def _cron_default_profile() -> str:
     """
     try:
         from hermes_cli.profiles import get_active_profile_name
+
         name = get_active_profile_name()
     except Exception:
         return "default"
@@ -180,6 +230,7 @@ def _cron_profile_home(profile: Optional[str]) -> tuple[str, Path]:
     omitted profile is the backend's own), and a session or file request that names the profile.
     A session or file request with no profile uses the backend's own home and does not ask here."""
     from hermes_cli import profiles as profiles_mod
+
     raw = (profile or _cron_default_profile()).strip() or "default"
     try:
         canon = profiles_mod.normalize_profile_name(raw)
@@ -187,16 +238,24 @@ def _cron_profile_home(profile: Optional[str]) -> tuple[str, Path]:
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not profiles_mod.profile_exists(canon):
-        raise HTTPException(status_code=404, detail=f"Profile '{canon}' does not exist.")
+        raise HTTPException(
+            status_code=404, detail=f"Profile '{canon}' does not exist."
+        )
     from hermes_cli.profiles_run_elsewhere import run_elsewhere_for_home
+
     home = profiles_mod.get_profile_dir(canon)
-    if (elsewhere := run_elsewhere_for_home(home)) is not None:  # by home: the name may be a link to a marked one
+    if (
+        elsewhere := run_elsewhere_for_home(home)
+    ) is not None:  # by home: the name may be a link to a marked one
         raise HTTPException(status_code=409, detail=elsewhere.message())
     return canon, home
 
 
 def _annotate_cron_job(
-    job: dict[str, Any], profile: str, home: Path, heartbeat_age: Optional[float] = None,
+    job: dict[str, Any],
+    profile: str,
+    home: Path,
+    heartbeat_age: Optional[float] = None,
 ) -> dict[str, Any]:
     return {
         **job,
@@ -207,7 +266,8 @@ def _annotate_cron_job(
         # Seconds since this profile's ticker last iterated (None = never/unknown): a
         # `next_run_at` parked in the past is only explained by a scheduler that stopped
         # ticking, so the dashboard can date it (#114309).
-        "scheduler_heartbeat_age_s": heartbeat_age}
+        "scheduler_heartbeat_age_s": heartbeat_age,
+    }
 
 
 @contextlib.contextmanager
@@ -219,6 +279,7 @@ def _cron_store_scope(home: Path):
     """
     from cron import jobs as cron_jobs
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
     token = set_hermes_home_override(str(home))
     try:
         with cron_jobs.use_cron_store(home):
@@ -227,7 +288,9 @@ def _cron_store_scope(home: Path):
         reset_hermes_home_override(token)
 
 
-def _call_cron_for_profile(target_profile: Optional[str], func_name: str, *args, **kwargs):
+def _call_cron_for_profile(
+    target_profile: Optional[str], func_name: str, *args, **kwargs
+):
     """Run a cron.jobs helper against the selected profile's cron directory."""
     profile_name, home = _cron_profile_home(target_profile)
     with _cron_store_scope(home) as cron_jobs:
@@ -235,12 +298,15 @@ def _call_cron_for_profile(target_profile: Optional[str], func_name: str, *args,
             result = create_paused_draft(*args, **kwargs)
         elif func_name == "create_job":
             from cron.scheduler import create_job_with_scheduler_registration
+
             result = create_job_with_scheduler_registration(*args, **kwargs)
         else:
             result = getattr(cron_jobs, func_name)(*args, **kwargs)
         heartbeat_age = cron_jobs.get_ticker_heartbeat_age()
     if isinstance(result, list):
-        return [_annotate_cron_job(j, profile_name, home, heartbeat_age) for j in result]
+        return [
+            _annotate_cron_job(j, profile_name, home, heartbeat_age) for j in result
+        ]
     if isinstance(result, dict):
         return _annotate_cron_job(result, profile_name, home, heartbeat_age)
     return result
@@ -252,13 +318,20 @@ def _notify_cron_provider_for_profile(target_profile: Optional[str]) -> None:
     try:
         _profile_name, home = _cron_profile_home(target_profile)
         from cron.scheduler_provider import effective_cron_scheduler
+
         with _cron_store_scope(home):
             effective_cron_scheduler().on_jobs_changed()
     except Exception:
-        _log.debug("Cron provider reconciliation failed for profile %s", target_profile, exc_info=True)
+        _log.debug(
+            "Cron provider reconciliation failed for profile %s",
+            target_profile,
+            exc_info=True,
+        )
 
 
-def _mutate_cron_for_profile(target_profile: Optional[str], func_name: str, *args, **kwargs):
+def _mutate_cron_for_profile(
+    target_profile: Optional[str], func_name: str, *args, **kwargs
+):
     """Apply a cron store mutation and reconcile its scheduler provider."""
     result = _call_cron_for_profile(target_profile, func_name, *args, **kwargs)
     if result:
@@ -280,6 +353,7 @@ def _find_cron_job_profile(job_id: str) -> Optional[str]:
 async def _run_cron_dashboard_io(func, *args, **kwargs):
     """Run cron dashboard profile/job I/O outside the FastAPI event loop."""
     from starlette.concurrency import run_in_threadpool
+
     if inspect.iscoroutinefunction(func):
         raise TypeError("_run_cron_dashboard_io only accepts sync callables")
     result = await run_in_threadpool(func, *args, **kwargs)
@@ -292,11 +366,14 @@ def _raise_if_cron_registration_error(e: Exception) -> None:
     """Re-raise a cron partial failure (job saved, external scheduler registration failed) as
     HTTP 424 with the structured envelope. Shared by every dashboard cron-create surface."""
     from cron.scheduler import CronSchedulerRegistrationError
+
     if isinstance(e, CronSchedulerRegistrationError):
         raise HTTPException(status_code=424, detail=e.to_dict()) from e
 
 
-def _create_cron_job_sync(body: CronJobCreate, profile: Optional[str] = None, draft_id: Optional[str] = None):
+def _create_cron_job_sync(
+    body: CronJobCreate, profile: Optional[str] = None, draft_id: Optional[str] = None
+):
     try:
         profile_name, profile_home = _cron_profile_home(profile)
         script = _normalize_dashboard_cron_script(body.script, profile_home)
@@ -312,17 +389,30 @@ def _create_cron_job_sync(body: CronJobCreate, profile: Optional[str] = None, dr
         if repeat is not None:
             if isinstance(repeat, int) and not isinstance(repeat, bool) and repeat < 1:
                 raise HTTPException(
-                    status_code=400, detail="repeat must be a positive integer")
+                    status_code=400, detail="repeat must be a positive integer"
+                )
             from cron.jobs import normalize_repeat_value
+
             repeat = normalize_repeat_value(repeat)
         _validate_dashboard_cron_effective_job(
-            {"prompt": body.prompt, "skills": skills, "script": script, "no_agent": no_agent})
-        _validate_dashboard_cron_security(profile_name, {
-            "prompt": body.prompt,
-            "provider": _cron_optional_text(body.provider),
-            "base_url": _cron_optional_text(body.base_url, strip_trailing_slash=True),
-            "deliver": _cron_optional_text(body.deliver) or "local",
-        })
+            {
+                "prompt": body.prompt,
+                "skills": skills,
+                "script": script,
+                "no_agent": no_agent,
+            }
+        )
+        _validate_dashboard_cron_security(
+            profile_name,
+            {
+                "prompt": body.prompt,
+                "provider": _cron_optional_text(body.provider),
+                "base_url": _cron_optional_text(
+                    body.base_url, strip_trailing_slash=True
+                ),
+                "deliver": _cron_optional_text(body.deliver) or "local",
+            },
+        )
         return _mutate_cron_for_profile(
             profile_name,
             "create_paused_draft" if draft_id else "create_job",
@@ -345,8 +435,12 @@ def _create_cron_job_sync(body: CronJobCreate, profile: Optional[str] = None, dr
             timezone=_cron_optional_text(body.timezone),
             grace_minutes=body.grace_minutes,
             wrap_response=body.wrap_response,
-            **{key: getattr(body, key) for key in ("paused", "paused_reason", "catch_up")
-               if key in body.model_fields_set})
+            **{
+                key: getattr(body, key)
+                for key in ("paused", "paused_reason", "catch_up")
+                if key in body.model_fields_set
+            },
+        )
     except HTTPException:
         raise
     except PausedDraftConflict as e:
@@ -357,7 +451,9 @@ def _create_cron_job_sync(body: CronJobCreate, profile: Optional[str] = None, dr
         raise HTTPException(status_code=400, detail=str(e))
 
 
-def _fire_cron_job_for_profile(profile: str, job_id: str, *, force: bool = False) -> bool:
+def _fire_cron_job_for_profile(
+    profile: str, job_id: str, *, force: bool = False
+) -> bool:
     """Run ONE due cron job for ``profile`` via the scheduler provider's ``fire_due``.
 
     DEPRECATED for NAS webhook fires — superseded by :func:`_forward_cron_fire_to_gateway`, since
@@ -366,7 +462,12 @@ def _fire_cron_job_for_profile(profile: str, job_id: str, *, force: bool = False
     and external callers on the web_deps late-binding seam; do not add new uses.
     """
     _profile_name, home = _cron_profile_home(profile)
-    from cron.scheduler_provider import effective_cron_scheduler, provider_fire_due_accepts, provider_supports_force_fire
+    from cron.scheduler_provider import (
+        effective_cron_scheduler,
+        provider_fire_due_accepts,
+        provider_supports_force_fire,
+    )
+
     with _cron_store_scope(home):
         provider = effective_cron_scheduler()
         if force:
@@ -375,12 +476,16 @@ def _fire_cron_job_for_profile(profile: str, job_id: str, *, force: bool = False
                     status_code=409,
                     detail=(
                         f"Cron provider '{getattr(provider, 'name', 'custom')}' "
-                        "does not support atomic forced firing of paused jobs"))
+                        "does not support atomic forced firing of paused jobs"
+                    ),
+                )
             return bool(provider.fire_due(job_id, adapters=None, loop=None, force=True))
         # Off-tick run-now: never stamp next_run_at as the occurrence (#104790); third-party
         # providers without the kwarg keep the legacy call.
         if provider_fire_due_accepts(provider, "manual"):
-            return bool(provider.fire_due(job_id, adapters=None, loop=None, manual=True))
+            return bool(
+                provider.fire_due(job_id, adapters=None, loop=None, manual=True)
+            )
         return bool(provider.fire_due(job_id, adapters=None, loop=None))
 
 
@@ -406,21 +511,33 @@ def _gateway_listener(profile: str, home: Path) -> tuple[bool, str, Path]:
         # The live default gateway's own record, else the explicit flag — never the merged default:
         # an unset gateway.multiplex_profiles is settled by the gateway at boot, not by this process.
         from hermes_cli.gateway_multiplex_mode import default_gateway_multiplexes
+
         multiplex = default_gateway_multiplexes()
     except Exception:  # health: allow BLE001 -- moved from _gateway_fire_endpoint; detection must never fail a request
-        _log.debug("gateway api_server: multiplex detection failed; assuming single-profile", exc_info=True)
+        _log.debug(
+            "gateway api_server: multiplex detection failed; assuming single-profile",
+            exc_info=True,
+        )
     if multiplex and profile != "default":
         standalone = False
         try:
             from hermes_cli.profiles import profile_is_standalone
+
             standalone = profile_is_standalone(home)
         except Exception:  # health: allow BLE001 -- standalone check must never break listener resolution
-            _log.debug("gateway api_server: standalone check failed for %s", profile, exc_info=True)
+            _log.debug(
+                "gateway api_server: standalone check failed for %s",
+                profile,
+                exc_info=True,
+            )
         if not standalone:
             from hermes_constants import get_default_hermes_root
+
             _log.info(
                 "gateway api_server: multiplex gateway; %s is served by the default profile's "
-                "listener", profile)
+                "listener",
+                profile,
+            )
             return True, "default", get_default_hermes_root()
         return False, profile, home
     return multiplex, profile, home
@@ -429,10 +546,15 @@ def _gateway_listener(profile: str, home: Path) -> tuple[bool, str, Path]:
 def _listener_api_server_extra(listener_home: Path) -> dict:
     """``platforms.api_server.extra`` of the listener profile's config ({} when unreadable)."""
     from hermes_cli.config import load_config
+
     try:
         # Profile-scoped read through the CANONICAL loader (managed-scope overlay, ${ENV_VAR}
         # expansion) — never a raw yaml.safe_load (tests/hermes_cli/test_config_read_guard.py).
-        from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+        from hermes_constants import (
+            reset_hermes_home_override,
+            set_hermes_home_override,
+        )
+
         token = set_hermes_home_override(str(listener_home))
         try:
             profile_cfg = load_config()
@@ -447,7 +569,12 @@ def _listener_api_server_extra(listener_home: Path) -> dict:
 def _profile_setting(profile: str, home: Path, key: str) -> str:
     """*key* from the process env for the active profile, the profile's own .env otherwise."""
     import os as _os
-    return _os.getenv(key, "") if profile == _cron_default_profile() else _profile_env_value(home, key)
+
+    return (
+        _os.getenv(key, "")
+        if profile == _cron_default_profile()
+        else _profile_env_value(home, key)
+    )
 
 
 def _gateway_api_target(profile: str, home: Path) -> tuple[str, str]:
@@ -461,10 +588,12 @@ def _gateway_api_target(profile: str, home: Path) -> tuple[str, str]:
     extra = _listener_api_server_extra(listener_home)
     base = _listener_base(profile, listener, extra)
     from hermes_cli.auth import has_usable_secret
+
     if multiplex and profile != "default":
         # The secret mapping the gateway binds for this profile's requests (its .env plus external
         # secret sources and managed env), which ``_expected_api_key`` reads through get_secret.
         from gateway.run import _load_profile_secret_scope
+
         key = (_load_profile_secret_scope(home).get("API_SERVER_KEY") or "").strip()
         return base, key if has_usable_secret(key, min_length=16) else ""
     key = _profile_setting(listener_profile, listener_home, "API_SERVER_KEY").strip()
@@ -485,13 +614,16 @@ def _listener_base(profile: str, listener: tuple[bool, str, Path], extra: dict) 
     network namespace in every supported deployment.
     """
     from hermes_cli.auth import has_usable_secret
+
     multiplex, listener_profile, listener_home = listener
     try:
         configured = int(extra.get("port") or 0)
     except (TypeError, ValueError):
         configured = 0
     try:
-        env_port = int(_profile_setting(listener_profile, listener_home, "API_SERVER_PORT") or 0)
+        env_port = int(
+            _profile_setting(listener_profile, listener_home, "API_SERVER_PORT") or 0
+        )
     except ValueError:
         env_port = 0
     env_key = _profile_setting(listener_profile, listener_home, "API_SERVER_KEY")
@@ -510,12 +642,21 @@ _FIRE_HANDOFF_TIMEOUT_SECONDS = 10.0
 
 
 def _hand_fire_to_gateway(
-    profile: str, home: Path, job_id: str, authorization: str, fire_at: Optional[str],
+    profile: str,
+    home: Path,
+    job_id: str,
+    authorization: str,
+    fire_at: Optional[str],
 ) -> Optional[tuple[int, dict[str, Any]]]:
     """Blocking half of :func:`_forward_cron_fire_to_gateway`: the ``cron-fire`` control-socket verb
     (``gateway/cron_fire.py``) of the gateway serving *profile*."""
     token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
-    params = {"job_id": job_id, "token": token, "home": str(home), **({"fire_at": fire_at} if fire_at else {})}
+    params = {
+        "job_id": job_id,
+        "token": token,
+        "home": str(home),
+        **({"fire_at": fire_at} if fire_at else {}),
+    }
     return _ask_gateway_cron(profile, home, "cron-fire", params)
 
 
@@ -531,15 +672,23 @@ def _ask_gateway_cron_checked(
     serving *profile*. ``reached`` is False only when the transport could not connect (zero bytes
     sent), so non-idempotent callers such as ``cron-run-now`` know whether retrying is safe."""
     from gateway.control_socket import query_gateway_control_checked
+
     if listener_home is None:
         _multiplex, _listener_profile, listener_home = _gateway_listener(profile, home)
     answer, reached = query_gateway_control_checked(
-        listener_home, verb, params=params, timeout=_FIRE_HANDOFF_TIMEOUT_SECONDS,
+        listener_home,
+        verb,
+        params=params,
+        timeout=_FIRE_HANDOFF_TIMEOUT_SECONDS,
     )
     status, body = (answer or {}).get("status"), (answer or {}).get("body")
     if not isinstance(status, int) or not isinstance(body, dict):
-        _log.warning("cron %s hand-off to the gateway serving %s got no answer from its control socket (%s)",
-                     verb, profile, listener_home)
+        _log.warning(
+            "cron %s hand-off to the gateway serving %s got no answer from its control socket (%s)",
+            verb,
+            profile,
+            listener_home,
+        )
         return None, reached
     return (status, body), True
 
@@ -554,14 +703,18 @@ def _ask_gateway_cron(
 ) -> Optional[tuple[int, dict[str, Any]]]:
     """``(status, body)`` from a cron *verb* on the control socket of the gateway serving *profile*;
     None when it does not answer."""
-    return _ask_gateway_cron_checked(profile, home, verb, params, listener_home=listener_home)[0]
+    return _ask_gateway_cron_checked(
+        profile, home, verb, params, listener_home=listener_home
+    )[0]
 
 
 def _gateway_discovery_reason(found: Any) -> str:
     return f"gateway_{found.state}:{found.reason_code or 'not_ready'}"
 
 
-def _run_cron_job_on_gateway(profile: str, job_id: str, *, force: bool, relay: Any = None) -> bool:
+def _run_cron_job_on_gateway(
+    profile: str, job_id: str, *, force: bool, relay: Any = None
+) -> bool:
     """The dashboard's Run now while the session relay hands this process's chats to the gateway
     (``dashboard.sessions: gateway``): the gateway claims and runs it (its ``cron-run-now`` verb,
     ``gateway/cron_fire.py``), never this process. True when the gateway claimed this run.
@@ -575,7 +728,11 @@ def _run_cron_job_on_gateway(profile: str, job_id: str, *, force: bool, relay: A
     retrying so a manual click cannot run the job twice. Any other unavailable gateway raises 503
     naming the discovery/relay reason and runs nothing in ``serve``."""
     from hermes_cli import web_server_session_relay as session_relay
-    from hermes_cli.gateway_runtime import attachable, control_home_for, gateway_profile_home
+    from hermes_cli.gateway_runtime import (
+        attachable,
+        control_home_for,
+        gateway_profile_home,
+    )
 
     profile_name, home = _cron_profile_home(profile)
     owner_home = gateway_profile_home(home)
@@ -585,7 +742,9 @@ def _run_cron_job_on_gateway(profile: str, job_id: str, *, force: bool, relay: A
     if attach_only:
         answer, reached = None, False
     else:
-        answer, reached = _ask_gateway_cron_checked(profile_name, home, "cron-run-now", params)
+        answer, reached = _ask_gateway_cron_checked(
+            profile_name, home, "cron-run-now", params
+        )
     if answer is None and not reached:
         found = (
             session_relay._resolve_gateway(home, 0.0, start=False)
@@ -596,11 +755,20 @@ def _run_cron_job_on_gateway(profile: str, job_id: str, *, force: bool, relay: A
             return _fire_cron_job_for_profile(profile_name, job_id, force=force)
         if not attachable(found):
             reason = _gateway_discovery_reason(found)
-            _log.warning("cron run-now refused for profile %s: %s%s", profile_name, reason,
-                         f" ({found.detail})" if getattr(found, "detail", None) else "")
-            raise HTTPException(status_code=503, detail=f"gateway_unavailable: {reason}")
+            _log.warning(
+                "cron run-now refused for profile %s: %s%s",
+                profile_name,
+                reason,
+                f" ({found.detail})" if getattr(found, "detail", None) else "",
+            )
+            raise HTTPException(
+                status_code=503, detail=f"gateway_unavailable: {reason}"
+            )
         answer = _ask_gateway_cron(
-            profile_name, home, "cron-run-now", params,
+            profile_name,
+            home,
+            "cron-run-now",
+            params,
             listener_home=control_home_for(owner_home, found.endpoint),
         )
     if answer is None:
@@ -609,18 +777,29 @@ def _run_cron_job_on_gateway(profile: str, job_id: str, *, force: bool, relay: A
         reason = (
             "control_socket_no_answer"
             if reached
-            else (relay.snapshot().get("reason") if relay is not None and same_home else None)
+            else (
+                relay.snapshot().get("reason")
+                if relay is not None and same_home
+                else None
+            )
             or "control_socket_no_answer"
         )
         raise HTTPException(status_code=503, detail=f"gateway_unavailable: {reason}")
     status, body = answer
     if status in (200, 202):
         return bool(body.get("claimed"))
-    raise HTTPException(status_code=status, detail=str(body.get("error") or "cron run refused by the gateway"))
+    raise HTTPException(
+        status_code=status,
+        detail=str(body.get("error") or "cron run refused by the gateway"),
+    )
 
 
 async def _forward_cron_fire_to_gateway(
-    profile: str, job_id: str, authorization: str, *, fire_at: Optional[str] = None,
+    profile: str,
+    job_id: str,
+    authorization: str,
+    *,
+    fire_at: Optional[str] = None,
 ) -> Optional[tuple[int, dict[str, Any]]]:
     """Hand a Chronos fire callback (same job_id, ``fire_at`` and NAS bearer) to the gateway process.
     ``fire_at`` names the slot, so a retry of a fire this hand-off timed out on (the gateway may
@@ -638,7 +817,9 @@ async def _forward_cron_fire_to_gateway(
     with 200: retrying into an operator-stopped gateway can never succeed.
     """
     _profile_name, home = _cron_profile_home(profile)
-    return await asyncio.to_thread(_hand_fire_to_gateway, _profile_name, home, job_id, authorization, fire_at)
+    return await asyncio.to_thread(
+        _hand_fire_to_gateway, _profile_name, home, job_id, authorization, fire_at
+    )
 
 
 def _gateway_intentionally_stopped(profile: Optional[str]) -> bool:
@@ -653,8 +834,13 @@ def _gateway_intentionally_stopped(profile: Optional[str]) -> bool:
     returns False (fail open toward retry).
     """
     import json as _json
+
     try:
-        data = _json.loads((_cron_profile_home(profile)[1] / "gateway_state.json").read_text(encoding="utf-8-sig"))
+        data = _json.loads(
+            (_cron_profile_home(profile)[1] / "gateway_state.json").read_text(
+                encoding="utf-8-sig"
+            )
+        )
         return isinstance(data, dict) and data.get("desired_state") == "stopped"
     except Exception:
         return False

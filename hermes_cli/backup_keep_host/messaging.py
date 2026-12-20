@@ -1,4 +1,5 @@
 """Merge host dotenv assignments and detect which messaging platforms to switch off."""
+
 from __future__ import annotations
 
 import copy
@@ -85,7 +86,11 @@ def _bot_platforms() -> dict[str, tuple[str, tuple[str, ...]]]:
             names.update(_enable_credential_names(Platform(pid)))
         except ValueError:
             pass  # a platform that left core and whose plugin is absent: its LEFT_CORE row names it
-        label = (entry and (entry.dashboard_label or entry.label)) or getattr(left.get(pid), "label", "") or pid.title()
+        label = (
+            (entry and (entry.dashboard_label or entry.label))
+            or getattr(left.get(pid), "label", "")
+            or pid.title()
+        )
         bots[pid] = (label, tuple(sorted(names)))
     return bots
 
@@ -103,10 +108,14 @@ def _platform_blocks(cfg: dict[str, Any], pid: str) -> list[dict[str, Any]]:
     """Every block the gateway reads ``enabled`` from for ``pid`` (gateway/config_loader.py)."""
     gateway = cfg["gateway"] if isinstance(cfg.get("gateway"), dict) else {}
     holders = (cfg.get("platforms"), cfg, gateway, gateway.get("platforms"))
-    return [h[pid] for h in holders if isinstance(h, dict) and isinstance(h.get(pid), dict)]
+    return [
+        h[pid] for h in holders if isinstance(h, dict) and isinstance(h.get(pid), dict)
+    ]
 
 
-def _declared_platforms(cfg: dict[str, Any], legacy: Optional[dict[str, Any]]) -> set[str]:
+def _declared_platforms(
+    cfg: dict[str, Any], legacy: Optional[dict[str, Any]]
+) -> set[str]:
     # Profile-only plugins aren't registered in the importing home. Trust explicit platform
     # namespaces, not arbitrary top-level sections like cron, without running imported code. An id
     # that names a Hermes config section is never one: its shorthand block is that section.
@@ -114,10 +123,18 @@ def _declared_platforms(cfg: dict[str, Any], legacy: Optional[dict[str, Any]]) -
     for section in (cfg, cfg.get("gateway")):
         if isinstance(section, dict) and isinstance(section.get("platforms"), dict):
             ids.update(pid for pid in section["platforms"] if isinstance(pid, str))
-    gateway_keys = DEFAULT_CONFIG["gateway"] if isinstance(DEFAULT_CONFIG.get("gateway"), dict) else {}
+    gateway_keys = (
+        DEFAULT_CONFIG["gateway"]
+        if isinstance(DEFAULT_CONFIG.get("gateway"), dict)
+        else {}
+    )
     # The gateway reads these keys case-blind (``platform_value``): ``API_SERVER`` is the inbound endpoint.
     sections = _known_top_level_keys() | set(gateway_keys)
-    return {pid for pid in ids if pid not in sections and platform_value(pid) not in _NOT_BOTS}
+    return {
+        pid
+        for pid in ids
+        if pid not in sections and platform_value(pid) not in _NOT_BOTS
+    }
 
 
 def _legacy_flags(raw: bytes) -> dict[str, Any]:
@@ -129,13 +146,20 @@ def _legacy_flags(raw: bytes) -> dict[str, Any]:
     platforms = data.get("platforms") if isinstance(data, dict) else None
     if not isinstance(platforms, dict):
         return {}
-    return {pid: block["enabled"] for pid, block in platforms.items()
-            if isinstance(block, dict) and "enabled" in block}
+    return {
+        pid: block["enabled"]
+        for pid, block in platforms.items()
+        if isinstance(block, dict) and "enabled" in block
+    }
 
 
-def messaging_off(cfg: dict[str, Any], env_text: str | bytes,
-                  bots: Optional[dict[str, tuple[str, tuple[str, ...]]]] = None, *,
-                  legacy: Optional[dict[str, Any]] = None) -> tuple[dict[str, Any], list[str]]:
+def messaging_off(
+    cfg: dict[str, Any],
+    env_text: str | bytes,
+    bots: Optional[dict[str, tuple[str, tuple[str, ...]]]] = None,
+    *,
+    legacy: Optional[dict[str, Any]] = None,
+) -> tuple[dict[str, Any], list[str]]:
     """``cfg`` with every messaging bot it would run switched off, and the names switched off.
 
     A bot runs when a block sets ``enabled: true``, or when none sets ``enabled`` and ``env_text``
@@ -155,7 +179,9 @@ def messaging_off(cfg: dict[str, Any], env_text: str | bytes,
         return match[0] if value is None else value
 
     def enabled(flag: Any) -> bool:
-        return is_truthy_value(_ENV_REF_RE.sub(expand_ref, flag) if isinstance(flag, str) else flag)
+        return is_truthy_value(
+            _ENV_REF_RE.sub(expand_ref, flag) if isinstance(flag, str) else flag
+        )
 
     out, env, off = copy.deepcopy(cfg), _env_on(values), []
     extra = _declared_platforms(cfg, legacy) - bots.keys()
@@ -166,8 +192,10 @@ def messaging_off(cfg: dict[str, Any], env_text: str | bytes,
         # gateway.json is the base layer: its ``true`` turns a bot on, but only a config.yaml
         # ``false`` is explicit to the gateway, so an env token still enables over a legacy ``false``.
         legacy_on = bool(legacy) and is_truthy_value(legacy.get(pid))
-        if not (any(enabled(flag) for flag in flags)
-                or (not flags and (legacy_on or env.intersection(names)))):
+        if not (
+            any(enabled(flag) for flag in flags)
+            or (not flags and (legacy_on or env.intersection(names)))
+        ):
             continue
         for block in blocks:
             block.pop("enabled", None)
@@ -191,5 +219,7 @@ def _merged_env_write(raw: bytes, previous: bytes) -> _EnvWrite:
     archive = raw.decode("utf-8")
     merged = merge_env(archive, previous.decode("utf-8"))
     # Unchanged archives are binary copies. A merge used the native text writer.
-    data = raw if merged == archive else merged.replace("\n", os.linesep).encode("utf-8")
+    data = (
+        raw if merged == archive else merged.replace("\n", os.linesep).encode("utf-8")
+    )
     return _EnvWrite(previous, data, merged != archive)

@@ -1,4 +1,5 @@
 """Atomic, owner-only publication of backup archives."""
+
 import errno
 import os
 import shutil
@@ -90,7 +91,9 @@ def publish_private_tree(staging_dir: Path, final_dir: Path) -> None:
 
 
 @contextmanager
-def _atomic_output_path(final_path: Path, publish_path: Optional[Callable[[], Optional[Path]]] = None):
+def _atomic_output_path(
+    final_path: Path, publish_path: Optional[Callable[[], Optional[Path]]] = None
+):
     """Yield a hidden sibling path and publish it only after a clean close.
 
     ``publish_path`` picks the destination at publish time (default ``final_path``) so a caller
@@ -114,4 +117,6 @@ def _atomic_output_path(final_path: Path, publish_path: Optional[Callable[[], Op
             _fsync_file(partial_path)
             os.replace(partial_path, destination)
             fsync_directory(destination.parent)
-            fsync_directory(destination.parent.parent)  # the first backup may also create the directory
+            fsync_directory(
+                destination.parent.parent
+            )  # the first backup may also create the directory

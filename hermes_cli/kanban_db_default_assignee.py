@@ -18,7 +18,11 @@ _log = logging.getLogger("hermes_cli.kanban_db")
 
 
 def apply_default_assignee(
-    conn: sqlite3.Connection, task_id: str, assignee: str, *, dry_run: bool,
+    conn: sqlite3.Connection,
+    task_id: str,
+    assignee: str,
+    *,
+    dry_run: bool,
 ) -> bool:
     """Persist ``kanban.default_assignee`` on an unassigned ready row.
 
@@ -40,21 +44,29 @@ def apply_default_assignee(
                 # The card was assigned after the tick's read; do not log a phantom assignment.
                 return False
             _kb._append_event(
-                conn, task_id, "assigned",
+                conn,
+                task_id,
+                "assigned",
                 {"assignee": assignee, "source": "kanban.default_assignee"},
             )
     except Exception:  # health: allow BLE001 -- per-card tick boundary moved from kanban_db_dispatch; logs exc_info
         _log.debug(
             "kanban dispatch: failed to apply default_assignee=%r to task %s",
-            assignee, task_id, exc_info=True,
+            assignee,
+            task_id,
+            exc_info=True,
         )
         return False
     return True
 
 
 def fill_default_assignee(
-    conn: sqlite3.Connection, task_id: str, default_assignee: Optional[str],
-    result: DispatchResult, *, dry_run: bool,
+    conn: sqlite3.Connection,
+    task_id: str,
+    default_assignee: Optional[str],
+    result: DispatchResult,
+    *,
+    dry_run: bool,
 ) -> Optional[str]:
     """Assignee to dispatch an unassigned ready card as, or None to skip it this tick.
 
@@ -66,7 +78,9 @@ def fill_default_assignee(
         result.skipped_unassigned.append(task_id)
         return None
     if not apply_default_assignee(conn, task_id, default_assignee, dry_run=dry_run):
-        current = conn.execute("SELECT assignee FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        current = conn.execute(
+            "SELECT assignee FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
         if current is None or not current["assignee"]:
             result.skipped_unassigned.append(task_id)
         return None

@@ -32,7 +32,17 @@ class VersionInfo:
     distance: int | None
     commit: str | None
     branch: str | None
-    source: Literal["build", "commit-build", "ci", "docker", "fallback", "git", "local", "nix", "unknown"]
+    source: Literal[
+        "build",
+        "commit-build",
+        "ci",
+        "docker",
+        "fallback",
+        "git",
+        "local",
+        "nix",
+        "unknown",
+    ]
     dirty: bool = False
     commit_date: int | None = None
     distribution: Literal["docker", "nix", "desktop-app"] | None = None
@@ -74,8 +84,15 @@ def _git(repo_dir: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
         return None
     try:
         return subprocess.run(
-            ["git", *args], capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-            timeout=3, cwd=str(repo_dir), check=False,
+            ["git", *args],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=3,
+            cwd=str(repo_dir),
+            check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -130,12 +147,23 @@ def _calver_release_version(repo_dir: Path) -> tuple[str, int] | None:
     ``requires_hermes``.
     """
     described = _parse_describe(
-        _run_git(repo_dir, "describe", "--tags", "--long", "--match", "v2[0-9][0-9][0-9].*", "HEAD"))
+        _run_git(
+            repo_dir,
+            "describe",
+            "--tags",
+            "--long",
+            "--match",
+            "v2[0-9][0-9][0-9].*",
+            "HEAD",
+        )
+    )
     if described is None:
         return None
     tag, distance = described
     try:
-        project = tomllib.loads(_run_git(repo_dir, "show", f"{tag}:pyproject.toml") or "").get("project", {})
+        project = tomllib.loads(
+            _run_git(repo_dir, "show", f"{tag}:pyproject.toml") or ""
+        ).get("project", {})
     except tomllib.TOMLDecodeError:
         return None
     version = project.get("version")
@@ -150,8 +178,16 @@ def _calver_release_version(repo_dir: Path) -> tuple[str, int] | None:
 # that walk took ~1.5 s on hermes-agent and overran the 3 s probe timeout on a slow host, which
 # labelled the install "unknown". The globs only spare a needless fallback; STABLE_TAG_RE decides.
 _NEAREST_RELEASE_DESCRIBE = (
-    "describe", "--tags", "--long", "--match", "v[0-9]*.[0-9]*.[0-9]*",
-    "--exclude", "v*[!0-9.]*", "--exclude", "v[0-9][0-9][0-9][0-9]*", "HEAD",
+    "describe",
+    "--tags",
+    "--long",
+    "--match",
+    "v[0-9]*.[0-9]*.[0-9]*",
+    "--exclude",
+    "v*[!0-9.]*",
+    "--exclude",
+    "v[0-9][0-9][0-9][0-9]*",
+    "HEAD",
 )
 # Releases newer than the described one that get an ancestry check (with it) before the full walk.
 # A pending update leaves one or two (the branch fetch auto-follows the new release tag). Without a
@@ -166,15 +202,21 @@ def _release_key(version: str) -> tuple[int, ...]:
 
 def _stable_releases(tags: str | None) -> list[str]:
     """The versions of the stable release tags in ``git tag --list`` output, newest first."""
-    releases = [tag[1:] for tag in (tags or "").splitlines() if STABLE_TAG_RE.fullmatch(tag)]
+    releases = [
+        tag[1:] for tag in (tags or "").splitlines() if STABLE_TAG_RE.fullmatch(tag)
+    ]
     return sorted(releases, key=_release_key, reverse=True)
 
 
 def _release_with_distance(repo_dir: Path, version: str) -> tuple[str, int | None]:
-    return version, _parse_nonnegative(_run_git(repo_dir, "rev-list", "--count", f"v{version}..HEAD"))
+    return version, _parse_nonnegative(
+        _run_git(repo_dir, "rev-list", "--count", f"v{version}..HEAD")
+    )
 
 
-def _merged_release(repo_dir: Path, tags: str | None, nearest: str | None) -> tuple[str, int | None] | None:
+def _merged_release(
+    repo_dir: Path, tags: str | None, nearest: str | None
+) -> tuple[str, int | None] | None:
     """The newest stable release merged into HEAD and the commits since it, or None without one.
 
     Use describe only to bound the search. An annotated tag's embedded name may refer to a
@@ -187,21 +229,33 @@ def _merged_release(repo_dir: Path, tags: str | None, nearest: str | None) -> tu
     if described is not None and described[0][1:] in releases:
         index = releases.index(described[0][1:])
         if index <= _MAX_NEWER_RELEASE_CHECKS:
-            candidates = releases[:index + 1]
+            candidates = releases[: index + 1]
             with ThreadPoolExecutor(max_workers=len(candidates)) as pool:
-                checks = list(pool.map(
-                    lambda version: _git(repo_dir, "merge-base", "--is-ancestor", f"refs/tags/v{version}", "HEAD"),
-                    candidates))
+                checks = list(
+                    pool.map(
+                        lambda version: _git(
+                            repo_dir,
+                            "merge-base",
+                            "--is-ancestor",
+                            f"refs/tags/v{version}",
+                            "HEAD",
+                        ),
+                        candidates,
+                    )
+                )
             for version, check in zip(candidates, checks):
                 if check is None or check.returncode not in (0, 1):
                     break
                 if check.returncode == 0:
                     return _release_with_distance(repo_dir, version)
-    merged = _stable_releases(_run_git(repo_dir, "tag", "--merged", "HEAD", "--list", "v[0-9]*"))
+    merged = _stable_releases(
+        _run_git(repo_dir, "tag", "--merged", "HEAD", "--list", "v[0-9]*")
+    )
     return _release_with_distance(repo_dir, merged[0]) if merged else None
 
 
 # --- Install stamp reader ---------------------------------------------------
+
 
 def _resolve_stamp_file() -> Path | None:
     """The executing tree's stamp (pm.paths.install_stamp_path owns the location)."""
@@ -262,8 +316,22 @@ def _stamp_version_info() -> VersionInfo | None:
     # ``source`` describes build provenance, while ``distribution`` identifies
     # the package form users installed. Keep both facts intact for support.
     source = (
-        cast(Literal["build", "commit-build", "ci", "docker", "fallback", "git", "local", "nix", "unknown"], stamp_source)
-        if stamp_source in {"commit-build", "ci", "docker", "fallback", "git", "local", "nix"}
+        cast(
+            Literal[
+                "build",
+                "commit-build",
+                "ci",
+                "docker",
+                "fallback",
+                "git",
+                "local",
+                "nix",
+                "unknown",
+            ],
+            stamp_source,
+        )
+        if stamp_source
+        in {"commit-build", "ci", "docker", "fallback", "git", "local", "nix"}
         else "build"
     )
     distribution = data.get("distribution")
@@ -290,7 +358,9 @@ def _stamp_version_info() -> VersionInfo | None:
 # --- Git provenance (source/dev installs) -----------------------------------
 
 
-def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> VersionInfo:
+def _git_version_info(
+    repo_dir: Path, *, include_untracked: bool = False
+) -> VersionInfo:
     from concurrent.futures import ThreadPoolExecutor
 
     if _git_unusable(repo_dir):
@@ -303,10 +373,19 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
             if not include_untracked:
                 status_command.append("-uno")
             dirty_result = subprocess.run(
-                status_command, capture_output=True, stdin=subprocess.DEVNULL, text=True,
-                encoding="utf-8", errors="replace", timeout=3, cwd=str(repo_dir), check=False,
+                status_command,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=3,
+                cwd=str(repo_dir),
+                check=False,
             )
-            return dirty_result.returncode == 0 and bool((dirty_result.stdout or "").strip())
+            return dirty_result.returncode == 0 and bool(
+                (dirty_result.stdout or "").strip()
+            )
         except (OSError, subprocess.SubprocessError):
             return False
 
@@ -314,7 +393,16 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
     # commit timestamp instead of three spawns. The release lookup needs only the tag probes, so
     # its ancestry checks or walk overlap a slow status (a cold index) instead of following it.
     with ThreadPoolExecutor(max_workers=5) as pool:
-        f_head = pool.submit(_run_git, repo_dir, "log", "--no-show-signature", "-1", "--abbrev=7", "--format=%H%n%h%n%ct", "HEAD")
+        f_head = pool.submit(
+            _run_git,
+            repo_dir,
+            "log",
+            "--no-show-signature",
+            "-1",
+            "--abbrev=7",
+            "--format=%H%n%h%n%ct",
+            "HEAD",
+        )
         f_branch = pool.submit(_run_git, repo_dir, "branch", "--show-current")
         f_dirty = pool.submit(_dirty_probe)
         f_tags = pool.submit(_run_git, repo_dir, "tag", "--list", "v[0-9]*")
@@ -327,16 +415,27 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
     commit = head_lines[0] if len(head_lines) >= 1 and head_lines[0] else None
     short_commit = head_lines[1] if len(head_lines) >= 2 and head_lines[1] else None
     commit_date_raw = head_lines[2] if len(head_lines) >= 3 else None
-    commit_date: int | None = int(commit_date_raw) if commit_date_raw and commit_date_raw.isdigit() else None
+    commit_date: int | None = (
+        int(commit_date_raw) if commit_date_raw and commit_date_raw.isdigit() else None
+    )
 
-    base_version, distance = release or _calver_release_version(repo_dir) or ("unknown", None)
+    base_version, distance = (
+        release or _calver_release_version(repo_dir) or ("unknown", None)
+    )
     if base_version == "unknown" and short_commit:
         display_version = f"git.{short_commit}{'.dirty' if dirty else ''}"
     else:
         display_version = _derived_version(base_version, distance, dirty, short_commit)
 
     return VersionInfo(
-        base_version, display_version, distance, commit, branch, "git", dirty, commit_date
+        base_version,
+        display_version,
+        distance,
+        commit,
+        branch,
+        "git",
+        dirty,
+        commit_date,
     )
 
 
@@ -404,13 +503,18 @@ def prefetch_version_info() -> None:
     client start waits behind. Never raises."""
     if _cached_version_info is not None:
         return
+
     def _resolve() -> None:
         try:
             get_version_info()
-        except Exception:  # health: allow BLE001 -- best effort; the first reader resolves it again
+        except (
+            Exception
+        ):  # health: allow BLE001 -- best effort; the first reader resolves it again
             logger.debug("version info prefetch failed", exc_info=True)
 
-    threading.Thread(target=_resolve, name="version-info-prefetch", daemon=True).start()  # health: allow HX012 -- process-wide identity, no profile scope to carry
+    threading.Thread(
+        target=_resolve, name="version-info-prefetch", daemon=True
+    ).start()  # health: allow HX012 -- process-wide identity, no profile scope to carry
 
 
 def hermes_user_agent(product: str = "hermes-cli") -> str:

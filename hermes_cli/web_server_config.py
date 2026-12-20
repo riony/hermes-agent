@@ -1,5 +1,4 @@
-"""Dashboard config schema and model-assignment logic: CONFIG_SCHEMA construction, dynamic provider options, web<->config normalisation, main/aux model assignment.
-"""
+"""Dashboard config schema and model-assignment logic: CONFIG_SCHEMA construction, dynamic provider options, web<->config normalisation, main/aux model assignment."""
 
 import logging
 import os
@@ -36,6 +35,7 @@ _log = logging.getLogger("hermes_cli.web_server")
 # Config schema — auto-generated from DEFAULT_CONFIG
 # ---------------------------------------------------------------------------
 
+
 def _memory_provider_options() -> list[str]:
     """Discovered memory providers for the ``memory.provider`` select.
 
@@ -60,20 +60,28 @@ def _timezone_options() -> list[str]:
     """Return sorted IANA timezone identifiers, cached at import time."""
     try:
         import zoneinfo
+
         return sorted(zoneinfo.available_timezones()) or ["UTC"]
     except Exception:  # pragma: no cover
         return ["UTC"]
 
 
 def _select(description: str, *options: str, **extra: Any) -> dict[str, Any]:
-    return {"type": "select", "description": description, "options": list(options), **extra}
+    return {
+        "type": "select",
+        "description": description,
+        "options": list(options),
+        **extra,
+    }
 
 
 # Manual overrides for fields that need select options or custom types.
 _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
     "timezone": _select(
         "IANA timezone (e.g. America/New_York). Blank uses the system timezone.",
-        *_timezone_options(), searchable=True, clearable=True,
+        *_timezone_options(),
+        searchable=True,
+        clearable=True,
     ),
     "memory.provider": _select("Memory provider plugin", *_memory_provider_options()),
     "model": {
@@ -88,7 +96,12 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     "terminal.backend": _select(
         "Terminal execution backend",
-        "local", "docker", "ssh", "modal", "daytona", "vercel_sandbox",
+        "local",
+        "docker",
+        "ssh",
+        "modal",
+        "daytona",
+        "vercel_sandbox",
     ),
     # sync with _SUPPORTED_VERCEL_RUNTIMES in terminal_tool.py
     "terminal.vercel_image": {
@@ -97,7 +110,11 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     "terminal.vercel_runtime": _select(
         "Legacy Vercel Sandbox runtime (deprecated by Vercel; a pinned runtime overrides the image; clear to use the image)",
-        "node24", "node22", "python3.13", clearable=True),
+        "node24",
+        "node22",
+        "python3.13",
+        clearable=True,
+    ),
     "terminal.modal_mode": _select("Modal sandbox mode", "sandbox", "function"),
     "proxy.enabled": {
         "type": "boolean",
@@ -108,7 +125,10 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
         "category": "security",
     },
     "proxy.credential_source": _select(
-        "Where iron-proxy loads real upstream secrets at start time", "env", "bitwarden", category="security"
+        "Where iron-proxy loads real upstream secrets at start time",
+        "env",
+        "bitwarden",
+        category="security",
     ),
     "proxy.enforce_on_docker": {
         "type": "boolean",
@@ -125,31 +145,66 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     "wake_word.provider": _select(
         "Wake engine. Auto selects a platform-supported engine; Porcupine requires PORCUPINE_ACCESS_KEY.",
-        "auto", *_PROVIDER_PREFERENCE,
+        "auto",
+        *_PROVIDER_PREFERENCE,
     ),
     "tts.provider": _select(
         "Text-to-speech provider",
-        "edge", "elevenlabs", "openai", "xai", "minimax", "mistral", "gemini", "neutts", "kittentts", "piper",
+        "edge",
+        "elevenlabs",
+        "openai",
+        "xai",
+        "minimax",
+        "mistral",
+        "gemini",
+        "neutts",
+        "kittentts",
+        "piper",
         "deepinfra",
     ),
     "stt.provider": _select(
-        "Speech-to-text provider", "local", "groq", "openai", "mistral", "xai", "elevenlabs", "deepinfra", "gemini"),
-    "stt.local.model": _select("Local faster-whisper model size", *STT_MODEL_CATALOG["local"]),
+        "Speech-to-text provider",
+        "local",
+        "groq",
+        "openai",
+        "mistral",
+        "xai",
+        "elevenlabs",
+        "deepinfra",
+        "gemini",
+    ),
+    "stt.local.model": _select(
+        "Local faster-whisper model size", *STT_MODEL_CATALOG["local"]
+    ),
     "stt.groq.model": _select("Groq Whisper model", *STT_MODEL_CATALOG["groq"]),
-    "stt.openai.model": _select("OpenAI transcription model", *STT_MODEL_CATALOG["openai"]),
-    "stt.openai.streaming_model": _select("OpenAI live transcription model (stt.streaming)", "gpt-live-transcribe",
-                                          "gpt-transcribe", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"),
-    "stt.mistral.model": _select("Mistral Voxtral transcription model", *STT_MODEL_CATALOG["mistral"]),
+    "stt.openai.model": _select(
+        "OpenAI transcription model", *STT_MODEL_CATALOG["openai"]
+    ),
+    "stt.openai.streaming_model": _select(
+        "OpenAI live transcription model (stt.streaming)",
+        "gpt-live-transcribe",
+        "gpt-transcribe",
+        "gpt-4o-transcribe",
+        "gpt-4o-mini-transcribe",
+    ),
+    "stt.mistral.model": _select(
+        "Mistral Voxtral transcription model", *STT_MODEL_CATALOG["mistral"]
+    ),
     "stt.xai.model": _select("xAI transcription model", *STT_MODEL_CATALOG["xai"]),
-    "stt.elevenlabs.model_id": _select("ElevenLabs Scribe model", *STT_MODEL_CATALOG["elevenlabs"]),
-    "voice.voice_chat_mode": _select("Desktop voice conversation engine", *VOICE_CHAT_MODES),
+    "stt.elevenlabs.model_id": _select(
+        "ElevenLabs Scribe model", *STT_MODEL_CATALOG["elevenlabs"]
+    ),
+    "voice.voice_chat_mode": _select(
+        "Desktop voice conversation engine", *VOICE_CHAT_MODES
+    ),
     "voice.greeting": {
         "type": "boolean",
         "description": "The live voice greets you when a call connects",
     },
     "voice.gpt_live.auth": _select(
         "GPT-Live runs on: auto (ChatGPT sign-in first, then the OpenAI API key), subscription, or api_key",
-        *AUTH_MODES),
+        *AUTH_MODES,
+    ),
     "voice.gpt_live.model": {
         "type": "string",
         "description": "OpenAI GPT-Live voice model",
@@ -164,7 +219,9 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     "voice.grok_live.auth": _select(
         "Grok Voice runs on: auto (SuperGrok / X Premium+ sign-in first, then the xAI API key), subscription, "
-        "or api_key", *AUTH_MODES),
+        "or api_key",
+        *AUTH_MODES,
+    ),
     "voice.grok_live.model": {
         "type": "string",
         "description": "xAI Grok Voice realtime model",
@@ -193,7 +250,9 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
         "type": "boolean",
         "description": "Allow Gemini Live built-in Google Search grounding",
     },
-    "voice.elevenlabs_live.model": _select("ElevenLabs Realtime voice model", *ELEVENLABS_LIVE_MODELS),
+    "voice.elevenlabs_live.model": _select(
+        "ElevenLabs Realtime voice model", *ELEVENLABS_LIVE_MODELS
+    ),
     "voice.elevenlabs_live.voice": {
         "type": "string",
         "description": "ElevenLabs Realtime voice name",
@@ -204,35 +263,70 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     "voice.gemini_live.turn_detection": _select(
         "Gemini Live end-of-speech turn detection sensitivity",
-        "patient", "balanced", "snappy",
+        "patient",
+        "balanced",
+        "snappy",
     ),
-    "stt.gemini.model": _select("Gemini transcription model", *STT_MODEL_CATALOG["gemini"]),
-    "stt.gemini.mode": _select("Gemini transcription mode (smart drops fillers and applies spoken corrections)",
-                               "verbatim", "smart"),
+    "stt.gemini.model": _select(
+        "Gemini transcription model", *STT_MODEL_CATALOG["gemini"]
+    ),
+    "stt.gemini.mode": _select(
+        "Gemini transcription mode (smart drops fillers and applies spoken corrections)",
+        "verbatim",
+        "smart",
+    ),
     "display.skin": _select("CLI visual theme", "default", "ares", "mono", "slate"),
     "dashboard.theme": _select(
-        "Web dashboard visual theme", "default", "midnight", "ember", "mono", "cyberpunk", "rose"
+        "Web dashboard visual theme",
+        "default",
+        "midnight",
+        "ember",
+        "mono",
+        "cyberpunk",
+        "rose",
     ),
-    "display.resume_display": _select("How resumed sessions display history", "minimal", "full", "off"),
-    "display.busy_input_mode": _select("Input behavior while agent is running", "interrupt", "queue", "steer"),
-    "approvals.mode": _select("Dangerous command approval mode", "manual", "smart", "off"),
+    "display.resume_display": _select(
+        "How resumed sessions display history", "minimal", "full", "off"
+    ),
+    "display.busy_input_mode": _select(
+        "Input behavior while agent is running", "interrupt", "queue", "steer"
+    ),
+    "approvals.mode": _select(
+        "Dangerous command approval mode", "manual", "smart", "off"
+    ),
     "context.engine": _select("Context management engine", "compressor"),
-    "human_delay.mode": _select("Simulated typing delay mode", "off", "typing", "fixed"),
-    "logging.level": _select("Log level for agent.log", "DEBUG", "INFO", "WARNING", "ERROR"),
+    "human_delay.mode": _select(
+        "Simulated typing delay mode", "off", "typing", "fixed"
+    ),
+    "logging.level": _select(
+        "Log level for agent.log", "DEBUG", "INFO", "WARNING", "ERROR"
+    ),
     "agent.service_tier": _select(
         "Fast mode: fast = always, auto = first N seconds of each turn, cold = first turn only",
-        "", "normal", "fast", "auto", "cold",
+        "",
+        "normal",
+        "fast",
+        "auto",
+        "cold",
     ),
     "delegation.reasoning_effort": _select(
         "Reasoning effort for delegated subagents",
-        "", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+        "",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra",
     ),
     "updates.non_interactive_local_changes": _select(
         "When the chat app / gateway updates Hermes (no terminal prompt), "
         "what to do with uncommitted local source edits. 'stash' keeps them "
         "and re-applies them after the update; 'discard' throws them away. "
         "Terminal updates always ask, regardless of this setting.",
-        "stash", "discard",
+        "stash",
+        "discard",
     ),
     "updates.refresh_cua_driver": {
         "type": "boolean",
@@ -304,7 +398,13 @@ _CATEGORY_MERGE: dict[str, str] = {
 }
 
 
-_UI_TYPES = ((bool, "boolean"), (int, "number"), (float, "number"), (list, "list"), (dict, "object"))
+_UI_TYPES = (
+    (bool, "boolean"),
+    (int, "number"),
+    (float, "number"),
+    (list, "list"),
+    (dict, "object"),
+)
 
 
 def _infer_type(value: Any) -> str:
@@ -312,7 +412,9 @@ def _infer_type(value: Any) -> str:
     return next((ui for py, ui in _UI_TYPES if isinstance(value, py)), "string")
 
 
-def _build_schema_from_config(config: dict[str, Any], prefix: str = "") -> dict[str, dict[str, Any]]:
+def _build_schema_from_config(
+    config: dict[str, Any], prefix: str = ""
+) -> dict[str, dict[str, Any]]:
     """Walk DEFAULT_CONFIG and produce a flat dot-path → field schema dict."""
     schema: dict[str, dict[str, Any]] = {}
     for key, value in config.items():
@@ -365,7 +467,9 @@ def _is_command_provider_block(value: Any) -> bool:
     return isinstance(command, str) and bool(command.strip())
 
 
-def _custom_provider_options(kind: str, builtin_names: list[str], cfg: dict[str, Any]) -> list[str]:
+def _custom_provider_options(
+    kind: str, builtin_names: list[str], cfg: dict[str, Any]
+) -> list[str]:
     """Merged ``tts``/``stt`` provider options without hard-coding vendor names.
 
     Built-in display names first (original order), then, deduped case-insensitively:
@@ -383,7 +487,9 @@ def _custom_provider_options(kind: str, builtin_names: list[str], cfg: dict[str,
     if kind == "tts":
         from tools.tts_tool import BUILTIN_TTS_PROVIDERS as _runtime_builtins
     else:
-        from speech.transcription.settings import BUILTIN_STT_PROVIDERS as _runtime_builtins
+        from speech.transcription.settings import (
+            BUILTIN_STT_PROVIDERS as _runtime_builtins,
+        )
 
     def _add(name: Any) -> None:
         stripped = name.strip() if isinstance(name, str) else ""
@@ -395,7 +501,9 @@ def _custom_provider_options(kind: str, builtin_names: list[str], cfg: dict[str,
     if not isinstance(section, dict):
         section = {}
     providers_map = section.get("providers")
-    candidate_blocks: list[Any] = [providers_map] if isinstance(providers_map, dict) else []
+    candidate_blocks: list[Any] = (
+        [providers_map] if isinstance(providers_map, dict) else []
+    )
     candidate_blocks.append({k: v for k, v in section.items() if k != "providers"})
     for block in candidate_blocks:
         for name, value in block.items():
@@ -410,7 +518,9 @@ def _custom_provider_options(kind: str, builtin_names: list[str], cfg: dict[str,
         if kind == "tts":
             from agent.tts_registry import list_providers as _list_voice_providers
         else:
-            from agent.transcription_registry import list_providers as _list_voice_providers
+            from agent.transcription_registry import (
+                list_providers as _list_voice_providers,
+            )
         for _p in _list_voice_providers():
             _add(getattr(_p, "name", None))
     except Exception:  # pragma: no cover - registry import should not break schema
@@ -426,7 +536,9 @@ def _memory_provider_schema_options(cfg: dict[str, Any]) -> list[str]:
     longer discoverable (e.g. plugin removed from disk) never vanishes from the dropdown."""
     options = _memory_provider_options()
     memory = cfg.get("memory")
-    current = _normalize_memory_provider_name(memory.get("provider") if isinstance(memory, dict) else None)
+    current = _normalize_memory_provider_name(
+        memory.get("provider") if isinstance(memory, dict) else None
+    )
     if current and current not in options:
         options = [*options, current]
     return options
@@ -437,7 +549,14 @@ def _context_engine_schema_options(cfg: dict[str, Any]) -> list[str]:
     plugin-registered: the `hermes plugins` picker's list) the loader would run — a user engine parked in
     ``plugins.disabled`` is left out — plus the configured one so an engine
     whose plugin was removed never vanishes from the select."""
-    options = ["compressor", *(name for name, _desc in _discover_context_engines() if not is_turned_off(name))]
+    options = [
+        "compressor",
+        *(
+            name
+            for name, _desc in _discover_context_engines()
+            if not is_turned_off(name)
+        ),
+    ]
     # The configured engine, normalized so a legacy ``default`` reads as the compressor already listed.
     options.append(configured_engine(cfg))
     return list(dict.fromkeys(options))
@@ -460,6 +579,7 @@ def _schema_with_dynamic_provider_options() -> dict[str, dict[str, Any]]:
     """
     from hermes_cli.web_server_profiles import _plugin_terminal_backend_rows
     from hermes_cli.config import load_config
+
     try:
         cfg = load_config()
     except Exception:  # pragma: no cover - schema must survive config errors
@@ -467,27 +587,38 @@ def _schema_with_dynamic_provider_options() -> dict[str, dict[str, Any]]:
 
     try:
         from hermes_cli.plugins import discover_plugins
+
         discover_plugins()  # idempotent; plugin voice providers must be registered before the merge
     except Exception:  # health: allow BLE001 -- arbitrary plugin load errors; the schema must still serve
-        _log.debug("plugin discovery failed; schema voice options omit plugin providers", exc_info=True)
+        _log.debug(
+            "plugin discovery failed; schema voice options omit plugin providers",
+            exc_info=True,
+        )
 
     overlay: dict[str, dict[str, Any]] = {}
 
     def merge(key: str, options: list[str]) -> None:
-        if _schema_select_options(key) is not None and options != CONFIG_SCHEMA[key]["options"]:
+        if (
+            _schema_select_options(key) is not None
+            and options != CONFIG_SCHEMA[key]["options"]
+        ):
             overlay[key] = {**CONFIG_SCHEMA[key], "options": options}
 
     for kind in ("tts", "stt"):
         existing = _schema_select_options(f"{kind}.provider")
         if existing is not None:
-            merge(f"{kind}.provider", _custom_provider_options(kind, list(existing), cfg))
+            merge(
+                f"{kind}.provider", _custom_provider_options(kind, list(existing), cfg)
+            )
         elif cfg_get(cfg, kind, "provider"):
             # ``stt.provider`` has no seeded default (unset = autodetect), so it is not in
             # CONFIG_SCHEMA. Once set, the frontends show it, so serve its merged options.
             base = _SCHEMA_OVERRIDES[f"{kind}.provider"]
             overlay[f"{kind}.provider"] = {
-                **base, "category": _CATEGORY_MERGE.get(kind, kind),
-                "options": _custom_provider_options(kind, list(base["options"]), cfg)}
+                **base,
+                "category": _CATEGORY_MERGE.get(kind, kind),
+                "options": _custom_provider_options(kind, list(base["options"]), cfg),
+            }
 
     merge("memory.provider", _memory_provider_schema_options(cfg))
     merge("context.engine", _context_engine_schema_options(cfg))
@@ -495,7 +626,10 @@ def _schema_with_dynamic_provider_options() -> dict[str, dict[str, Any]]:
     tb_options = _schema_select_options("terminal.backend")
     if tb_options is not None:
         try:
-            plugin_names = sorted({row["name"] for row in _plugin_terminal_backend_rows()} - set(tb_options))
+            plugin_names = sorted(
+                {row["name"] for row in _plugin_terminal_backend_rows()}
+                - set(tb_options)
+            )
         except Exception:
             plugin_names = []
         if plugin_names:
@@ -505,14 +639,24 @@ def _schema_with_dynamic_provider_options() -> dict[str, dict[str, Any]]:
 
 
 def _validated_main_model_selection(
-    cfg: dict, provider: str, model: str, base_url: str = "", api_key: str = "",
+    cfg: dict,
+    provider: str,
+    model: str,
+    base_url: str = "",
+    api_key: str = "",
     explicit_endpoint: Optional[bool] = None,
 ) -> "ModelSwitchResult":
     """:func:`hermes_cli.model_assignment.validated_main_model_selection` for a dashboard route: a
     rejected pick is a 400 with the switch's reason."""
-    from hermes_cli.model_assignment import ModelAssignmentRejected, validated_main_model_selection
+    from hermes_cli.model_assignment import (
+        ModelAssignmentRejected,
+        validated_main_model_selection,
+    )
+
     try:
-        return validated_main_model_selection(cfg, provider, model, base_url, api_key, explicit_endpoint)
+        return validated_main_model_selection(
+            cfg, provider, model, base_url, api_key, explicit_endpoint
+        )
     except ModelAssignmentRejected as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -540,8 +684,17 @@ def _normalize_config_for_web(config: dict[str, Any]) -> dict[str, Any]:
 # Canonical auxiliary task slots. Keep in sync with DEFAULT_CONFIG["auxiliary"]
 # in hermes_cli/config.py — listed here for deterministic ordering in the UI.
 _AUX_TASK_SLOTS: tuple[str, ...] = (
-    "vision", "compression", "approval", "mcp", "title_generation", "review", "voice_chat",
-    "triage_specifier", "kanban_decomposer", "profile_describer", "curator",
+    "vision",
+    "compression",
+    "approval",
+    "mcp",
+    "title_generation",
+    "review",
+    "voice_chat",
+    "triage_specifier",
+    "kanban_decomposer",
+    "profile_describer",
+    "curator",
 )
 
 
@@ -556,9 +709,15 @@ def _plugin_aux_tasks() -> list[dict[str, Any]]:
     """
     try:
         from hermes_cli.plugins import get_plugin_auxiliary_tasks
-        return [dict(entry) for entry in get_plugin_auxiliary_tasks()
-                if entry.get("key") and entry["key"] not in _AUX_TASK_SLOTS]
-    except Exception:  # health: allow BLE001 -- plugin discovery must never break the built-in slots
+
+        return [
+            dict(entry)
+            for entry in get_plugin_auxiliary_tasks()
+            if entry.get("key") and entry["key"] not in _AUX_TASK_SLOTS
+        ]
+    except (
+        Exception
+    ):  # health: allow BLE001 -- plugin discovery must never break the built-in slots
         _log.debug("plugin auxiliary task lookup failed", exc_info=True)
         return []
 
@@ -613,7 +772,9 @@ def _dashboard_skew_restart_hint() -> str:
     )
 
 
-def _resolve_assignment_credentials(model_cfg: dict, provider: str, provider_entry: Any) -> None:
+def _resolve_assignment_credentials(
+    model_cfg: dict, provider: str, provider_entry: Any
+) -> None:
     """Carry the provider's credential POINTER (``key_env`` / raw ``${VAR}``) onto ``model_cfg``.
 
     ``provider_entry`` comes from ``load_config()``, which expands ``${VAR}`` to plaintext;
@@ -622,8 +783,11 @@ def _resolve_assignment_credentials(model_cfg: dict, provider: str, provider_ent
     the raw yaml itself stores the key as a literal (no new exposure).
     """
     from hermes_cli.model_assignment import drop_model_key
+
     try:
-        _stored, raw_entry = find_provider_entry(read_raw_config().get("providers"), provider)
+        _stored, raw_entry = find_provider_entry(
+            read_raw_config().get("providers"), provider
+        )
     except Exception:
         raw_entry = None
     if not isinstance(raw_entry, dict):
@@ -636,7 +800,11 @@ def _resolve_assignment_credentials(model_cfg: dict, provider: str, provider_ent
         drop_model_key(model_cfg, "api_key")
     elif isinstance(provider_entry, dict) and provider_entry.get("api_key"):
         raw_key = str(raw_entry.get("api_key") or "").strip()
-        model_cfg["api_key"] = raw_key if raw_key.startswith("${") and raw_key.endswith("}") else provider_entry["api_key"]
+        model_cfg["api_key"] = (
+            raw_key
+            if raw_key.startswith("${") and raw_key.endswith("}")
+            else provider_entry["api_key"]
+        )
 
 
 def _apply_nous_gateway_defaults(cfg: dict) -> list:
@@ -648,7 +816,9 @@ def _apply_nous_gateway_defaults(cfg: dict) -> list:
         from tools.toolsets import _get_platform_tools
 
         enabled = _get_platform_tools(cfg, "cli", include_default_mcp_servers=False)
-        return sorted(apply_nous_managed_defaults(cfg, enabled_toolsets=enabled, force_fresh=True))
+        return sorted(
+            apply_nous_managed_defaults(cfg, enabled_toolsets=enabled, force_fresh=True)
+        )
     except Exception:
         _log.debug("apply_nous_managed_defaults skipped", exc_info=True)
         return []
@@ -670,10 +840,15 @@ def _endpoint_known_to_config(cfg: dict, base_url: str) -> bool:
         return True
     for section_key in ("providers", "custom_providers"):
         section = cfg.get(section_key)
-        entries: Any = section if isinstance(section, list) else (
-            list(section.values()) if isinstance(section, dict) else [])
+        entries: Any = (
+            section
+            if isinstance(section, list)
+            else (list(section.values()) if isinstance(section, dict) else [])
+        )
         for entry in entries:
-            if isinstance(entry, dict) and _matches(entry.get("base_url") or entry.get("url") or entry.get("api")):
+            if isinstance(entry, dict) and _matches(
+                entry.get("base_url") or entry.get("url") or entry.get("api")
+            ):
                 return True
     return False
 
@@ -691,12 +866,21 @@ def _register_custom_endpoint(base_url: str, api_key: str, model: str) -> None:
     saved the secret to ``.env``) becomes the row's ``key_env`` (#77471).
     """
     try:
-        from hermes_cli.main_provider_setup import _auto_provider_name, _save_custom_provider
+        from hermes_cli.main_provider_setup import (
+            _auto_provider_name,
+            _save_custom_provider,
+        )
 
         from hermes_cli.config_secret_refs import is_env_reference
+
         key_env = api_key.strip()[2:-1] if is_env_reference(api_key) else ""
-        _save_custom_provider(base_url, "" if key_env else api_key, model, name=_auto_provider_name(base_url),
-                              key_env=key_env)
+        _save_custom_provider(
+            base_url,
+            "" if key_env else api_key,
+            model,
+            name=_auto_provider_name(base_url),
+            key_env=key_env,
+        )
     except Exception:
         _log.debug("custom_providers registration skipped", exc_info=True)
 
@@ -720,14 +904,22 @@ def _stale_aux_pins(cfg: dict, new_provider: str) -> list:
         slot_provider = str(slot_cfg.get("provider", "") or "").strip()
         # "main" is an alias for the active main provider (auxiliary_client._normalize_aux_provider):
         # it follows the switch and is never a stale pin.
-        if slot_provider and slot_provider.lower() not in {"auto", "", "main"} and slot_provider.lower() != new_provider:
+        if (
+            slot_provider
+            and slot_provider.lower() not in {"auto", "", "main"}
+            and slot_provider.lower() != new_provider
+        ):
             # A pin on a private/LAN endpoint (per-task base_url, e.g. a home Ollama box) never bills
             # a provider, so a main switch does not orphan it.
             if is_local_server(slot_cfg.get("base_url"), slot_provider):
                 continue
-            stale_aux.append({
-                "task": slot, "provider": slot_provider, "model": str(slot_cfg.get("model", "") or ""),
-            })
+            stale_aux.append(
+                {
+                    "task": slot,
+                    "provider": slot_provider,
+                    "model": str(slot_cfg.get("model", "") or ""),
+                }
+            )
     return stale_aux
 
 
@@ -736,13 +928,21 @@ def _provider_entry(cfg: dict, provider: str) -> Any:
     return providers_cfg.get(provider) if isinstance(providers_cfg, dict) else None
 
 
-def _prepare_main_assignment(cfg: dict, provider: str, model: str, base_url: str, api_key: str) -> "tuple[str, ModelSwitchResult]":
+def _prepare_main_assignment(
+    cfg: dict, provider: str, model: str, base_url: str, api_key: str
+) -> "tuple[str, ModelSwitchResult]":
     """Validation half of a main-slot assignment: ``(effective base_url, switch result)``.
     ``switch_model`` fetches catalogs / probes endpoints, so callers run this BEFORE taking
     ``CONFIG_MUTATION_LOCK``; it writes nothing."""
-    from hermes_cli.model_assignment import is_explicit_custom_endpoint, normalize_main_model_assignment
+    from hermes_cli.model_assignment import (
+        is_explicit_custom_endpoint,
+        normalize_main_model_assignment,
+    )
+
     if not provider or not model:
-        raise HTTPException(status_code=400, detail="provider and model required for main")
+        raise HTTPException(
+            status_code=400, detail="provider and model required for main"
+        )
     explicit_endpoint = is_explicit_custom_endpoint(provider, base_url)
     if explicit_endpoint:
         # The Local / custom endpoint wizard: the submitted URL IS the route. Normalizing would
@@ -751,23 +951,40 @@ def _prepare_main_assignment(cfg: dict, provider: str, model: str, base_url: str
     else:
         provider, model = normalize_main_model_assignment(provider, model)
     provider_entry = _provider_entry(cfg, provider)
-    if not base_url and isinstance(provider_entry, dict) and provider_entry.get("base_url"):
+    if (
+        not base_url
+        and isinstance(provider_entry, dict)
+        and provider_entry.get("base_url")
+    ):
         base_url = str(provider_entry.get("base_url") or "").strip()
     return base_url, _validated_main_model_selection(
-        cfg, provider, model, base_url, api_key, explicit_endpoint=explicit_endpoint)
+        cfg, provider, model, base_url, api_key, explicit_endpoint=explicit_endpoint
+    )
 
 
-def _apply_main_assignment_sync(cfg: dict, provider: str, model: str, base_url: str, api_key: str,
-                                prepared: "Optional[tuple[str, ModelSwitchResult]]" = None) -> dict:
+def _apply_main_assignment_sync(
+    cfg: dict,
+    provider: str,
+    model: str,
+    base_url: str,
+    api_key: str,
+    prepared: "Optional[tuple[str, ModelSwitchResult]]" = None,
+) -> dict:
     from hermes_cli.config import save_config
     from hermes_cli.free_tier_bootstrap import reconcile_record
     from hermes_cli.model_assignment import (
-        BARE_CUSTOM_SELECTORS, apply_main_model_assignment, entry_points_elsewhere, is_explicit_custom_endpoint,
+        BARE_CUSTOM_SELECTORS,
+        apply_main_model_assignment,
+        entry_points_elsewhere,
+        is_explicit_custom_endpoint,
     )
     from hermes_cli.model_switch_providers import alias_credential_on_disk
+
     # Recorded from the SUBMITTED args, before preparation fills a URL from a named entry.
     explicit_endpoint = is_explicit_custom_endpoint(provider, base_url)
-    base_url, result = prepared or _prepare_main_assignment(cfg, provider, model, base_url, api_key)
+    base_url, result = prepared or _prepare_main_assignment(
+        cfg, provider, model, base_url, api_key
+    )
     provider, model = result.target_provider, result.new_model
     provider_entry = _provider_entry(cfg, provider)
     # Snapshot BEFORE the new assignment overwrites cfg["model"]: this is the state the user
@@ -776,17 +993,26 @@ def _apply_main_assignment_sync(cfg: dict, provider: str, model: str, base_url: 
     # (keep the existing shape — #76324).
     provider_lc = provider.strip().lower()
     endpoint_already_known = (
-        provider_lc in BARE_CUSTOM_SELECTORS and bool(base_url) and _endpoint_known_to_config(cfg, base_url))
+        provider_lc in BARE_CUSTOM_SELECTORS
+        and bool(base_url)
+        and _endpoint_known_to_config(cfg, base_url)
+    )
     # The submitted key goes to .env; model.api_key and the registered row hold only its reference.
     stored_key, env_name, shared_envs = api_key, "", []
     if api_key.strip():
         from hermes_cli.config_secret_refs import (
-            endpoint_api_key_env, known_endpoint_key_env, secret_ref_for, shared_endpoint_key_envs,
+            endpoint_api_key_env,
+            known_endpoint_key_env,
+            secret_ref_for,
+            shared_endpoint_key_envs,
         )
+
         shared_envs = shared_endpoint_key_envs(cfg, result.base_url)
         # A row already registered for this endpoint keeps its variable, so model.api_key and the
         # row read the same key instead of two copies drifting apart.
-        env_name = known_endpoint_key_env(cfg, result.base_url) or endpoint_api_key_env(result.base_url)
+        env_name = known_endpoint_key_env(cfg, result.base_url) or endpoint_api_key_env(
+            result.base_url
+        )
         try:
             stored_key = secret_ref_for(env_name, api_key.strip(), result.base_url)
         except ValueError as exc:
@@ -795,8 +1021,12 @@ def _apply_main_assignment_sync(cfg: dict, provider: str, model: str, base_url: 
     # A picked alias's own key pointer (applied by the canonical shape) outranks any entry's: another
     # ``providers:`` block at the alias URL hydrating here would relaunch the pick on that account.
     alias_credential = alias_credential_on_disk(None, result)
-    alias_owned = bool(alias_credential) and all(model_cfg.get(k) == v for k, v in alias_credential.items())
-    if not alias_owned and not (explicit_endpoint and entry_points_elsewhere(provider_entry, base_url)):
+    alias_owned = bool(alias_credential) and all(
+        model_cfg.get(k) == v for k, v in alias_credential.items()
+    )
+    if not alias_owned and not (
+        explicit_endpoint and entry_points_elsewhere(provider_entry, base_url)
+    ):
         # A submitted endpoint carries its own key (or none); a ``providers.custom`` block for
         # ANOTHER host shares the selector's name, and hydrating from it would pair the new URL with
         # that host's key. A block for the same host (its ``key_env``) still supplies the credential.
@@ -806,6 +1036,7 @@ def _apply_main_assignment_sync(cfg: dict, provider: str, model: str, base_url: 
         # This endpoint's rows (and the key_env just copied from one) leave the variable it shares
         # with another endpoint for the one holding the submitted key.
         from hermes_cli.config_secret_refs import repoint_endpoint_key_env
+
         for shared_env in shared_envs:
             repoint_endpoint_key_env(cfg, result.base_url, shared_env, env_name)
 
@@ -815,7 +1046,11 @@ def _apply_main_assignment_sync(cfg: dict, provider: str, model: str, base_url: 
     # above, or on its CAS retry) refuses the whole save instead of being omitted from it.
     with refusing_locked_omissions("model"):
         save_config(cfg)
-    if new_provider in BARE_CUSTOM_SELECTORS and base_url and not endpoint_already_known:
+    if (
+        new_provider in BARE_CUSTOM_SELECTORS
+        and base_url
+        and not endpoint_already_known
+    ):
         _register_custom_endpoint(base_url, stored_key, model)
     # The serve process's boot record may still say "nothing configured"; the chat gates on it.
     reconcile_record()
@@ -841,16 +1076,21 @@ def _normalize_aux_reasoning_effort(value: Optional[str]) -> Optional[str]:
     if value is None:
         return None
     from hermes_constants import parse_reasoning_effort
+
     parsed = parse_reasoning_effort(value)
     if parsed is None:
         from hermes_constants import VALID_REASONING_EFFORTS
-        raise HTTPException(status_code=400,
-                            detail=f"reasoning_effort must be one of: none, {', '.join(VALID_REASONING_EFFORTS)}")
+
+        raise HTTPException(
+            status_code=400,
+            detail=f"reasoning_effort must be one of: none, {', '.join(VALID_REASONING_EFFORTS)}",
+        )
     return "none" if parsed.get("enabled") is False else parsed["effort"]
 
 
 def _aux_default_effort(slot: str) -> str:
     from hermes_cli.config_defaults import DEFAULT_CONFIG
+
     block = (DEFAULT_CONFIG.get("auxiliary") or {}).get(slot)
     return str(block.get("reasoning_effort") or "") if isinstance(block, dict) else ""
 
@@ -859,7 +1099,12 @@ def _refuse_unwritable_aux_keys(slots: list, api_key: str) -> None:
     """400 before ANY slot's key reaches ``.env`` when the write lock forbids one slot's variable,
     so an all-tasks save never leaves an earlier slot's line behind with config.yaml unsaved."""
     from hermes_cli.config import require_env_writable
-    from hermes_cli.config_secret_refs import aux_api_key_env, is_env_reference, refs_supported
+    from hermes_cli.config_secret_refs import (
+        aux_api_key_env,
+        is_env_reference,
+        refs_supported,
+    )
+
     if is_env_reference(api_key) or not refs_supported():
         return
     for slot in slots:
@@ -869,9 +1114,17 @@ def _refuse_unwritable_aux_keys(slots: list, api_key: str) -> None:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _apply_aux_assignment_sync(cfg: dict, provider: str, model: str, task: str, base_url: str, api_key: str,
-                               reasoning_effort: Optional[str] = _UNSET) -> dict:
+def _apply_aux_assignment_sync(
+    cfg: dict,
+    provider: str,
+    model: str,
+    task: str,
+    base_url: str,
+    api_key: str,
+    reasoning_effort: Optional[str] = _UNSET,
+) -> dict:
     from hermes_cli.config import save_config
+
     aux = cfg.get("auxiliary")
     if not isinstance(aux, dict):
         aux = {}
@@ -880,7 +1133,11 @@ def _apply_aux_assignment_sync(cfg: dict, provider: str, model: str, task: str, 
         slot_cfg = aux.get(slot)
         return slot_cfg if isinstance(slot_cfg, dict) else {}
 
-    effort = _normalize_aux_reasoning_effort(reasoning_effort) if reasoning_effort is not _UNSET else _UNSET
+    effort = (
+        _normalize_aux_reasoning_effort(reasoning_effort)
+        if reasoning_effort is not _UNSET
+        else _UNSET
+    )
     slots = _aux_task_slots()
 
     if task == "__reset__":
@@ -903,15 +1160,24 @@ def _apply_aux_assignment_sync(cfg: dict, provider: str, model: str, task: str, 
     targets = [task] if task else list(slots)
     new_provider = provider.strip().lower()
     if base_url and api_key:
-        _refuse_unwritable_aux_keys([slot for slot in targets if slot in slots], api_key)
+        _refuse_unwritable_aux_keys(
+            [slot for slot in targets if slot in slots], api_key
+        )
     for slot in targets:
         if slot not in slots:
-            raise HTTPException(status_code=400, detail=f"unknown auxiliary task: {slot}")
+            raise HTTPException(
+                status_code=400, detail=f"unknown auxiliary task: {slot}"
+            )
         slot_cfg = _slot(slot)
         prev_provider = str(slot_cfg.get("provider") or "").strip().lower()
-        keeps_old_url = not base_url and (new_provider == prev_provider or new_provider == "custom")
+        keeps_old_url = not base_url and (
+            new_provider == prev_provider or new_provider == "custom"
+        )
         clear_aux_credentials_on_route_change(
-            slot_cfg, provider, base_url or (slot_cfg.get("base_url") if keeps_old_url else ""))
+            slot_cfg,
+            provider,
+            base_url or (slot_cfg.get("base_url") if keeps_old_url else ""),
+        )
         slot_cfg["provider"] = provider
         slot_cfg["model"] = model
         if base_url:
@@ -922,12 +1188,18 @@ def _apply_aux_assignment_sync(cfg: dict, provider: str, model: str, task: str, 
             # The auxiliary resolver already reads auxiliary.<task>.base_url/api_key
             # (_resolve_task_provider_model), so persisting them here is what actually wires the endpoint
             # in. See #65254.
-            if not api_key and not same_base_url_origin(str(slot_cfg.get("base_url") or ""), base_url):
+            if not api_key and not same_base_url_origin(
+                str(slot_cfg.get("base_url") or ""), base_url
+            ):
                 # The slot's stored key was entered for its previous host, not this one.
                 clear_model_endpoint_credentials(slot_cfg, clear_api_mode=False)
             slot_cfg["base_url"] = base_url
             if api_key:
-                from hermes_cli.config_secret_refs import aux_api_key_env, secret_ref_for
+                from hermes_cli.config_secret_refs import (
+                    aux_api_key_env,
+                    secret_ref_for,
+                )
+
                 try:
                     slot_cfg["api_key"] = secret_ref_for(aux_api_key_env(slot), api_key)
                 except ValueError as exc:  # .env write lock: the refusal names the variable, never the key
@@ -947,15 +1219,27 @@ def _apply_aux_assignment_sync(cfg: dict, provider: str, model: str, task: str, 
 
     cfg["auxiliary"] = aux
     save_config(cfg)
-    result = {"ok": True, "scope": "auxiliary", "tasks": targets, "provider": provider, "model": model}
+    result = {
+        "ok": True,
+        "scope": "auxiliary",
+        "tasks": targets,
+        "provider": provider,
+        "model": model,
+    }
     if effort is not _UNSET:
         result["reasoning_effort"] = effort
     return result
 
 
 def _apply_model_assignment_sync(
-    scope: str, provider: str, model: str, task: str, base_url: str, api_key: str = "",
-    reasoning_effort: Optional[str] = _UNSET, prepared: "Optional[tuple[str, ModelSwitchResult]]" = None,
+    scope: str,
+    provider: str,
+    model: str,
+    task: str,
+    base_url: str,
+    api_key: str = "",
+    reasoning_effort: Optional[str] = _UNSET,
+    prepared: "Optional[tuple[str, ModelSwitchResult]]" = None,
 ):
     """Synchronous body of POST /api/model/set.
 
@@ -964,13 +1248,20 @@ def _apply_model_assignment_sync(
     ``_prepare_main_assignment`` result computed outside the config lock.
     """
     from hermes_cli.config import load_config
+
     cfg = load_config()
     if scope == "main":
-        return _apply_main_assignment_sync(cfg, provider, model, base_url, api_key, prepared)
-    return _apply_aux_assignment_sync(cfg, provider, model, task, base_url, api_key, reasoning_effort)
+        return _apply_main_assignment_sync(
+            cfg, provider, model, base_url, api_key, prepared
+        )
+    return _apply_aux_assignment_sync(
+        cfg, provider, model, task, base_url, api_key, reasoning_effort
+    )
 
 
-def _infer_provider_on_model_change(model_val: str, prev_provider: str) -> tuple[str, str]:
+def _infer_provider_on_model_change(
+    model_val: str, prev_provider: str
+) -> tuple[str, str]:
     """Infer which provider serves ``model_val`` when the flat Config-page Model field changes.
 
     Returns ``(provider, model)``; ``provider`` is empty when no switch is warranted. Signals,
@@ -983,7 +1274,11 @@ def _infer_provider_on_model_change(model_val: str, prev_provider: str) -> tuple
     if not name:
         return "", name
     try:
-        from hermes_cli.models import _AGGREGATOR_PROVIDERS, detect_provider_for_model, normalize_provider
+        from hermes_cli.models import (
+            _AGGREGATOR_PROVIDERS,
+            detect_provider_for_model,
+            normalize_provider,
+        )
     except Exception:
         return "", name
 
@@ -998,7 +1293,9 @@ def _infer_provider_on_model_change(model_val: str, prev_provider: str) -> tuple
         try:
             from hermes_cli.models_detect import provider_has_credentials
 
-            cur_is_aggregator = normalize_provider(prev_provider) in _AGGREGATOR_PROVIDERS
+            cur_is_aggregator = (
+                normalize_provider(prev_provider) in _AGGREGATOR_PROVIDERS
+            )
             # A vendor slug on a native provider is a guess at an aggregator; never guess one the
             # user has no key for — that silently writes a metered provider into config.yaml.
             if not cur_is_aggregator and provider_has_credentials("openrouter"):
@@ -1022,6 +1319,7 @@ def _denormalize_config_from_web(config: dict[str, Any]) -> dict[str, Any]:
     and must leave the on-disk override alone — not be treated as an explicit 0.
     """
     from hermes_cli.config import load_config
+
     config = dict(config)
     config.pop("_model_meta", None)
 
@@ -1050,11 +1348,24 @@ def _denormalize_config_from_web(config: dict[str, Any]) -> dict[str, Any]:
             prev_default = str(disk_model.get("default") or "").strip()
             prev_provider = str(disk_model.get("provider") or "").strip()
             if model_val != prev_default and prev_provider:
-                new_provider, resolved_model = _infer_provider_on_model_change(model_val, prev_provider)
-                if new_provider and new_provider.strip().lower() != prev_provider.lower():
-                    from hermes_cli.model_assignment import apply_main_model_assignment, normalize_main_model_assignment
-                    norm_provider, norm_model = normalize_main_model_assignment(new_provider, resolved_model)
-                    result = _validated_main_model_selection(disk_cfg, norm_provider, norm_model)
+                new_provider, resolved_model = _infer_provider_on_model_change(
+                    model_val, prev_provider
+                )
+                if (
+                    new_provider
+                    and new_provider.strip().lower() != prev_provider.lower()
+                ):
+                    from hermes_cli.model_assignment import (
+                        apply_main_model_assignment,
+                        normalize_main_model_assignment,
+                    )
+
+                    norm_provider, norm_model = normalize_main_model_assignment(
+                        new_provider, resolved_model
+                    )
+                    result = _validated_main_model_selection(
+                        disk_cfg, norm_provider, norm_model
+                    )
                     disk_model = apply_main_model_assignment(disk_model, result)
                     model_val = result.new_model
             disk_model["default"] = model_val

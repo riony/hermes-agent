@@ -213,7 +213,11 @@ def sweep_backup_folders(hermes_root: Path, output_dir: Path, backups_dir: str) 
     profiles = hermes_root / "profiles"
     if _plain_directory(profiles):
         try:
-            folders += [p / backups_dir for p in sorted(profiles.iterdir()) if _plain_directory(p)]
+            folders += [
+                p / backups_dir
+                for p in sorted(profiles.iterdir())
+                if _plain_directory(p)
+            ]
         except OSError:
             pass
     for folder in dict.fromkeys(folders):
@@ -226,7 +230,8 @@ def print_backup_residue(result: bool) -> bool:
     if named:
         print(
             "\n  Possible leftovers from an interrupted backup. Inspect each before removing it; "
-            "a name cannot prove ownership:\n" + "\n".join(f"    {path}" for path in named)
+            "a name cannot prove ownership:\n"
+            + "\n".join(f"    {path}" for path in named)
         )
     return result
 

@@ -43,7 +43,9 @@ def protected_destination(target: Path) -> bool:
 
 
 def record_lock(home: Path):
-    return _file_lock(home / "backups" / _LOCK_NAME, threading.local(), 10, "Import record busy")
+    return _file_lock(
+        home / "backups" / _LOCK_NAME, threading.local(), 10, "Import record busy"
+    )
 
 
 @dataclass(frozen=True)
@@ -61,12 +63,28 @@ class ImportEntry:
     def parse(cls, raw: Any) -> Optional[ImportEntry]:
         if not isinstance(raw, dict) or not isinstance(raw.get("pid"), int):
             return None
-        optional = {"action_id": str, "start_time": int, "undo_archive": str, "exit_code": int, "source": str}
-        if any(raw.get(key) is not None and not isinstance(raw[key], kind) for key, kind in optional.items()):
+        optional = {
+            "action_id": str,
+            "start_time": int,
+            "undo_archive": str,
+            "exit_code": int,
+            "source": str,
+        }
+        if any(
+            raw.get(key) is not None and not isinstance(raw[key], kind)
+            for key, kind in optional.items()
+        ):
             return None
-        return cls(raw.get("action_id"), raw["pid"], raw.get("start_time"), bool(raw.get("keep_host")),
-                   raw.get("undo_archive"), raw.get("exit_code"), raw.get("source"),
-                   bool(raw.get("plain_restore_started", True)))  # older records cannot rule out partial writes
+        return cls(
+            raw.get("action_id"),
+            raw["pid"],
+            raw.get("start_time"),
+            bool(raw.get("keep_host")),
+            raw.get("undo_archive"),
+            raw.get("exit_code"),
+            raw.get("source"),
+            bool(raw.get("plain_restore_started", True)),
+        )  # older records cannot rule out partial writes
 
     @property
     def finished(self) -> bool:
@@ -81,14 +99,23 @@ class ImportEntry:
         return get_process_start_time(self.pid) == self.start_time
 
     def may_replace(self) -> bool:
-        started = self.undo_archive is not None if self.keep_host else self.plain_restore_started
+        started = (
+            self.undo_archive is not None
+            if self.keep_host
+            else self.plain_restore_started
+        )
         return started or self.live()
 
     def status(self) -> dict[str, Any]:
         """The action-status fields this entry answers on its own."""
         live = self.live()
-        return {"action_id": self.action_id, "running": live, "exit_code": self.exit_code,
-                "interrupted": not live and not self.finished, "undo_archive": self.undo_archive}
+        return {
+            "action_id": self.action_id,
+            "running": live,
+            "exit_code": self.exit_code,
+            "interrupted": not live and not self.finished,
+            "undo_archive": self.undo_archive,
+        }
 
 
 def record_path(home: Path) -> Path:
@@ -106,7 +133,14 @@ def read_record(home: Path) -> tuple[ImportEntry, ...]:
 
 
 def find(home: Path, action_id: str) -> Optional[ImportEntry]:
-    return next((entry for entry in reversed(read_record(home)) if entry.action_id == action_id), None)
+    return next(
+        (
+            entry
+            for entry in reversed(read_record(home))
+            if entry.action_id == action_id
+        ),
+        None,
+    )
 
 
 def running(home: Path) -> Optional[ImportEntry]:
@@ -127,9 +161,18 @@ def undo_superseded(home: Path, archive: str) -> bool:
     if latest is None or _same_archive(latest.undo_archive, archive):
         return False
     # Only continue the same incomplete restore, never a completed undo or an older source.
-    if latest.keep_host and latest.exit_code != 0 and not latest.live() and _same_archive(latest.source, archive):
+    if (
+        latest.keep_host
+        and latest.exit_code != 0
+        and not latest.live()
+        and _same_archive(latest.source, archive)
+    ):
         try:
-            pending = (home / "backups" / UNFINISHED_MARKER).read_text(encoding="utf-8-sig").strip()
+            pending = (
+                (home / "backups" / UNFINISHED_MARKER)
+                .read_text(encoding="utf-8-sig")
+                .strip()
+            )
         except (OSError, ValueError):
             return True
         return not _same_archive(latest.undo_archive, pending)
@@ -179,8 +222,10 @@ def _update_own(change: dict[str, Any]) -> None:
 
 
 def _warn(exc: OSError) -> None:
-    print(f"  Could not update this agent's import record ({record_path(get_hermes_home())}): {exc}",
-          file=sys.stderr)
+    print(
+        f"  Could not update this agent's import record ({record_path(get_hermes_home())}): {exc}",
+        file=sys.stderr,
+    )
 
 
 def record_plain_restore_start() -> None:
@@ -199,10 +244,16 @@ def record_undo_point(archive: Path, source: Path) -> None:
 
 def run_recorded_import(args) -> Optional[int]:
     """``hermes import`` (``backup.run_import``), with its start and end in the home's record."""
-    from hermes_cli.backup import run_import  # backup imports this module (through backup_keep_host)
+    from hermes_cli.backup import (
+        run_import,
+    )  # backup imports this module (through backup_keep_host)
+
     home = get_hermes_home()
     if not _begin(home, bool(getattr(args, "keep_host", False))):
-        print("Import not registered by the dashboard; nothing was restored.", file=sys.stderr)
+        print(
+            "Import not registered by the dashboard; nothing was restored.",
+            file=sys.stderr,
+        )
         return 1
     code = 1
     try:

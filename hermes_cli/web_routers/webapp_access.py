@@ -28,7 +28,9 @@ from hermes_cli.web_routers._common import (
 )
 
 _restart_gateway_after = late("_restart_gateway_after", "hermes_cli.web_server_gateway")
-_gateway_restart_failure = late("gateway_restart_failure", "hermes_cli.web_server_gateway")
+_gateway_restart_failure = late(
+    "gateway_restart_failure", "hermes_cli.web_server_gateway"
+)
 # One Web Access change at a time in this backend (every Desktop window's pane talks to it): a
 # Start, Stop or Restart waits for the one in flight, from its build through the restart request,
 # so the Portal's callback, the config and the gateway all end on the last change asked for.
@@ -61,7 +63,11 @@ def _start_in_flight(gateway: Optional[str]) -> Optional[dict]:
 
 def _reported(record: Optional[dict]) -> Optional[dict]:
     """``start_progress`` as the pane reads it: the step and when the Start was asked for."""
-    return None if record is None else {"step": record["step"], "started_at": record["started_at"]}
+    return (
+        None
+        if record is None
+        else {"step": record["step"], "started_at": record["started_at"]}
+    )
 
 
 def _restart_settled(record: dict, status: dict, instance: Optional[tuple]) -> bool:
@@ -73,7 +79,9 @@ def _restart_settled(record: dict, status: dict, instance: Optional[tuple]) -> b
     failure = status.get("restart_failure") or {}
     if failure.get("pid") == record["restart_pid"]:
         return True
-    return instance not in (None, record["replaces"]) and webapp_access.serves_config(status)
+    return instance not in (None, record["replaces"]) and webapp_access.serves_config(
+        status
+    )
 
 
 def _drop(gateway: Optional[str], record: dict) -> None:
@@ -101,7 +109,10 @@ def owner_on_this_machine(request: Request) -> None:
     the gateway from another machine (an SSH tunnel), and behind the sign-in gate a cookie or bearer
     login may come from another device."""
     if not getattr(request.state, "native_http_principal", None):
-        raise HTTPException(status_code=403, detail="Web Access can only be changed from the Hermes app on this computer.")
+        raise HTTPException(
+            status_code=403,
+            detail="Web Access can only be changed from the Hermes app on this computer.",
+        )
 
 
 router = APIRouter(dependencies=[Depends(owner_on_this_machine)])
@@ -123,7 +134,12 @@ def _gateway_scope(profile: Optional[str], *, config_write: bool):
         yield name
 
 
-async def _scoped(profile: Optional[str], fn: Callable[[Optional[str]], Any], *, config_write: bool = False) -> Any:
+async def _scoped(
+    profile: Optional[str],
+    fn: Callable[[Optional[str]], Any],
+    *,
+    config_write: bool = False,
+) -> Any:
     """Run ``fn(gateway profile)`` in the gateway's scope off the loop; access errors become 400s.
     Only a ``config.yaml`` write takes the config lock; registration waits on the portal outside it."""
 
@@ -165,7 +181,9 @@ async def _restart(gateway: Optional[str], what: str) -> dict:
     after the config write released the config lock, as main's config routes do: the restart spawn
     and the status query (a control-socket round trip) hold up no config, skills or tools request.
     A refused restart (a live chat) keeps the saved config and reports ``restart_error``."""
-    restart = await asyncio.to_thread(_restart_gateway_after, gateway, what=what, label="Web Access")
+    restart = await asyncio.to_thread(
+        _restart_gateway_after, gateway, what=what, label="Web Access"
+    )
     return {**await _in_gateway_home(gateway, webapp_access.access_status), **restart}
 
 
@@ -186,7 +204,10 @@ async def webapp_access_status(profile: Optional[str] = None):
     def read():
         # The gateway's identity first: one replaced between the two reads then still counts as old.
         instance = webapp_access.gateway_instance() if followed else None
-        return instance, {**webapp_access.access_status(), "restart_failure": _gateway_restart_failure(gateway)}
+        return instance, {
+            **webapp_access.access_status(),
+            "restart_failure": _gateway_restart_failure(gateway),
+        }
 
     instance, status = await _in_gateway_home(gateway, read)
     while start is not None and _restart_settled(start, status, instance):
@@ -207,7 +228,10 @@ async def start_webapp_access(body: StartBody, profile: Optional[str] = None):
         async with _one_change_at_a_time():
             # Writes a standalone profile's first port claim, so it takes the config lock.
             host, port, public_url, callback = await _scoped(
-                profile, lambda _gateway: webapp_access.plan(body.mode, body.public_url), config_write=True)
+                profile,
+                lambda _gateway: webapp_access.plan(body.mode, body.public_url),
+                config_write=True,
+            )
             # The bundle before anything else lasting: a failed build registers, restarts and writes
             # nothing but that port claim.
             record["step"] = "building"
@@ -215,15 +239,22 @@ async def start_webapp_access(body: StartBody, profile: Optional[str] = None):
             record["step"] = "registering"
             await _in_gateway_home(gateway, lambda: webapp_access.register(callback))
             record["step"] = "restarting"
-            await _scoped(profile, lambda _gateway: webapp_access.serve(host, public_url, port), config_write=True)
+            await _scoped(
+                profile,
+                lambda _gateway: webapp_access.serve(host, public_url, port),
+                config_write=True,
+            )
             replaces = await _in_gateway_home(gateway, webapp_access.gateway_instance)
             result = await _restart(gateway, "turning on Web Access")
             if result.get("restart_started") and result.get("restart_pid") is not None:
                 # Followed past the request: until the restarted gateway serves this config, a pane
                 # opened now shows the Start restarting, not the saved change waiting for a restart.
                 _drop_followed(gateway)
-                record.update(restart_pid=result["restart_pid"], replaces=replaces,
-                              follow_until=time.monotonic() + _RESTART_FOLLOW_SECONDS)
+                record.update(
+                    restart_pid=result["restart_pid"],
+                    replaces=replaces,
+                    follow_until=time.monotonic() + _RESTART_FOLLOW_SECONDS,
+                )
             else:
                 _drop(gateway, record)
             # The pane keeps this answer as the status it shows. Where the backend answering is the

@@ -13,17 +13,30 @@ from fastapi import APIRouter, HTTPException, Query
 
 from hermes_cli.config import get_config_path, read_raw_config
 from hermes_cli.web_deps import late
-from hermes_cli.web_routers._common import config_write_allowed_or_409, corrupt_store_as_status, http_failure
+from hermes_cli.web_routers._common import (
+    config_write_allowed_or_409,
+    corrupt_store_as_status,
+    http_failure,
+)
 from hermes_cli.web_server_profiles import (
-    _approval_mode_of, _aux_task_summary, _aux_usage_rows, _broadcast_gateway_session_info, _is_other_profile, _merge_aux_into_by_model,
+    _approval_mode_of,
+    _aux_task_summary,
+    _aux_usage_rows,
+    _broadcast_gateway_session_info,
+    _is_other_profile,
+    _merge_aux_into_by_model,
 )
 from hermes_cli.web_models import RawConfigUpdate
 
 router = APIRouter()
 
 # Late-bound so a test's monkeypatch on the owning module wins at call time.
-_open_session_db_for_profile = late("_open_session_db_for_profile", "hermes_cli.web_server_sessions")
-_session_db_path_for_profile = late("_session_db_path_for_profile", "hermes_cli.web_server_sessions")
+_open_session_db_for_profile = late(
+    "_open_session_db_for_profile", "hermes_cli.web_server_sessions"
+)
+_session_db_path_for_profile = late(
+    "_session_db_path_for_profile", "hermes_cli.web_server_sessions"
+)
 _profile_scope = late("_profile_scope", "hermes_cli.web_server_profiles")
 save_config = late("save_config", "hermes_cli.config")
 
@@ -39,16 +52,23 @@ async def get_config_raw(profile: Optional[str] = None):
     ``config_path`` is machine-global and always reports the dashboard
     process's own profile, which is wrong under the global profile switcher.
     """
+
     def _run():
         from hermes_cli.config_backend import supports_file_tooling
+
         if not supports_file_tooling():
             # The raw editor shows the file's bytes; a non-file backend has no file.
-            raise HTTPException(status_code=409, detail="This config backend has no raw config file")
+            raise HTTPException(
+                status_code=409, detail="This config backend has no raw config file"
+            )
         with _profile_scope(profile):
             path = get_config_path()
         if not path.exists():  # config-reader: ok — file tooling (gated above)
             return {"yaml": "", "path": str(path)}
-        return {"yaml": path.read_text(encoding="utf-8-sig"), "path": str(path)}  # config-reader: ok — file tooling (gated above)
+        return {
+            "yaml": path.read_text(encoding="utf-8-sig"),
+            "path": str(path),
+        }  # config-reader: ok — file tooling (gated above)
 
     return await asyncio.to_thread(_run)
 
@@ -67,14 +87,18 @@ async def update_config_raw(body: RawConfigUpdate, profile: Optional[str] = None
             # Full-document replacement: the editor owns the whole file; never
             # merge omitted sections back from disk.
             # See #62723.
-            approvals_mode_changed = _approval_mode_of(parsed) != _approval_mode_of(read_raw_config())
+            approvals_mode_changed = _approval_mode_of(parsed) != _approval_mode_of(
+                read_raw_config()
+            )
             save_config(parsed, merge_existing=False)
         # Same indicator refresh as the schema-driven save.
         if approvals_mode_changed and not _is_other_profile(body.profile or profile):
             _broadcast_gateway_session_info()
         return {"ok": True}
 
-    with http_failure("PUT /api/config/raw failed", 500, detail="Internal server error"):
+    with http_failure(
+        "PUT /api/config/raw failed", 500, detail="Internal server error"
+    ):
         return await asyncio.to_thread(_run)
 
 
@@ -98,7 +122,9 @@ def _get_usage_analytics(days: int = 30, profile: Optional[str] = None):
         by_model = _merge_aux_into_by_model(by_model, aux_rows)
 
         totals = analytics.session_usage_totals(started_after=cutoff)
-        usage = InsightsEngine(None, persistence=persistence).get_usage_breakdown(days=days)
+        usage = InsightsEngine(None, persistence=persistence).get_usage_breakdown(
+            days=days
+        )
 
         return {
             "daily": daily,
@@ -107,7 +133,9 @@ def _get_usage_analytics(days: int = 30, profile: Optional[str] = None):
             "totals": totals,
             "period_days": days,
             "skills": usage["skills"],
-            "tools": usage["tools"],  # per-tool-name counts; desktop aggregates per toolset
+            "tools": usage[
+                "tools"
+            ],  # per-tool-name counts; desktop aggregates per toolset
         }
     finally:
         persistence.close()
@@ -127,8 +155,14 @@ async def get_usage_analytics(
 
 
 _USAGE_KEYS = (
-    "input_tokens", "output_tokens", "cache_read_tokens", "reasoning_tokens",
-    "estimated_cost", "actual_cost", "api_calls", "tool_calls",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "reasoning_tokens",
+    "estimated_cost",
+    "actual_cost",
+    "api_calls",
+    "tool_calls",
 )
 
 
@@ -159,14 +193,23 @@ def _fold_session_only_rows(raw_rows: list[dict[str, Any]]) -> list[dict[str, An
         for row in model_rows:
             if row is target or row.get("billing_provider") or _has_usage(row):
                 continue
-            target["sessions"] = (target.get("sessions") or 0) + (row.get("sessions") or 0)
-            target["last_used_at"] = max(target.get("last_used_at") or 0, row.get("last_used_at") or 0)
-            total_tokens = (target.get("input_tokens") or 0) + (target.get("output_tokens") or 0)
+            target["sessions"] = (target.get("sessions") or 0) + (
+                row.get("sessions") or 0
+            )
+            target["last_used_at"] = max(
+                target.get("last_used_at") or 0, row.get("last_used_at") or 0
+            )
+            total_tokens = (target.get("input_tokens") or 0) + (
+                target.get("output_tokens") or 0
+            )
             sessions = target.get("sessions") or 0
-            target["avg_tokens_per_session"] = total_tokens / sessions if sessions else 0
+            target["avg_tokens_per_session"] = (
+                total_tokens / sessions if sessions else 0
+            )
         rows.append(target)
         rows.extend(
-            r for r in model_rows
+            r
+            for r in model_rows
             if r is not target and (r.get("billing_provider") or _has_usage(r))
         )
     return rows
@@ -176,6 +219,7 @@ def _model_capabilities(provider: str, model_name: str) -> dict:
     """models.dev capability metadata for the card; {} when unknown or lookup fails."""
     try:
         from agent.models_dev import get_model_capabilities
+
         mc = get_model_capabilities(provider=provider, model=model_name)
     except Exception:
         return {}
@@ -192,11 +236,18 @@ def _model_capabilities(provider: str, model_name: str) -> dict:
 
 
 _AUX_SUMMED_KEYS = (
-    "input_tokens", "output_tokens", "cache_read_tokens", "reasoning_tokens", "estimated_cost", "api_calls",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "reasoning_tokens",
+    "estimated_cost",
+    "api_calls",
 )
 
 
-def _merge_aux_into_rows(raw_rows: list[dict[str, Any]], aux_rows: list[dict[str, Any]]) -> None:
+def _merge_aux_into_rows(
+    raw_rows: list[dict[str, Any]], aux_rows: list[dict[str, Any]]
+) -> None:
     """Add auxiliary usage onto the matching (model, billing_provider) row in place.
 
     Aux calls happen inside sessions the sessions-derived row already counted, so
@@ -226,7 +277,9 @@ def _merge_aux_into_rows(raw_rows: list[dict[str, Any]], aux_rows: list[dict[str
         for k in _AUX_SUMMED_KEYS:
             target[k] = (target.get(k) or 0) + (aux.get(k) or 0)
         if aux.get("last_used_at") is not None:
-            target["last_used_at"] = max(target.get("last_used_at") or 0, aux["last_used_at"])
+            target["last_used_at"] = max(
+                target.get("last_used_at") or 0, aux["last_used_at"]
+            )
         sessions = target.get("sessions") or 0
         if sessions:
             target["avg_tokens_per_session"] = (
@@ -235,13 +288,23 @@ def _merge_aux_into_rows(raw_rows: list[dict[str, Any]], aux_rows: list[dict[str
 
 
 _MODEL_CARD_KEYS = (
-    "input_tokens", "output_tokens", "cache_read_tokens", "reasoning_tokens",
-    "estimated_cost", "actual_cost", "sessions", "api_calls", "tool_calls",
-    "last_used_at", "avg_tokens_per_session",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "reasoning_tokens",
+    "estimated_cost",
+    "actual_cost",
+    "sessions",
+    "api_calls",
+    "tool_calls",
+    "last_used_at",
+    "avg_tokens_per_session",
 )
 
 
-def _attach_tool_calls(persistence, cutoff: float, raw_rows: list[dict[str, Any]]) -> None:
+def _attach_tool_calls(
+    persistence, cutoff: float, raw_rows: list[dict[str, Any]]
+) -> None:
     """Fill the ``tool_calls`` card metric for per-call rows, in place.
 
     Tool calls are session-level data (``sessions.tool_call_count``), not per API
@@ -251,9 +314,12 @@ def _attach_tool_calls(persistence, cutoff: float, raw_rows: list[dict[str, Any]
     back to any card of that model when the pair has no per-call row (route
     switched after the last call). Never zeroes the metric (#71778).
     """
-    pair_rows = persistence.usage_analytics.session_tool_calls_by_route(started_after=cutoff)
+    pair_rows = persistence.usage_analytics.session_tool_calls_by_route(
+        started_after=cutoff
+    )
     by_pair = {
-        (r.get("model") or "", r.get("billing_provider") or ""): r.get("tool_calls") or 0
+        (r.get("model") or "", r.get("billing_provider") or ""): r.get("tool_calls")
+        or 0
         for r in pair_rows
     }
     index: dict[tuple, dict[str, Any]] = {}
@@ -314,12 +380,16 @@ def _get_models_analytics(days: int = 30, profile: Optional[str] = None):
                 "model": row["model"],
                 "provider": row.get("billing_provider") or "",
                 **{key: row[key] for key in _MODEL_CARD_KEYS},
-                "capabilities": _model_capabilities(row.get("billing_provider") or "", row["model"]),
+                "capabilities": _model_capabilities(
+                    row.get("billing_provider") or "", row["model"]
+                ),
             }
             for row in rows
         ]
 
-        totals = analytics.session_usage_totals(started_after=cutoff, model_rows_only=True)
+        totals = analytics.session_usage_totals(
+            started_after=cutoff, model_rows_only=True
+        )
         # Counted over the same merged row set the cards come from, so a model
         # reached only through auxiliary usage is in the header as well as on
         # the page (#89631).

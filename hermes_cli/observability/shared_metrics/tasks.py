@@ -29,8 +29,12 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-TASK_RECONCILIATION_MARK = TASK_RECONCILIATION_METRIC = "hermes.task_reconciliation.count"
-TASK_RECONCILIATION_EVENTS = frozenset({"opened", "closed", "interrupted", "unresolved"})
+TASK_RECONCILIATION_MARK = TASK_RECONCILIATION_METRIC = (
+    "hermes.task_reconciliation.count"
+)
+TASK_RECONCILIATION_EVENTS = frozenset(
+    {"opened", "closed", "interrupted", "unresolved"}
+)
 LEDGER_DIRNAME = "task_ledger"
 #: Bounds on one reporting pass: dead ledgers applied, and directory entries inspected. Live owners'
 #: files never consume the applied budget, and the inspected window rotates so they cannot starve it.
@@ -65,7 +69,9 @@ class TaskLedger:
     def __init__(self, home: str | Path) -> None:
         self._home = Path(home)
         self._open: dict[int, str] = {}  # Local object identities never leave memory.
-        self._lock = threading.Lock()  # leaf lock: file I/O only, nothing acquired under it
+        self._lock = (
+            threading.Lock()
+        )  # leaf lock: file I/O only, nothing acquired under it
         self._start_time: Any = None
 
     @staticmethod
@@ -113,7 +119,12 @@ class TaskLedger:
                     self._start_time = get_process_start_time(os.getpid())
                 path = self._path()
                 path.parent.mkdir(parents=True, exist_ok=True)
-                record = {"pid": os.getpid(), "start_time": self._start_time, "state": "running", "open": Counter(self._open.values())}
+                record = {
+                    "pid": os.getpid(),
+                    "start_time": self._start_time,
+                    "state": "running",
+                    "open": Counter(self._open.values()),
+                }
                 tmp = path.with_name(f".{path.name}.tmp")
                 tmp.write_text(json.dumps(record), encoding="utf-8")
                 os.replace(tmp, path)
@@ -138,7 +149,14 @@ def interrupted_counts(record: Any) -> list[tuple[dict[str, str], int]]:
             )
             totals[dims] = min(MAX_OPEN_PER_KEY, totals[dims] + n)
     return [
-        ({"entrypoint": entrypoint, "event": "interrupted", "execution_surface": surface}, n)
+        (
+            {
+                "entrypoint": entrypoint,
+                "event": "interrupted",
+                "execution_surface": surface,
+            },
+            n,
+        )
         for (surface, entrypoint), n in sorted(totals.items())
     ]
 
@@ -148,14 +166,24 @@ def ledger_identity(name: str, record: Any) -> str:
     (a reused pid writes a different start time, so its own ledger is a different identity)."""
     base = name.split(".json")[0]
     payload = json.dumps(
-        {"name": base, "start_time": record.get("start_time"), "open": record.get("open")}
-        if isinstance(record, dict) else {"name": base}, sort_keys=True, default=str,
+        {
+            "name": base,
+            "start_time": record.get("start_time"),
+            "open": record.get("open"),
+        }
+        if isinstance(record, dict)
+        else {"name": base},
+        sort_keys=True,
+        default=str,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
 
 
 def apply_ledger_in_store(
-    store: Any, resource: dict[str, str], identity: str, counts: list[tuple[dict[str, str], int]],
+    store: Any,
+    resource: dict[str, str],
+    identity: str,
+    counts: list[tuple[dict[str, str], int]],
 ) -> bool:
     """Record ``counts`` and the ledger's once-only claim in ONE non-deferred write transaction.
 
@@ -182,7 +210,12 @@ def apply_ledger_in_store(
             store._install_id(connection)
         for dimensions, n in counts:
             store._record_counter_in_transaction(
-                connection, TASK_RECONCILIATION_METRIC, dimensions, resource, now.date().isoformat(), n,
+                connection,
+                TASK_RECONCILIATION_METRIC,
+                dimensions,
+                resource,
+                now.date().isoformat(),
+                n,
             )
     return True
 
@@ -192,7 +225,8 @@ def _scan_window(directory: Path) -> list[Path]:
     long-lived owners at the front of the listing cannot keep dead ledgers after them unread."""
     own = f"{os.getpid()}.json"
     names = sorted(
-        p for p in directory.iterdir()
+        p
+        for p in directory.iterdir()
         if not p.name.startswith(".") and ".json" in p.name and p.name != own
     )
     if len(names) <= MAX_FILES_INSPECTED_PER_START:
@@ -244,8 +278,14 @@ def _report_pass(home: Path, record_saved: Any, claim: Any, settle: Any) -> None
             record = json.loads(claimed.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             record = None
-        original = path if not path.name.endswith(".reporting") else path.with_name(path.name.split(".json")[0] + ".json")
-        saved = record_saved(ledger_identity(original.name, record), interrupted_counts(record))
+        original = (
+            path
+            if not path.name.endswith(".reporting")
+            else path.with_name(path.name.split(".json")[0] + ".json")
+        )
+        saved = record_saved(
+            ledger_identity(original.name, record), interrupted_counts(record)
+        )
         settle(claimed, original, saved)
 
 
@@ -272,7 +312,9 @@ def start_ledger_recovery(home: str | Path) -> None:
         return
     from agent.memory_provider import spawn_context_thread
 
-    spawn_context_thread(report_dead_task_ledgers_once, args=(home,), name="hermes-task-ledger-recovery").start()
+    spawn_context_thread(
+        report_dead_task_ledgers_once, args=(home,), name="hermes-task-ledger-recovery"
+    ).start()
 
 
 def _reset_for_tests() -> None:

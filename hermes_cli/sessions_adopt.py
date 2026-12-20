@@ -8,6 +8,7 @@ make that first claim. Run this once on the host instead: it is what opening eac
 native TUI or Desktop would do, and afterwards the browser continues every adopted chat through
 shared operator access.
 """
+
 from __future__ import annotations
 
 from collections import Counter
@@ -45,12 +46,20 @@ def adoptable_sessions(path) -> list:
             tip = store.sessions.get(tip_id)
             if tip is None or (tip.chat_id or tip_id) in scan.marked:
                 continue
-            row = {'source': tip.source, 'user_id': tip.user_id, 'session_key': tip.session_key,
-                   'chat_id': tip.chat_id, 'origin_json': tip.origin is not None, 'profile_name': tip.profile_name}
+            row = {
+                "source": tip.source,
+                "user_id": tip.user_id,
+                "session_key": tip.session_key,
+                "chat_id": tip.chat_id,
+                "origin_json": tip.origin is not None,
+                "profile_name": tip.profile_name,
+            }
             try:
                 # The host runs this command: judge each row for the owner the adoption resumes as, so a
                 # chat a phone app stored under the dashboard login (``basic:admin``) is offered too.
-                validate_legacy_row(own_profile, row, subject=rule.host_subject, rule=rule)
+                validate_legacy_row(
+                    own_profile, row, subject=rule.host_subject, rule=rule
+                )
             except AuthorityRefusal:
                 continue
             found.append(tip)
@@ -69,30 +78,35 @@ async def adopt_sessions(rows, *, report=print) -> tuple[int, Counter]:
     async with connect_gateway(max_size=_DESKTOP_ATTACHMENT_WS_MAX_BYTES) as client:
         for done, row in enumerate(rows, 1):
             try:
-                snapshot = await client.rpc('session.resume', session_id=row.session_id)
+                snapshot = await client.rpc("session.resume", session_id=row.session_id)
             except GatewayRPCError as exc:
                 skipped[_refusal(exc)] += 1
                 continue
-            await client.rpc('session.detach', session_id=snapshot.get('session_id') or row.session_id,
-                             subscription_id=snapshot['subscription_id'])
+            await client.rpc(
+                "session.detach",
+                session_id=snapshot.get("session_id") or row.session_id,
+                subscription_id=snapshot["subscription_id"],
+            )
             adopted += 1
             if done % _PROGRESS_EVERY == 0:
-                report(f'  {done}/{len(rows)} …')
+                report(f"  {done}/{len(rows)} …")
     return adopted, skipped
 
 
 _SKIP_HINTS = {
-    'launch_credentials_unavailable': 'its saved model route is gone; open it once and pick a model',
-    'not_found': 'not adoptable here (another identity or profile owns it)',
+    "launch_credentials_unavailable": "its saved model route is gone; open it once and pick a model",
+    "not_found": "not adoptable here (another identity or profile owns it)",
 }
 
 
 def _refusal(exc) -> str:
     """One owner refusal as the report prints it: the reason code, then why. A field-level refusal
     (a launch directory that no longer exists) names the field and the owner's bounded detail."""
-    reason, field, detail = str(exc), exc.data.get('field'), exc.data.get('detail')
-    why = _SKIP_HINTS.get(reason) or (f'{field}: {detail}' if field and detail else 'refused by the gateway')
-    return f'{reason} ({why})'
+    reason, field, detail = str(exc), exc.data.get("field"), exc.data.get("detail")
+    why = _SKIP_HINTS.get(reason) or (
+        f"{field}: {detail}" if field and detail else "refused by the gateway"
+    )
+    return f"{reason} ({why})"
 
 
 def _unreadable_store(exc: Exception, store: str) -> str:
@@ -102,11 +116,13 @@ def _unreadable_store(exc: Exception, store: str) -> str:
     from storage_errors import is_lock_contention
 
     if is_lock_contention(exc):
-        return f'Error: {store} is locked by another program. Close that program, then run this command again.'
+        return f"Error: {store} is locked by another program. Close that program, then run this command again."
     if schema_not_built(exc):
-        return (f'Error: {store} is from an older Hermes and has not been upgraded ({exc}). Run '
-                '`hermes sessions repair` to upgrade it (it makes a backup first), then run this command again.')
-    return f'Error: could not read {store} ({exc}). Run `hermes sessions repair` to check it.'
+        return (
+            f"Error: {store} is from an older Hermes and has not been upgraded ({exc}). Run "
+            "`hermes sessions repair` to upgrade it (it makes a backup first), then run this command again."
+        )
+    return f"Error: could not read {store} ({exc}). Run `hermes sessions repair` to check it."
 
 
 def cmd_adopt(args) -> int:
@@ -115,40 +131,56 @@ def cmd_adopt(args) -> int:
     from hermes_cli.gateway_client import GatewayClientError
     from hermes_constants import display_hermes_home, get_hermes_home
 
-    path = get_hermes_home() / 'state.db'
+    path = get_hermes_home() / "state.db"
     if not path.exists():
-        print(f'No session database at {display_hermes_home()}/state.db (nothing to adopt).')
+        print(
+            f"No session database at {display_hermes_home()}/state.db (nothing to adopt)."
+        )
         return 0
     try:
         rows = adoptable_sessions(path)
     except (sqlite3.Error, *STORE_FAILURES) as exc:
-        print(_unreadable_store(exc, f'{display_hermes_home()}/state.db'), file=sys.stderr)
+        print(
+            _unreadable_store(exc, f"{display_hermes_home()}/state.db"), file=sys.stderr
+        )
         return 1
     if not rows:
-        print('Nothing to adopt: every local chat in this profile already belongs to its gateway.')
+        print(
+            "Nothing to adopt: every local chat in this profile already belongs to its gateway."
+        )
         return 0
     counts = Counter(row.source for row in rows)
-    print(f"{len(rows)} pre-gateway chat(s) to adopt ({', '.join(f'{n} {s}' for s, n in sorted(counts.items()))}).")
+    print(
+        f"{len(rows)} pre-gateway chat(s) to adopt ({', '.join(f'{n} {s}' for s, n in sorted(counts.items()))})."
+    )
     if args.dry_run:
-        print('Dry run: nothing was adopted.')
+        print("Dry run: nothing was adopted.")
         return 0
     try:
         adopted, skipped = asyncio.run(adopt_sessions(rows))
     except (GatewayClientError, OSError, TimeoutError, WebSocketException) as exc:
-        message = str(exc) if isinstance(exc, GatewayClientError) else 'Gateway connection/read failed'
-        print('Error: ' + message, file=sys.stderr)
+        message = (
+            str(exc)
+            if isinstance(exc, GatewayClientError)
+            else "Gateway connection/read failed"
+        )
+        print("Error: " + message, file=sys.stderr)
         return 1
-    print(f'Adopted {adopted} chat(s).')
+    print(f"Adopted {adopted} chat(s).")
     for refusal, count in sorted(skipped.items()):
-        print(f'Skipped {count}: {refusal}.')
+        print(f"Skipped {count}: {refusal}.")
     return 0
 
 
 def add_adopt_parser(sessions_subparsers) -> None:
     parser = sessions_subparsers.add_parser(
-        'adopt', help="Bring this profile's pre-gateway chats under its gateway (run on the host)",
+        "adopt",
+        help="Bring this profile's pre-gateway chats under its gateway (run on the host)",
         description="Chats written before the gateway owned sessions become gateway sessions the first "
-            "time a native client on this host opens them. This adopts them all at once, so remote "
-            "clients such as the Webapp can continue them. Run it as the gateway's OS user; use "
-            "`hermes -p <profile> sessions adopt` for another profile.")
-    parser.add_argument('--dry-run', action='store_true', help='Only count what would be adopted')
+        "time a native client on this host opens them. This adopts them all at once, so remote "
+        "clients such as the Webapp can continue them. Run it as the gateway's OS user; use "
+        "`hermes -p <profile> sessions adopt` for another profile.",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Only count what would be adopted"
+    )

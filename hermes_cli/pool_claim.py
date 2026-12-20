@@ -3,6 +3,7 @@
 ``HERMES_POOL_CLAIM_SECRET`` in the launch environment makes the instance a slot. ``POST /api/pool/claim``
 reserves the slot once. Only ``.pool_claimed`` makes it an ordinary agent on restart.
 """
+
 from __future__ import annotations
 
 import os

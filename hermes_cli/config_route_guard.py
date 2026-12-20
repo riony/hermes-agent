@@ -19,20 +19,33 @@ _AUX_KEY_FIELDS = ("api_key", "key_env", "api_key_env")
 
 def _route_of(provider: Any, base_url: Any) -> tuple[str, str]:
     p = str(provider or "").strip().lower()
-    return ("" if p == "auto" else p), normalize_route_base_url(str(base_url or "").strip())
+    return ("" if p == "auto" else p), normalize_route_base_url(
+        str(base_url or "").strip()
+    )
 
 
-def clear_aux_credentials_on_route_change(entry: dict, provider: Any, base_url: Any = "") -> bool:
+def clear_aux_credentials_on_route_change(
+    entry: dict, provider: Any, base_url: Any = ""
+) -> bool:
     """Every writer that re-points an aux/delegation block calls this BEFORE writing the new
     provider/base_url: when the route changes, the block's api_key/key_env/api_key_env/api_mode
     belong to the old endpoint, and the aux resolver would hand them to the new one (#141832).
     Returns True when credentials were cleared."""
-    old, new = _route_of(entry.get("provider"), entry.get("base_url")), _route_of(provider, base_url)
+    old, new = (
+        _route_of(entry.get("provider"), entry.get("base_url")),
+        _route_of(provider, base_url),
+    )
     # Bare custom is configured BY its base_url (provider_owns_route); its key binds to the URL's origin
     # (#130410), so a path change on the same origin is the same endpoint's key.
-    if old == new or (new[0] == "custom" and new[1] and old[1] and same_base_url_origin(old[1], new[1])):
+    if old == new or (
+        new[0] == "custom"
+        and new[1]
+        and old[1]
+        and same_base_url_origin(old[1], new[1])
+    ):
         return False
     from hermes_cli.config import clear_model_endpoint_credentials
+
     clear_model_endpoint_credentials(entry)
     return True
 
@@ -64,15 +77,23 @@ def drop_carried_route_state(old: Any, new: Any, config: dict) -> None:
     carried_url = bool(base_url) and normalize_route_base_url(base_url) == old_route[1]
     if carried_url and _route_of(new.get("provider"), "")[0] != old_route[0]:
         from hermes_cli.route_identity import provider_owns_route
+
         if provider_owns_route(new.get("provider"), base_url, config) is not True:
             new.pop("base_url")
             carried_url = False
     if carried_url:
         return  # same endpoint: its credentials stay paired with it
-    if _route_of(new.get("provider"), "")[0] == "custom" and same_base_url_origin(old_route[1], base_url):
+    if _route_of(new.get("provider"), "")[0] == "custom" and same_base_url_origin(
+        old_route[1], base_url
+    ):
         return  # bare custom's key binds to its URL's origin (#130410), as clear_aux_credentials_on_route_change
-    fields = _CARRIED_CREDENTIAL_FIELDS[2:] if old_route == ("", "") else _CARRIED_CREDENTIAL_FIELDS
+    fields = (
+        _CARRIED_CREDENTIAL_FIELDS[2:]
+        if old_route == ("", "")
+        else _CARRIED_CREDENTIAL_FIELDS
+    )
     from hermes_cli.config import _expand_env_vars
+
     for key in fields:
         # GET hands the form a ``${VAR}`` key expanded (aux keys are stored that way), so the old
         # key comes back as its expansion, not as the reference.
@@ -83,6 +104,7 @@ def drop_carried_route_state(old: Any, new: Any, config: dict) -> None:
 def _safe(value: Any) -> str:
     """A route value fit for the terminal: userinfo and credential query params masked."""
     from agent.redact import redact_sensitive_text
+
     return redact_sensitive_text(str(value), force=True, redact_url_credentials=True)
 
 
@@ -99,10 +121,18 @@ def stale_route_notice(user_config: dict, dotted_key: str, value: Any) -> str:
 
     parts = _split_key_path(dotted_key.strip())
     block: Any = None
-    if len(parts) == 2 and parts[0].lower() == "model" and parts[1].lower() == "provider":
+    if (
+        len(parts) == 2
+        and parts[0].lower() == "model"
+        and parts[1].lower() == "provider"
+    ):
         candidate = user_config.get("model")
         block = candidate if isinstance(candidate, dict) else None
-    elif len(parts) == 3 and parts[0].lower() == "auxiliary" and parts[2].lower() == "provider":
+    elif (
+        len(parts) == 3
+        and parts[0].lower() == "auxiliary"
+        and parts[2].lower() == "provider"
+    ):
         loc = _locate_nested(user_config, parts[:-1])
         if loc is not None:
             candidate = loc[1][loc[2]]
@@ -114,6 +144,7 @@ def stale_route_notice(user_config: dict, dotted_key: str, value: Any) -> str:
     if raw_old.lower() == str(value).strip().lower():
         return ""
     from hermes_cli.route_identity import drop_stale_model_route
+
     popped, unverified = drop_stale_model_route(block, value, user_config)
     prefix = ".".join(parts[:-1])
     dropped_keys: list[str] = []
@@ -130,13 +161,20 @@ def stale_route_notice(user_config: dict, dotted_key: str, value: Any) -> str:
         for k in dropped_keys:
             block.pop(k)
     if popped or dropped_keys:
-        cleared = [f"{prefix}.{k} ({_safe(v)})" for k, v in popped.items()] + [f"{prefix}.{k}" for k in dropped_keys]
-        return ("  Cleared " + ", ".join(cleared)
-                + f" — that route belonged to {old_provider}, not {value}. {value}'s endpoint resolves "
-                f"automatically; set {prefix}.base_url again if you meant a custom endpoint.")
+        cleared = [f"{prefix}.{k} ({_safe(v)})" for k, v in popped.items()] + [
+            f"{prefix}.{k}" for k in dropped_keys
+        ]
+        return (
+            "  Cleared "
+            + ", ".join(cleared)
+            + f" — that route belonged to {old_provider}, not {value}. {value}'s endpoint resolves "
+            f"automatically; set {prefix}.base_url again if you meant a custom endpoint."
+        )
     if unverified:
         return color(
             f"⚠ {prefix}.base_url ({_safe(block.get('base_url'))}) was set under {old_provider} and "
             f"still applies to {value} — requests go there. If it is not {value}'s endpoint: "
-            f"`hermes config unset {prefix}.base_url` (and {prefix}.api_mode).", Colors.YELLOW)
+            f"`hermes config unset {prefix}.base_url` (and {prefix}.api_mode).",
+            Colors.YELLOW,
+        )
     return ""

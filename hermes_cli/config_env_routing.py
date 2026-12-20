@@ -53,7 +53,11 @@ def is_registered_env_name(name: str) -> bool:
     from hermes_cli.config import _EXTRA_ENV_KEYS, OPTIONAL_ENV_VARS
     from hermes_cli.setup_hidden_env import is_setup_hidden_env
 
-    return name in OPTIONAL_ENV_VARS or name in _EXTRA_ENV_KEYS or is_setup_hidden_env(name)
+    return (
+        name in OPTIONAL_ENV_VARS
+        or name in _EXTRA_ENV_KEYS
+        or is_setup_hidden_env(name)
+    )
 
 
 def is_env_setting_key(key: str) -> bool:
@@ -105,6 +109,9 @@ def read_env_setting(key: str) -> Optional[str]:
     if value is None:
         value = read_raw_config_readonly().get(key)
         if value is not None:
-            print(f"  (note: {key} is a stale top-level config.yaml copy; `hermes config set {key} <value>` "
-                  f"moves it to .env, `hermes config unset {key}` removes it)", file=sys.stderr)
+            print(
+                f"  (note: {key} is a stale top-level config.yaml copy; `hermes config set {key} <value>` "
+                f"moves it to .env, `hermes config unset {key}` removes it)",
+                file=sys.stderr,
+            )
     return value

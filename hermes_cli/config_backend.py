@@ -17,6 +17,7 @@ whose ``get_backend()`` returns the instance; this module names no backend beyon
 The managed scope (``/etc/hermes``) is NOT a backend concern: it stays an overlay applied on top of
 whatever user layer the backend returns.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -38,10 +39,15 @@ PathLike = Union[str, "os.PathLike[str]"]
 @dataclass(frozen=True)
 class UserLayer:
     """One read of a profile's user layer."""
-    doc: Any                    # the parsed root as written (None for an empty document)
-    version: tuple[Any, ...]    # the cache signature this doc was read at (etag for a remote backend)
-    locks: Mapping[str, str] = field(default_factory=dict)   # dotted prefix -> level that locks it
-    provenance: str = ""        # where the doc came from, for diagnostics
+
+    doc: Any  # the parsed root as written (None for an empty document)
+    version: tuple[
+        Any, ...
+    ]  # the cache signature this doc was read at (etag for a remote backend)
+    locks: Mapping[str, str] = field(
+        default_factory=dict
+    )  # dotted prefix -> level that locks it
+    provenance: str = ""  # where the doc came from, for diagnostics
 
 
 @dataclass(frozen=True)
@@ -53,6 +59,7 @@ class Changes:
     applied atomically (``atomic_roundtrip_yaml_patch`` on the file backend: ``None`` in ``set``
     writes an explicit YAML ``null``; keys in ``unset`` are deleted). A backend applies ``document`` first.
     """
+
     document: Optional[dict] = None
     set: Mapping[str, Any] = field(default_factory=dict)
     unset: tuple[str, ...] = ()
@@ -160,15 +167,23 @@ class ConfigWriteError(RuntimeError):
 class ConfigVersionConflictError(ConfigWriteError):
     """Optimistic concurrency refusal: config changed since the caller's ``expected_version``."""
 
-    def __init__(self, message: str = "Configuration was modified since last read. Reload and retry.") -> None:
+    def __init__(
+        self,
+        message: str = "Configuration was modified since last read. Reload and retry.",
+    ) -> None:
         super().__init__(message, code="config_version_conflict")
 
 
 class ConfigLockedError(ConfigWriteError):
     """The write touches a path locked by an upper level (D7, D10)."""
 
-    def __init__(self, path: str, locked_by: str, message: Optional[str] = None) -> None:
-        super().__init__(message or f"{path} is locked by the {locked_by} level", code="config_key_locked")
+    def __init__(
+        self, path: str, locked_by: str, message: Optional[str] = None
+    ) -> None:
+        super().__init__(
+            message or f"{path} is locked by the {locked_by} level",
+            code="config_key_locked",
+        )
         self.path = path
         self.locked_by = locked_by
 
@@ -189,8 +204,11 @@ class ConfigIgnoredError(ConfigWriteError):
     """A config write while :func:`user_config_ignored`."""
 
     def __init__(self) -> None:
-        super().__init__("config.yaml is ignored in this run (--ignore-user-config, --safe-mode): "
-                         "start Hermes without it to change settings", code="config_ignored")
+        super().__init__(
+            "config.yaml is ignored in this run (--ignore-user-config, --safe-mode): "
+            "start Hermes without it to change settings",
+            code="config_ignored",
+        )
 
 
 def refuse_ignored_write() -> None:
@@ -208,6 +226,7 @@ def drop_other_access(path: Path) -> None:
     Managed installs and containers keep their deliberate modes, as in ``config._secure_file``.
     """
     from hermes_constants import _container_or_chmod_skipped, get_managed_system
+
     if get_managed_system() is not None or _container_or_chmod_skipped():
         return
     try:
@@ -242,7 +261,9 @@ def path_write_lock(target_path: Path, label: str = "environment"):
             # Publication can replace a symlink, or a directory swap can replace
             # the lock file without changing its canonical path.
             current = store_lock_path(target_path, append_suffix=True)
-            if _resolved_key(current) == key and (handle is None or lock_matches_path(handle.fileno(), current)):
+            if _resolved_key(current) == key and (
+                handle is None or lock_matches_path(handle.fileno(), current)
+            ):
                 yield
                 return
     raise OSError(f"The {label} lock path kept changing ({target_path})")
@@ -259,26 +280,32 @@ class FileBackend:
     def version_path(path: Path) -> tuple[int, int, int, int]:
         st = path.stat()  # before the import: a missing file must not need the utils stack (PM runtime)
         from utils import file_signature
+
         return file_signature(st)
 
     @staticmethod
     def read_path(path: Path) -> Any:
         from utils import fast_safe_load
+
         with open(path, encoding="utf-8-sig") as f:
             return fast_safe_load(f)
 
     @staticmethod
     def read_path_readonly(path: Path) -> Any:
         from utils import load_yaml_file_readonly
+
         return load_yaml_file_readonly(path)
 
     @staticmethod
     def write_path(path: Path, changes: Changes) -> None:
         import utils
         from utils.files import atomic_roundtrip_yaml_patch
+
         if changes.document is not None:
             utils.atomic_roundtrip_yaml_save(
-                path, changes.document, extra_content_on_create=changes.extra_content_on_create
+                path,
+                changes.document,
+                extra_content_on_create=changes.extra_content_on_create,
             )
         if changes.set or changes.unset:
             # Single non-null set or single unset routes through atomic_roundtrip_yaml_update so
@@ -316,9 +343,13 @@ class FileBackend:
         # never opens its profile's config.yaml, so its key stays stat-only.
         from agent.safe_worker_policy import worker_config_snapshot
         from utils import racy_content_digest
+
         if worker_config_snapshot() is not None:
             return (*version, "")
-        return (*version, racy_content_digest(self.config_path(home), self.version(home)))
+        return (
+            *version,
+            racy_content_digest(self.config_path(home), self.version(home)),
+        )
 
     def exists(self, home: Path) -> bool:
         return self.config_path(home).exists()
@@ -332,11 +363,17 @@ class FileBackend:
         path = self.config_path(home)
         if changes.document is None and not changes.set and not path.exists():
             return  # deleting an absent key must not create a home or lock file
-        with path_write_lock(path, "config") if path.name == CONFIG_FILENAME else contextlib.nullcontext():
+        with (
+            path_write_lock(path, "config")
+            if path.name == CONFIG_FILENAME
+            else contextlib.nullcontext()
+        ):
             self.write_path(path, changes)
 
     def locked(self, home: Path, dotted: str) -> Optional[str]:
-        return None  # a local file has no levels; the managed scope is a separate overlay
+        return (
+            None  # a local file has no levels; the managed scope is a separate overlay
+        )
 
     def supports_file_tooling(self) -> bool:
         return True
@@ -402,28 +439,46 @@ def _ensure_bootstrap_env() -> None:
         _bootstrap(None, None, once=True)
 
 
-def bootstrap_deployment(home: Optional[PathLike] = None, project_env: Optional[PathLike] = None, *,
-                         home_elsewhere: Optional[bool] = None) -> None:
+def bootstrap_deployment(
+    home: Optional[PathLike] = None,
+    project_env: Optional[PathLike] = None,
+    *,
+    home_elsewhere: Optional[bool] = None,
+) -> None:
     """Publish the deployment from an explicit dotenv load's layers (``load_hermes_dotenv``: its
     home and project ``.env``) before that load's first config read. Runs even when the
     once-per-process bootstrap already ran: an earlier one did not know this load's project file.
     *home_elsewhere* is that load's answer to whether a plugin runs the home's profile elsewhere
     (its ``.env`` is then no layer); None lets the bootstrap ask."""
-    _bootstrap(Path(home) if home is not None else None,
-               Path(project_env) if project_env is not None else None, once=False, home_elsewhere=home_elsewhere)
+    _bootstrap(
+        Path(home) if home is not None else None,
+        Path(project_env) if project_env is not None else None,
+        once=False,
+        home_elsewhere=home_elsewhere,
+    )
 
 
-def _bootstrap(home: Optional[Path], project_env: Optional[Path], *, once: bool,
-               home_elsewhere: Optional[bool] = None) -> None:
+def _bootstrap(
+    home: Optional[Path],
+    project_env: Optional[Path],
+    *,
+    once: bool,
+    home_elsewhere: Optional[bool] = None,
+) -> None:
     global _BOOTSTRAPPED, _BOOTSTRAP_OWNER
-    with _BOOTSTRAP_LOCK:  # another thread's bootstrap in progress: wait for it to publish
+    with (
+        _BOOTSTRAP_LOCK
+    ):  # another thread's bootstrap in progress: wait for it to publish
         if (once and _BOOTSTRAPPED) or _BOOTSTRAP_OWNER == threading.get_ident():
             return  # done, or this thread's own bootstrap re-entering (import-time config read)
         _BOOTSTRAP_OWNER = threading.get_ident()
         try:
             from hermes_cli.env_loader import apply_config_bootstrap_env
+
             # names resolved only for the kind the .env layers select
-            apply_config_bootstrap_env(_bootstrap_names, home, project_env, home_elsewhere=home_elsewhere)
+            apply_config_bootstrap_env(
+                _bootstrap_names, home, project_env, home_elsewhere=home_elsewhere
+            )
         except ImportError:  # no usable python-dotenv (a bare installer interpreter): no .env loads either
             pass
         finally:
@@ -527,7 +582,9 @@ def config_version(config_path: PathLike) -> tuple[Any, ...]:
 def config_cache_version(config_path: PathLike) -> tuple[Any, ...]:
     """Signature for a cache of a config file's parse: :func:`config_version` can stay equal across a
     same-tick same-size rewrite, which would pin the older parse for the process lifetime."""
-    version = config_version(config_path)  # the one stat; its errors (and test seams) stay config_version's
+    version = config_version(
+        config_path
+    )  # the one stat; its errors (and test seams) stay config_version's
     backend, home = _route(config_path)
     return backend.cache_version(home, version)
 
@@ -582,6 +639,7 @@ def version_token(version: Optional[tuple[Any, ...]]) -> float:
     if isinstance(version[0], int):
         return version[0] / 1_000_000_000
     import zlib
+
     return float(zlib.crc32(repr(version).encode("utf-8")) or 1)
 
 
@@ -618,9 +676,17 @@ def _write(config_path: PathLike, changes: Changes) -> None:
             _WRITE_GENERATION += 1
 
 
-def write_config_document(config_path: PathLike, document: dict, *, extra_content_on_create: Optional[str] = None) -> None:
+def write_config_document(
+    config_path: PathLike,
+    document: dict,
+    *,
+    extra_content_on_create: Optional[str] = None,
+) -> None:
     """Replace a config file's document (comment-preserving merge for the file backend)."""
-    _write(config_path, Changes(document=document, extra_content_on_create=extra_content_on_create))
+    _write(
+        config_path,
+        Changes(document=document, extra_content_on_create=extra_content_on_create),
+    )
 
 
 def create_config_if_absent(config_path: PathLike, document: dict) -> bool:
@@ -662,9 +728,16 @@ def write_config_keys(config_path: PathLike, updates: Mapping[str, Any]) -> None
     A remote backend sends them as one CAS PATCH, so a refusal of any of them (a lock, a value
     check) changes none of them: a grouped edit such as a model switch (default + provider + ...)
     never lands half-applied. The file backend applies them key by key, as before."""
-    _refuse_redacted_sets(config_path, {k: v for k, v in updates.items() if v is not None})
-    _write(config_path, Changes(set={k: v for k, v in updates.items() if v is not None},
-                                unset=tuple(k for k, v in updates.items() if v is None)))
+    _refuse_redacted_sets(
+        config_path, {k: v for k, v in updates.items() if v is not None}
+    )
+    _write(
+        config_path,
+        Changes(
+            set={k: v for k, v in updates.items() if v is not None},
+            unset=tuple(k for k, v in updates.items() if v is None),
+        ),
+    )
 
 
 def _refuse_redacted_sets(config_path: PathLike, sets: Mapping[str, Any]) -> None:
@@ -672,7 +745,9 @@ def _refuse_redacted_sets(config_path: PathLike, sets: Mapping[str, Any]) -> Non
     check the document writer (``hermes_cli.config._write_config_state``) runs."""
     from hermes_cli.config_credential_values import refuse_redacted_config_sets
 
-    def read_old() -> Any:  # a guard read: never the read base a Remote Config edit diffs against
+    def read_old() -> (
+        Any
+    ):  # a guard read: never the read base a Remote Config edit diffs against
         try:
             return keeping_read_base(lambda: read_config_doc(config_path)) or {}
         except FileNotFoundError:
@@ -691,8 +766,9 @@ def keeping_read_base(read):
 
 # Dotted prefixes a document save in this context must write whole: a lock on a changed key under
 # one refuses the save (ConfigLockedError) instead of being silently omitted from it.
-_REFUSE_LOCKED_OMISSIONS: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
-    "config_refuse_locked_omissions", default=())
+_REFUSE_LOCKED_OMISSIONS: contextvars.ContextVar[tuple[str, ...]] = (
+    contextvars.ContextVar("config_refuse_locked_omissions", default=())
+)
 
 
 @contextlib.contextmanager
@@ -702,7 +778,9 @@ def refusing_locked_omissions(*prefixes: str):
     of dropping the locked key and landing the rest (Remote Config bulk-save rule). Checked against
     the locks the save itself sees, so a lock published after an earlier preflight still refuses;
     a CAS retry re-checks every key it sends. No-op for the file backend (no locks)."""
-    token = _REFUSE_LOCKED_OMISSIONS.set(_REFUSE_LOCKED_OMISSIONS.get() + tuple(prefixes))
+    token = _REFUSE_LOCKED_OMISSIONS.set(
+        _REFUSE_LOCKED_OMISSIONS.get() + tuple(prefixes)
+    )
     try:
         yield
     finally:
@@ -716,7 +794,9 @@ def refused_locked_omission_prefixes() -> tuple[str, ...]:
 # Dotted keys a document save in this context stores at the user layer even when the value equals
 # what an upper level already supplies (an explicit `config set`): the file backend always writes
 # them, and a backend with levels must not drop them as "no change".
-_PINNED_KEYS: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar("config_pinned_keys", default=())
+_PINNED_KEYS: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "config_pinned_keys", default=()
+)
 
 
 @contextlib.contextmanager
@@ -763,4 +843,5 @@ def require_file_tooling(what: str) -> None:
     if not supports_file_tooling():
         raise ConfigBackendUnavailable(
             f"{what} copies the local config.yaml, and the {get_config_backend().name!r} config "
-            "backend has none. It is not available with this backend.")
+            "backend has none. It is not available with this backend."
+        )

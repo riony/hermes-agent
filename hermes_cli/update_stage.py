@@ -38,6 +38,7 @@ def _process_home() -> Path:
     the shim resolved ``$HERMES_HOME`` or the platform default, never a profile override, and
     the platform default (sudo invoker, data-dir suffix) is not ``~/.hermes`` everywhere."""
     from hermes_constants import get_process_hermes_home
+
     return get_process_hermes_home()
 
 
@@ -58,8 +59,12 @@ def _status_from_marker() -> Path | None:
     update) or no matching file → no UI.
     """
     try:
-        pid = int((_process_home() / MARKER_NAME).read_text(encoding="utf-8-sig")
-                  .splitlines()[0].strip())
+        pid = int(
+            (_process_home() / MARKER_NAME)
+            .read_text(encoding="utf-8-sig")
+            .splitlines()[0]
+            .strip()
+        )
     except (OSError, ValueError, IndexError):
         return None
     if pid <= 0:
@@ -112,7 +117,11 @@ def ensure_panel(update_root: Path) -> None:
     start it against the discovered status file. Best-effort end to end: any
     failure leaves the update running exactly as UI-less as before.
     """
-    if os.environ.get(UI_SPAWNED_ENV) or os.name != "posix" or os.uname().sysname != "Darwin":
+    if (
+        os.environ.get(UI_SPAWNED_ENV)
+        or os.name != "posix"
+        or os.uname().sysname != "Darwin"
+    ):
         return
     if status_file() is None:
         return
@@ -121,7 +130,9 @@ def ensure_panel(update_root: Path) -> None:
         return
     try:
         log = _process_home() / "logs" / "desktop-update-handoff.log"
-        if log.is_file() and _ui_present_in_log(log.read_text(encoding="utf-8-sig", errors="replace")[-8000:]):
+        if log.is_file() and _ui_present_in_log(
+            log.read_text(encoding="utf-8-sig", errors="replace")[-8000:]
+        ):
             return
         import subprocess
 
@@ -130,9 +141,11 @@ def ensure_panel(update_root: Path) -> None:
         # self-exits when the shim publishes a terminal state.
         subprocess.Popen(
             ["/usr/bin/osascript", "-l", "JavaScript", str(panel), str(status_file())],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
             # detached-spawn: ok — update progress panel, self-exits on the terminal state
-            stderr=subprocess.DEVNULL, start_new_session=True,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
         os.environ[UI_SPAWNED_ENV] = "1"  # inherited: never spawn twice per chain
     except OSError:

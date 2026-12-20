@@ -39,17 +39,25 @@ class CancelGateError(OSError):
 
 
 def _resolve_action_id(action_id: Optional[str]) -> Optional[str]:
-    raw = (action_id if action_id is not None else os.environ.get("HERMES_ACTION_ID", "")).strip()
+    raw = (
+        action_id if action_id is not None else os.environ.get("HERMES_ACTION_ID", "")
+    ).strip()
     if not raw or not _ACTION_ID_RE.fullmatch(raw):
         return None
     return raw
 
 
 def _gate_base(log_dir: Optional[Path] = None) -> Path:
-    return log_dir if log_dir is not None else (get_default_hermes_root(home=get_hermes_home()) / "logs")
+    return (
+        log_dir
+        if log_dir is not None
+        else (get_default_hermes_root(home=get_hermes_home()) / "logs")
+    )
 
 
-def gate_path(action_id: Optional[str] = None, *, log_dir: Optional[Path] = None) -> Optional[Path]:
+def gate_path(
+    action_id: Optional[str] = None, *, log_dir: Optional[Path] = None
+) -> Optional[Path]:
     """Return the per-action gate file path, or ``None`` when no valid action id is present."""
     aid = _resolve_action_id(action_id)
     if not aid:
@@ -57,7 +65,9 @@ def gate_path(action_id: Optional[str] = None, *, log_dir: Optional[Path] = None
     return _gate_base(log_dir) / f".update-gate-{aid}"
 
 
-def targets_path(action_id: Optional[str] = None, *, log_dir: Optional[Path] = None) -> Optional[Path]:
+def targets_path(
+    action_id: Optional[str] = None, *, log_dir: Optional[Path] = None
+) -> Optional[Path]:
     """Return the per-action paused-gateway targets file path, or ``None`` without an action id."""
     aid = _resolve_action_id(action_id)
     if not aid:
@@ -109,7 +119,9 @@ def read_pause_targets(
     ]
 
 
-def read_gate_state(action_id: Optional[str] = None, *, log_dir: Optional[Path] = None) -> Optional[str]:
+def read_gate_state(
+    action_id: Optional[str] = None, *, log_dir: Optional[Path] = None
+) -> Optional[str]:
     """Return ``"cancel"``, ``"forced"``, ``"committed"``, or ``None`` if unclaimed."""
     path = gate_path(action_id, log_dir=log_dir)
     if path is None:
@@ -121,7 +133,9 @@ def read_gate_state(action_id: Optional[str] = None, *, log_dir: Optional[Path] 
     return state if state in _VALID_STATES else None
 
 
-def _publish_via_lock_dir(tmp: Path, path: Path, *, promote_from: Optional[str] = None) -> bool:
+def _publish_via_lock_dir(
+    tmp: Path, path: Path, *, promote_from: Optional[str] = None
+) -> bool:
     """Universal atomic no-replace publish (with optional ``forced -> committed`` promotion)."""
     lock_dir = path.parent / f"{path.name}.lock"
     deadline = time.monotonic() + 5.0
@@ -134,10 +148,14 @@ def _publish_via_lock_dir(tmp: Path, path: Path, *, promote_from: Optional[str] 
             if path.exists() and promote_from is None:
                 return False
             if time.monotonic() >= deadline:
-                raise CancelGateError(f"Timed out waiting for update cancel gate lock ({lock_dir})") from None
+                raise CancelGateError(
+                    f"Timed out waiting for update cancel gate lock ({lock_dir})"
+                ) from None
             time.sleep(0.005)
         except OSError as exc:
-            raise CancelGateError(f"Could not acquire update cancel gate lock ({lock_dir}): {exc}") from exc
+            raise CancelGateError(
+                f"Could not acquire update cancel gate lock ({lock_dir}): {exc}"
+            ) from exc
     try:
         if path.exists():
             if promote_from is None:
@@ -151,7 +169,9 @@ def _publish_via_lock_dir(tmp: Path, path: Path, *, promote_from: Optional[str] 
         os.replace(str(tmp), str(path))
         return True
     except OSError as exc:
-        raise CancelGateError(f"Could not publish update cancel gate ({path}): {exc}") from exc
+        raise CancelGateError(
+            f"Could not publish update cancel gate ({path}): {exc}"
+        ) from exc
     finally:
         with contextlib.suppress(OSError):
             os.rmdir(str(lock_dir))
@@ -182,7 +202,9 @@ def _atomic_claim(
     except OSError as exc:
         with contextlib.suppress(OSError):
             tmp.unlink()
-        raise CancelGateError(f"Could not prepare update cancel gate ({path}): {exc}") from exc
+        raise CancelGateError(
+            f"Could not prepare update cancel gate ({path}): {exc}"
+        ) from exc
 
     try:
         published = _publish_via_lock_dir(tmp, path, promote_from=promote_from)
@@ -194,7 +216,9 @@ def _atomic_claim(
         return True
     existing = read_gate_state(action_id, log_dir=log_dir)
     if existing is None:
-        raise CancelGateError(f"Update cancel gate ({path}) is unreadable or incomplete")
+        raise CancelGateError(
+            f"Update cancel gate ({path}) is unreadable or incomplete"
+        )
     return existing in accept_existing
 
 
@@ -202,17 +226,23 @@ def request_cancel(action_id: str, *, log_dir: Optional[Path] = None) -> bool:
     """Atomically claim cancellation for *action_id*; returns ``False`` if force or commit already won."""
     if not _resolve_action_id(action_id):
         return False
-    return _atomic_claim(action_id, _CANCEL, accept_existing=frozenset({_CANCEL}), log_dir=log_dir)
+    return _atomic_claim(
+        action_id, _CANCEL, accept_existing=frozenset({_CANCEL}), log_dir=log_dir
+    )
 
 
 def claim_force(action_id: str, *, log_dir: Optional[Path] = None) -> bool:
     """Atomically claim Force admission for *action_id*; mutually exclusive with :func:`request_cancel`."""
     if not _resolve_action_id(action_id):
         return False
-    return _atomic_claim(action_id, _FORCED, accept_existing=frozenset({_FORCED}), log_dir=log_dir)
+    return _atomic_claim(
+        action_id, _FORCED, accept_existing=frozenset({_FORCED}), log_dir=log_dir
+    )
 
 
-def claim_commit(action_id: Optional[str] = None, *, log_dir: Optional[Path] = None) -> bool:
+def claim_commit(
+    action_id: Optional[str] = None, *, log_dir: Optional[Path] = None
+) -> bool:
     """Atomically claim the commit boundary (promoting ``forced -> committed``); fails only if cancelled."""
     return _atomic_claim(
         action_id,
@@ -223,13 +253,20 @@ def claim_commit(action_id: Optional[str] = None, *, log_dir: Optional[Path] = N
     )
 
 
-def is_cancel_requested(action_id: Optional[str] = None, *, log_dir: Optional[Path] = None) -> bool:
+def is_cancel_requested(
+    action_id: Optional[str] = None, *, log_dir: Optional[Path] = None
+) -> bool:
     return read_gate_state(action_id, log_dir=log_dir) == _CANCEL
 
 
-def clear_gate(action_id: Optional[str] = None, *, log_dir: Optional[Path] = None) -> None:
+def clear_gate(
+    action_id: Optional[str] = None, *, log_dir: Optional[Path] = None
+) -> None:
     """Remove per-action gate, lock, and targets files once an update finishes."""
-    for path in (gate_path(action_id, log_dir=log_dir), targets_path(action_id, log_dir=log_dir)):
+    for path in (
+        gate_path(action_id, log_dir=log_dir),
+        targets_path(action_id, log_dir=log_dir),
+    ):
         if path is not None:
             with contextlib.suppress(OSError):
                 path.unlink()
@@ -244,7 +281,9 @@ _CANCELLED_ACTION_STATES = frozenset({"cancelling", "cancelled"})
 _CANCEL_OUTCOME_PREFIX = ".update-cancel-outcome-"
 
 
-def cancelled_action_path(action_id: Optional[str], *, log_dir: Optional[Path] = None) -> Optional[Path]:
+def cancelled_action_path(
+    action_id: Optional[str], *, log_dir: Optional[Path] = None
+) -> Optional[Path]:
     """Independent per-action durable cancel outcome file (atomic tmp+replace, lock-free)."""
     aid = _resolve_action_id(action_id)
     if not aid:
@@ -282,7 +321,10 @@ def record_cancelled_action(
     if not aid or path is None:
         return False
     target_state = "cancelled" if finished else "cancelling"
-    if target_state == "cancelling" and read_cancelled_action_state(aid, log_dir=log_dir) == "cancelled":
+    if (
+        target_state == "cancelling"
+        and read_cancelled_action_state(aid, log_dir=log_dir) == "cancelled"
+    ):
         return True
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -290,7 +332,9 @@ def record_cancelled_action(
         return False
     tmp = path.parent / f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     try:
-        tmp.write_text(json.dumps({"action_id": aid, "state": target_state}), encoding="utf-8")
+        tmp.write_text(
+            json.dumps({"action_id": aid, "state": target_state}), encoding="utf-8"
+        )
         os.replace(str(tmp), str(path))
     except OSError:
         return False
@@ -301,7 +345,9 @@ def record_cancelled_action(
     return True
 
 
-def read_cancelled_action_state(action_id: Optional[str], *, log_dir: Optional[Path] = None) -> Optional[str]:
+def read_cancelled_action_state(
+    action_id: Optional[str], *, log_dir: Optional[Path] = None
+) -> Optional[str]:
     """Return ``"cancelling"``, ``"cancelled"``, or ``None`` for *action_id*."""
     aid = _resolve_action_id(action_id)
     path = cancelled_action_path(aid, log_dir=log_dir)

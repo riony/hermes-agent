@@ -38,7 +38,9 @@ _COMMIT_CONTEXT_UNTRACKED_MAX = 80
 _TRUNK_BRANCHES = ("main", "master")
 
 
-def _run(argv: list[str], cwd: str, timeout: int, env: dict) -> subprocess.CompletedProcess | None:
+def _run(
+    argv: list[str], cwd: str, timeout: int, env: dict
+) -> subprocess.CompletedProcess | None:
     """Non-interactive subprocess (stdin nulled, prompts disabled): a credential prompt from
     ``fetch``/``push`` could never be answered from a REST request, so fail fast and surface
     the real auth error in the toast. None when the process could not run at all, including a
@@ -47,22 +49,33 @@ def _run(argv: list[str], cwd: str, timeout: int, env: dict) -> subprocess.Compl
         return None
     try:
         return subprocess.run(
-            argv, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
-            errors='replace', timeout=timeout, stdin=subprocess.DEVNULL, env=env,
+            argv,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            env=env,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None
 
 
-def _git_in(cwd: str, args: list[str], timeout: int, env: dict, git: str = "git") -> tuple[int, str, str]:
+def _git_in(
+    cwd: str, args: list[str], timeout: int, env: dict, git: str = "git"
+) -> tuple[int, str, str]:
     proc = _run([git, *harden_git_argv(args)], cwd, timeout, env)
     if proc is None:
         return 1, "", "git invocation failed"
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def _git(cwd: str, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> tuple[int, str, str]:
+def _git(
+    cwd: str, args: list[str], *, timeout: int = _GIT_TIMEOUT
+) -> tuple[int, str, str]:
     """(returncode, stdout, stderr) of a READ-ONLY ``git`` call in ``cwd``; never raises on non-zero exit.
 
     Read-only calls (status, diff, log, rev-parse, ref listing, config reads) run under
@@ -76,7 +89,9 @@ def _git(cwd: str, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> tuple[int
     return _git_in(cwd, args, timeout, guarded[1], guarded[0])
 
 
-def _git_write(cwd: str, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> tuple[int, str, str]:
+def _git_write(
+    cwd: str, args: list[str], *, timeout: int = _GIT_TIMEOUT
+) -> tuple[int, str, str]:
     """``_git`` for a MUTATING call, and for the reads that decide one, under ``noninteractive_git_env``.
 
     Repository filters stay active: staging or checking out with an emptied clean/smudge filter
@@ -121,7 +136,9 @@ def _status_z(cwd: str, *extra: str, run: _GitRunner = _git) -> tuple[int, str]:
 
 def _origin_head(cwd: str, *, run: _GitRunner = _git) -> str:
     """Short name of origin's default branch (``main``), or "" without a remote."""
-    return _git_line(cwd, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], run=run)
+    return _git_line(
+        cwd, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], run=run
+    )
 
 
 def _origin_head_abbrev(cwd: str) -> str:
@@ -163,7 +180,10 @@ def _untracked_insertions(cwd: str, rel: str) -> int:
     """Line count of an untracked file (+N for new files in the review tree). Binary/oversized → 0."""
     try:
         target = Path(cwd) / rel
-        if not os.path.isfile(target) or target.stat().st_size > _UNTRACKED_LINE_MAX_BYTES:
+        if (
+            not os.path.isfile(target)
+            or target.stat().st_size > _UNTRACKED_LINE_MAX_BYTES
+        ):
             return 0
         data = target.read_bytes()
         if b"\0" in data:
@@ -184,8 +204,20 @@ def _revision_arg(ref: str) -> str:
 def _branch_base(cwd: str) -> str | None:
     """Merge-base with the remote default branch for "all branch changes"."""
     head = _origin_head_abbrev(cwd)
-    candidates = ([head] if head else []) + ["origin/main", "origin/master", "main", "master"]
-    return next((b for b in (_git_line(cwd, ["merge-base", "HEAD", ref]) for ref in candidates) if b), None)
+    candidates = ([head] if head else []) + [
+        "origin/main",
+        "origin/master",
+        "main",
+        "master",
+    ]
+    return next(
+        (
+            b
+            for b in (_git_line(cwd, ["merge-base", "HEAD", ref]) for ref in candidates)
+            if b
+        ),
+        None,
+    )
 
 
 def _default_branch_name(cwd: str) -> str | None:
@@ -193,8 +225,12 @@ def _default_branch_name(cwd: str) -> str | None:
     head = _origin_head_abbrev(cwd)
     if head and head != "origin/HEAD":
         return head.split("/", 1)[-1]
-    for ref in ("refs/heads/main", "refs/heads/master",
-                "refs/remotes/origin/main", "refs/remotes/origin/master"):
+    for ref in (
+        "refs/heads/main",
+        "refs/heads/master",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+    ):
         if _ref_exists(cwd, ref):
             return ref.split("/")[-1]
     return None
@@ -216,7 +252,9 @@ def _walk_entries(raw: str):
         elif tag in ("1", "2"):
             path = rec.split(" ", 8)[-1] if tag == "1" else rec.split(" ", 9)[-1]
             if tag == "2":
-                next(records, None)  # rename/copy: the origin path is the next NUL record
+                next(
+                    records, None
+                )  # rename/copy: the origin path is the next NUL record
             yield tag, rec.split(" ")[1], resolve_rename_path(path)
 
 
@@ -227,9 +265,13 @@ def _entry_staged(tag: str, xy: str) -> bool:
 
 def _classify(tag: str, xy: str, path: str) -> dict:
     y = xy[1] if len(xy) > 1 else "."
-    return {"path": path, "staged": _entry_staged(tag, xy),
-            "unstaged": tag == "?" or (tag in ("1", "2") and y not in (".", "?")),
-            "untracked": tag == "?", "conflicted": tag == "u"}
+    return {
+        "path": path,
+        "staged": _entry_staged(tag, xy),
+        "unstaged": tag == "?" or (tag in ("1", "2") and y not in (".", "?")),
+        "untracked": tag == "?",
+        "conflicted": tag == "u",
+    }
 
 
 def _status_letter(tag: str, xy: str) -> str:
@@ -270,12 +312,25 @@ def repo_status(cwd: str) -> dict | None:
     # new-file-only turn would read +0); bounded scan.
     counts = _numstat(cwd, ["HEAD"]).values()
     added = sum(a for a, _ in counts)
-    added += sum(_untracked_insertions(cwd, f["path"]) for f in files[:_UNTRACKED_SCAN_CAP] if f["untracked"])
+    added += sum(
+        _untracked_insertions(cwd, f["path"])
+        for f in files[:_UNTRACKED_SCAN_CAP]
+        if f["untracked"]
+    )
     return {
-        "branch": branch, "defaultBranch": _default_branch_name(cwd), "detached": detached,
-        "ahead": ahead, "behind": behind,
-        **{flag: sum(f[flag] for f in files) for flag in ("staged", "unstaged", "untracked", "conflicted")},
-        "changed": len(files), "added": added, "removed": sum(r for _, r in counts), "files": files[:200],
+        "branch": branch,
+        "defaultBranch": _default_branch_name(cwd),
+        "detached": detached,
+        "ahead": ahead,
+        "behind": behind,
+        **{
+            flag: sum(f[flag] for f in files)
+            for flag in ("staged", "unstaged", "untracked", "conflicted")
+        },
+        "changed": len(files),
+        "added": added,
+        "removed": sum(r for _, r in counts),
+        "files": files[:200],
     }
 
 
@@ -322,8 +377,15 @@ def review_list(cwd: str, scope: str, base_ref: str | None) -> dict:
     for tag, xy, path in _walk_entries(raw):
         sa, sr = staged.get(path, (0, 0))
         ua, ur = unstaged.get(path, (0, 0))
-        files.append({"path": path, "added": sa + ua, "removed": sr + ur,
-                      "status": _status_letter(tag, xy), "staged": _entry_staged(tag, xy)})
+        files.append(
+            {
+                "path": path,
+                "added": sa + ua,
+                "removed": sr + ur,
+                "status": _status_letter(tag, xy),
+                "staged": _entry_staged(tag, xy),
+            }
+        )
     return _review_result(cwd, files, None)
 
 
@@ -337,7 +399,9 @@ def _all_add_diff(cwd: str, file_path: str) -> str:
 def _single_file_diff(cwd: str, args: list[str], file_path: str) -> str:
     """Literal Git pathspecs still expand directories, including deleted ones."""
     literal = f":(literal){file_path}"
-    names = _git_out(cwd, ["diff", "--no-renames", "--name-only", "-z", *args, "--", literal])
+    names = _git_out(
+        cwd, ["diff", "--no-renames", "--name-only", "-z", *args, "--", literal]
+    )
     if not names:
         return ""
     root = Path(_git_line(cwd, ["rev-parse", "--show-toplevel"]))
@@ -347,14 +411,26 @@ def _single_file_diff(cwd: str, args: list[str], file_path: str) -> str:
     return _git_out(cwd, ["diff", "--no-renames", *args, "--", literal])
 
 
-def review_diff(cwd: str, file_path: str, scope: str, base_ref: str | None, staged: bool) -> str:
+def review_diff(
+    cwd: str, file_path: str, scope: str, base_ref: str | None, staged: bool
+) -> str:
     if not _is_dir(cwd):
         return ""
     if scope == "branch":
         base = _branch_base(cwd)
-        return _single_file_diff(cwd, ["--end-of-options", f"{base}...HEAD"], file_path) if base else ""
+        return (
+            _single_file_diff(cwd, ["--end-of-options", f"{base}...HEAD"], file_path)
+            if base
+            else ""
+        )
     if scope == "lastTurn":
-        return _single_file_diff(cwd, ["--end-of-options", _revision_arg(base_ref)], file_path) if base_ref else ""
+        return (
+            _single_file_diff(
+                cwd, ["--end-of-options", _revision_arg(base_ref)], file_path
+            )
+            if base_ref
+            else ""
+        )
     if staged:
         return _single_file_diff(cwd, ["--cached"], file_path)
     worktree = _single_file_diff(cwd, [], file_path)
@@ -402,7 +478,13 @@ def repo_root(cwd: str) -> str | None:
 
 
 def review_rev_parse(cwd: str, ref: str | None) -> str | None:
-    return _git_line(cwd, ["rev-parse", "--verify", "--end-of-options", _revision_arg(ref or "HEAD")]) or None
+    return (
+        _git_line(
+            cwd,
+            ["rev-parse", "--verify", "--end-of-options", _revision_arg(ref or "HEAD")],
+        )
+        or None
+    )
 
 
 def _has_staged(raw: str) -> bool:
@@ -455,7 +537,11 @@ def review_commit(cwd: str, message: str, push: bool) -> dict:
 
 
 def _review_push(cwd: str) -> None:
-    if _git_line(cwd, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], run=_git_write):
+    if _git_line(
+        cwd,
+        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+        run=_git_write,
+    ):
         _git_ok(cwd, ["push"])
         return
     branch = _git_line(cwd, ["rev-parse", "--abbrev-ref", "HEAD"], run=_git_write)
@@ -470,7 +556,9 @@ def review_push(cwd: str) -> dict:
     return {"ok": True}
 
 
-def review_commit_context(cwd: str, path_allowed: Callable[[Path], bool] | None = None) -> dict:
+def review_commit_context(
+    cwd: str, path_allowed: Callable[[Path], bool] | None = None
+) -> dict:
     """Diff of what WILL commit + recent subjects, for drafting a commit message."""
     code, raw = _status_z(cwd) if _is_dir(cwd) else (1, "")
     if code != 0:
@@ -486,8 +574,14 @@ def review_commit_context(cwd: str, path_allowed: Callable[[Path], bool] | None 
         if not repo:
             return {"diff": "", "recent": ""}
         names = _git_out(repo, [*args, "--no-renames", "--name-only", "-z"]).split("\0")
-        allowed = [f":(literal){name}" for name in names if name and path_allowed(Path(repo) / name)]
-        diff = _git_out(repo, [*args, "--no-renames", "--", *allowed]) if allowed else ""
+        allowed = [
+            f":(literal){name}"
+            for name in names
+            if name and path_allowed(Path(repo) / name)
+        ]
+        diff = (
+            _git_out(repo, [*args, "--no-renames", "--", *allowed]) if allowed else ""
+        )
         entries = [entry for entry in entries if path_allowed(Path(repo) / entry[2])]
     if len(diff) > _COMMIT_CONTEXT_DIFF_MAX_CHARS:
         omitted = len(diff) - _COMMIT_CONTEXT_DIFF_MAX_CHARS
@@ -498,7 +592,10 @@ def review_commit_context(cwd: str, path_allowed: Callable[[Path], bool] | None 
         diff += "\n# New (untracked) files:\n" + "".join(f"#   {p}\n" for p in visible)
         if len(untracked) > len(visible):
             diff += f"#   ... {len(untracked) - len(visible)} more omitted\n"
-    return {"diff": diff or "", "recent": _git_line(cwd, ["log", "-n", "10", "--pretty=format:%s"])}
+    return {
+        "diff": diff or "",
+        "recent": _git_line(cwd, ["log", "-n", "10", "--pretty=format:%s"]),
+    }
 
 
 # ── ship flow (gh) ───────────────────────────────────────────────────────────
@@ -533,11 +630,22 @@ def review_ship_info(cwd: str) -> dict:
     """gh availability/auth + this branch's PR. ghReady false when gh missing/unauthed, or when git
     is macOS's CLT stub: gh reads the branch and repo with git, so neither the PR lookup nor
     Create PR (gated on ghReady) can run without launching it."""
-    if not _is_dir(cwd) or _git_argv0_unusable(["git"], cwd=cwd) or not _gh(cwd, ["auth", "status"])[0]:
+    if (
+        not _is_dir(cwd)
+        or _git_argv0_unusable(["git"], cwd=cwd)
+        or not _gh(cwd, ["auth", "status"])[0]
+    ):
         return {"ghReady": False, "pr": None}
     pr = _gh_json(cwd, ["pr", "view", "--json", "url,state,number"])
     if pr and pr.get("url"):
-        return {"ghReady": True, "pr": {"url": pr["url"], "state": pr.get("state"), "number": pr.get("number")}}
+        return {
+            "ghReady": True,
+            "pr": {
+                "url": pr["url"],
+                "state": pr.get("state"),
+                "number": pr.get("number"),
+            },
+        }
     return {"ghReady": True, "pr": None}
 
 
@@ -557,15 +665,26 @@ def _pr_query(owner: str, name: str, branches: list[str], numbers: list[int]) ->
     ]
     # A PR recovered from a transcript is known by number; asking directly also
     # yields its branch, so it lands in the same by-branch map.
-    fields += [f"n{i}: pullRequest(number: {n}) {{ {_PR_NODE_FIELDS} }}" for i, n in enumerate(numbers)]
-    return (f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{\n"
-            + "\n".join(fields) + "\n} }")
+    fields += [
+        f"n{i}: pullRequest(number: {n}) {{ {_PR_NODE_FIELDS} }}"
+        for i, n in enumerate(numbers)
+    ]
+    return (
+        f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{\n"
+        + "\n".join(fields)
+        + "\n} }"
+    )
 
 
 def _pr_payload(pr: dict) -> dict:
-    return {"branch": str(pr.get("headRefName")), "draft": bool(pr.get("isDraft")),
-            "number": int(pr.get("number") or 0), "state": str(pr.get("state") or "").lower(),
-            "title": str(pr.get("title") or ""), "url": str(pr.get("url") or "")}
+    return {
+        "branch": str(pr.get("headRefName")),
+        "draft": bool(pr.get("isDraft")),
+        "number": int(pr.get("number") or 0),
+        "state": str(pr.get("state") or "").lower(),
+        "title": str(pr.get("title") or ""),
+        "url": str(pr.get("url") or ""),
+    }
 
 
 def _own_pr(key: str, field: dict) -> dict | None:
@@ -575,20 +694,33 @@ def _own_pr(key: str, field: dict) -> dict | None:
     lookups only count own-repo nodes."""
     if key.startswith("n"):
         return field
-    return next((n for n in (field.get("nodes") or []) if n and not n.get("isCrossRepository")), None)
+    return next(
+        (n for n in (field.get("nodes") or []) if n and not n.get("isCrossRepository")),
+        None,
+    )
 
 
-def review_pr_list(cwd: str, branches: list[str], numbers: list[int] | None = None) -> dict:
+def review_pr_list(
+    cwd: str, branches: list[str], numbers: list[int] | None = None
+) -> dict:
     """PRs on the given branches (plus any asked for by number) — queried per branch
     rather than paging the repo's newest PRs and hoping ours are in the page."""
     not_ready = {"ghReady": False, "prs": []}
     if not _is_dir(cwd):
         return not_ready
-    wanted = list(dict.fromkeys(str(b) for b in (branches or []) if b))[:_PR_QUERY_BRANCH_CAP]
-    by_number = list(dict.fromkeys(int(n) for n in (numbers or []) if n))[:_PR_QUERY_BRANCH_CAP]
-    if (not wanted and not by_number) or _git_argv0_unusable(["git"], cwd=cwd):  # gh reads the repo from git
+    wanted = list(dict.fromkeys(str(b) for b in (branches or []) if b))[
+        :_PR_QUERY_BRANCH_CAP
+    ]
+    by_number = list(dict.fromkeys(int(n) for n in (numbers or []) if n))[
+        :_PR_QUERY_BRANCH_CAP
+    ]
+    if (not wanted and not by_number) or _git_argv0_unusable(
+        ["git"], cwd=cwd
+    ):  # gh reads the repo from git
         return not_ready
-    repo_ok, repo_out, _repo_err = _gh(cwd, ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])
+    repo_ok, repo_out, _repo_err = _gh(
+        cwd, ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]
+    )
     owner, _, name = repo_out.strip().partition("/")
     if not repo_ok or not owner or not name:
         # gh missing, unauthenticated, or no GitHub remote — all "nothing to badge".
@@ -596,11 +728,20 @@ def review_pr_list(cwd: str, branches: list[str], numbers: list[int] | None = No
 
     prs: list[dict] = []
     step = _PR_QUERY_BRANCH_CHUNK
-    chunks = ([(wanted[i:i + step], []) for i in range(0, len(wanted), step)]
-              + [([], by_number[i:i + step]) for i in range(0, len(by_number), step)])
+    chunks = [(wanted[i : i + step], []) for i in range(0, len(wanted), step)] + [
+        ([], by_number[i : i + step]) for i in range(0, len(by_number), step)
+    ]
     for branch_chunk, number_chunk in chunks:
         # A failed/malformed chunk drops its branches; the rest still resolve.
-        data = _gh_json(cwd, ["api", "graphql", "-f", f"query={_pr_query(owner, name, branch_chunk, number_chunk)}"])
+        data = _gh_json(
+            cwd,
+            [
+                "api",
+                "graphql",
+                "-f",
+                f"query={_pr_query(owner, name, branch_chunk, number_chunk)}",
+            ],
+        )
         repository = ((data or {}).get("data") or {}).get("repository") or {}
         for key, field in repository.items():
             pr = _own_pr(key, field) if field else None
@@ -611,7 +752,9 @@ def review_pr_list(cwd: str, branches: list[str], numbers: list[int] | None = No
 
 def review_create_pr(cwd: str) -> dict:
     """Create a PR for the current branch (push first), letting gh fill title/body."""
-    if _git_argv0_unusable(["git"], cwd=cwd):  # gh pr create --fill reads the branch and commits with git
+    if _git_argv0_unusable(
+        ["git"], cwd=cwd
+    ):  # gh pr create --fill reads the branch and commits with git
         raise RuntimeError("git is not available")
     try:
         _review_push(cwd)
@@ -624,9 +767,13 @@ def review_create_pr(cwd: str) -> dict:
         # fallback lied whenever gh itself was fine — keep it only for the case
         # gh reported nothing (#87731). Bounded: a toast carries the tail, not
         # the whole traceback.
-        detail = err.strip()[-_GH_ERR_TAIL_CHARS:] or "is gh installed and authenticated?"
+        detail = (
+            err.strip()[-_GH_ERR_TAIL_CHARS:] or "is gh installed and authenticated?"
+        )
         raise RuntimeError(f"gh pr create failed: {detail}")
-    url = next((line for line in reversed(out.strip().splitlines()) if line.strip()), "")
+    url = next(
+        (line for line in reversed(out.strip().splitlines()) if line.strip()), ""
+    )
     return {"url": url}
 
 
@@ -638,8 +785,15 @@ def worktree_list(cwd: str, *, run: _GitRunner = _git) -> list[dict]:
     trees: list[dict] = []
     for line in _git_out(cwd, ["worktree", "list", "--porcelain"], run=run).split("\n"):
         if line.startswith("worktree "):
-            trees.append({"path": line[9:].strip(), "branch": None, "isMain": not trees,
-                          "detached": False, "locked": False})
+            trees.append(
+                {
+                    "path": line[9:].strip(),
+                    "branch": None,
+                    "isMain": not trees,
+                    "detached": False,
+                    "locked": False,
+                }
+            )
         elif not trees:
             continue
         elif line.startswith("branch "):
@@ -658,7 +812,12 @@ def _main_root(cwd: str) -> str:
 
 
 _BRANCH_SANITIZERS = (
-    (r"\s+", "-"), (r"[^\w./-]", ""), (r"-{2,}", "-"), (r"/{2,}", "/"), (r"\.{2,}", "."), (r"^[-./]+|[-./]+$", ""),
+    (r"\s+", "-"),
+    (r"[^\w./-]", ""),
+    (r"-{2,}", "-"),
+    (r"/{2,}", "/"),
+    (r"\.{2,}", "."),
+    (r"^[-./]+|[-./]+$", ""),
 )
 
 
@@ -682,7 +841,13 @@ def _fetch_tracking_ref(root: str, remote: str, branch: str) -> bool:
     guarded = workspace_git(root)
     if guarded is None:
         return False
-    args = ["fetch", *UPLOAD_PACK_ARGS, "--no-recurse-submodules", remote, tracking_refspec(remote, branch)]
+    args = [
+        "fetch",
+        *UPLOAD_PACK_ARGS,
+        "--no-recurse-submodules",
+        remote,
+        tracking_refspec(remote, branch),
+    ]
     return _git_in(root, args, _GIT_TIMEOUT, guarded[1], guarded[0])[0] == 0
 
 
@@ -696,8 +861,14 @@ def _default_branch(cwd: str, *, run: _GitRunner = _git) -> str:
     return (
         _origin_head(cwd, run=run).replace("origin/", "", 1)
         or _git_line(cwd, ["config", "--get", "init.defaultBranch"], run=run)
-        or next((b for b in _TRUNK_BRANCHES
-                 if _git_line(cwd, ["show-ref", "--verify", f"refs/heads/{b}"], run=run)), "")
+        or next(
+            (
+                b
+                for b in _TRUNK_BRANCHES
+                if _git_line(cwd, ["show-ref", "--verify", f"refs/heads/{b}"], run=run)
+            ),
+            "",
+        )
     )
 
 
@@ -712,8 +883,19 @@ def _ensure_repo(cwd: str) -> None:
     else:
         needs_root = not _ref_exists(cwd, "HEAD", run=_git_write)
     if needs_root:
-        _git_ok(cwd, ["-c", "user.email=hermes@localhost", "-c", "user.name=Hermes",
-                      "commit", "--allow-empty", "-m", "Initial commit"])
+        _git_ok(
+            cwd,
+            [
+                "-c",
+                "user.email=hermes@localhost",
+                "-c",
+                "user.name=Hermes",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "Initial commit",
+            ],
+        )
 
 
 def _unique_dir(base: str) -> str:
@@ -725,7 +907,13 @@ def _remote_of_ref(cwd: str, name: str) -> str:
     """The remote a ref belongs to ("origin" for "origin/main"), or "" when ``name`` is not a
     remote-tracking ref here. Asks git rather than assuming "origin" (mirrors the Electron op).
     Only ``_worktree_for_existing`` asks, to decide its mutation: ``_git_write``."""
-    if "/" not in name or _git_write(cwd, ["show-ref", "--verify", "--quiet", f"refs/remotes/{name}"])[0] != 0:
+    if (
+        "/" not in name
+        or _git_write(cwd, ["show-ref", "--verify", "--quiet", f"refs/remotes/{name}"])[
+            0
+        ]
+        != 0
+    ):
         return ""
     return name.split("/", 1)[0]
 
@@ -750,15 +938,19 @@ def _worktree_for_existing(root: str, raw_name: str, options: dict) -> dict:
     # ``_git_write``: a refused read must not turn into a different mutation.
     remote = _remote_of_ref(root, requested)
     fetched = False
-    if not remote and "/" in requested and not _ref_exists(root, f"refs/heads/{requested}", run=_git_write):
+    if (
+        not remote
+        and "/" in requested
+        and not _ref_exists(root, f"refs/heads/{requested}", run=_git_write)
+    ):
         # A tag-pinned narrow clone has no tracking ref for any branch, so the ref-based reading
         # above misreads "origin/feature" as a local branch. When no such local branch exists
         # and the remote carries the branch, fetching it creates the ref; otherwise keep the
         # local-branch reading and its error.
         maybe_remote, maybe_branch = requested.split("/", 1)
-        if _git_line(root, ["remote", "get-url", maybe_remote], run=_git_write) and _fetch_tracking_ref(
-            root, maybe_remote, maybe_branch
-        ):
+        if _git_line(
+            root, ["remote", "get-url", maybe_remote], run=_git_write
+        ) and _fetch_tracking_ref(root, maybe_remote, maybe_branch):
             remote, fetched = maybe_remote, True
     existing = requested.split("/", 1)[1] if remote else requested
     if not remote and existing == _default_branch(root, run=_git_write):
@@ -771,7 +963,12 @@ def _worktree_for_existing(root: str, raw_name: str, options: dict) -> dict:
         # Best-effort freshness: on failure (offline, branch gone) the last known ref is still
         # there to branch from.
         fetched = fetched or _fetch_tracking_ref(root, remote, existing)
-        if _git_write(root, ["worktree", "add", "--track", "-b", existing, target, requested])[0] != 0:
+        if (
+            _git_write(
+                root, ["worktree", "add", "--track", "-b", existing, target, requested]
+            )[0]
+            != 0
+        ):
             # `--track` needs remote.<remote>.fetch to map the ref back to a remote branch; a
             # narrow clone maps only its tag. Branch untracked, then register the branch and
             # wire upstream, but only for a branch the fetch just proved exists: a configured
@@ -790,13 +987,17 @@ class WorktreeLowDisk(RuntimeError):
 
     def __init__(self, shortfall):
         from hermes_cli.worktree_space import shortfall_summary
+
         super().__init__(shortfall_summary(shortfall))
         self.shortfall = shortfall
 
 
 def _check_disk_space(root: str, options: dict, ref: str) -> None:
     from hermes_cli.worktree_space import worktree_space_shortfall
-    shortfall = None if options.get("ignoreDiskSpace") else worktree_space_shortfall(root, ref)
+
+    shortfall = (
+        None if options.get("ignoreDiskSpace") else worktree_space_shortfall(root, ref)
+    )
     if shortfall is not None:
         raise WorktreeLowDisk(shortfall)
 
@@ -804,13 +1005,16 @@ def _check_disk_space(root: str, options: dict, ref: str) -> None:
 def worktree_add(cwd: str, options: dict) -> dict:
     options = options or {}
     if not options.get("existingBranch") and options.get("base"):
-        _revision_arg(str(options["base"]))  # before _ensure_repo may init a plain folder
+        _revision_arg(
+            str(options["base"])
+        )  # before _ensure_repo may init a plain folder
     _ensure_repo(cwd)
     root = _main_root(cwd)
     if options.get("existingBranch"):
         result = _worktree_for_existing(root, options["existingBranch"], options)
         if result.get("path") != root:  # a new checkout, not a switch of the main tree
             from hermes_cli.worktree_registry import record_worktree_repo
+
             record_worktree_repo(root)
         return result
 
@@ -825,10 +1029,13 @@ def worktree_add(cwd: str, options: dict) -> dict:
         # (offline / no remote) are ignored — git uses the local ref or raises a clear error
         # below if it is entirely missing.
         if base.startswith("origin/"):
-            remote_branch = base[len("origin/"):]
+            remote_branch = base[len("origin/") :]
             # `base` comes straight from the API, and inside a refspec a glob such as
             # "origin/*" would fetch every branch: only fetch valid branch names.
-            if _git_write(root, ["check-ref-format", "--branch", remote_branch])[0] == 0:
+            if (
+                _git_write(root, ["check-ref-format", "--branch", remote_branch])[0]
+                == 0
+            ):
                 _fetch_tracking_ref(root, "origin", remote_branch)
             # Branching off a remote-tracking ref auto-wires upstream tracking; the user wants
             # a standalone local branch (Electron-op parity).
@@ -840,18 +1047,24 @@ def worktree_add(cwd: str, options: dict) -> dict:
             raise RuntimeError(err.strip() or "git worktree add failed")
         _git_ok(root, ["worktree", "add", target, branch])
     from hermes_cli.worktree_registry import record_worktree_repo
+
     record_worktree_repo(root)
     return {"path": target, "branch": branch, "repoRoot": root}
 
 
 def worktree_remove(cwd: str, worktree_path: str, force: bool) -> dict:
-    _git_ok(_main_root(cwd), ["worktree", "remove", *(["--force"] if force else []), worktree_path])
+    _git_ok(
+        _main_root(cwd),
+        ["worktree", "remove", *(["--force"] if force else []), worktree_path],
+    )
     return {"removed": worktree_path}
 
 
 def _ref_names(cwd: str, *patterns: str, fmt: str = "%(refname:short)") -> list[str]:
     """Non-empty ``for-each-ref`` lines, newest commit first."""
-    out = _git_out(cwd, ["for-each-ref", f"--format={fmt}", "--sort=-committerdate", *patterns])
+    out = _git_out(
+        cwd, ["for-each-ref", f"--format={fmt}", "--sort=-committerdate", *patterns]
+    )
     return [line.strip() for line in out.split("\n") if line.strip()]
 
 
@@ -869,14 +1082,33 @@ def branch_list(cwd: str) -> list[dict]:
     local_set = set(locals_)
     # "origin/HEAD" is a symbolic alias, not a branch; a remote branch tracked locally is
     # reachable via its head (checking out the remote ref detaches).
-    remotes = [name for name in _ref_names(cwd, "refs/remotes")
-               if not name.endswith("/HEAD") and name.split("/", 1)[-1] not in local_set]
+    remotes = [
+        name
+        for name in _ref_names(cwd, "refs/remotes")
+        if not name.endswith("/HEAD") and name.split("/", 1)[-1] not in local_set
+    ]
     return [
-        *({"name": name, "checkedOut": name in path_by_branch, "isDefault": bool(trunk and name == trunk),
-           "isRemote": False, "worktreePath": path_by_branch.get(name)} for name in locals_),
+        *(
+            {
+                "name": name,
+                "checkedOut": name in path_by_branch,
+                "isDefault": bool(trunk and name == trunk),
+                "isRemote": False,
+                "worktreePath": path_by_branch.get(name),
+            }
+            for name in locals_
+        ),
         # Remote rows: no local checkout, and never the local trunk.
-        *({"name": name, "checkedOut": False, "isDefault": False, "isRemote": True,
-           "worktreePath": None} for name in remotes),
+        *(
+            {
+                "name": name,
+                "checkedOut": False,
+                "isDefault": False,
+                "isRemote": True,
+                "worktreePath": None,
+            }
+            for name in remotes
+        ),
     ]
 
 
@@ -891,12 +1123,18 @@ def branch_switch(cwd: str, branch: str) -> dict:
 def base_branch_list(cwd: str) -> list[dict]:
     """Local heads + remote-tracking refs for the base-branch picker; the remote default
     (origin/HEAD) is flagged so the UI can preselect it."""
-    lines = _ref_names(cwd, "refs/heads", "refs/remotes", fmt="%(refname:short)\t%(committerdate:iso)")
+    lines = _ref_names(
+        cwd, "refs/heads", "refs/remotes", fmt="%(refname:short)\t%(committerdate:iso)"
+    )
     if not lines:
         return []
     # origin/HEAD when a remote exists; else the local default so a no-remote repo still flags its trunk.
     default = _origin_head(cwd) or _default_branch(cwd)
     return [
-        {"name": name, "isRemote": name.startswith("origin/"), "isDefault": bool(default and name == default)}
+        {
+            "name": name,
+            "isRemote": name.startswith("origin/"),
+            "isDefault": bool(default and name == default),
+        }
         for name in (line.split("\t")[0] for line in lines)
     ]

@@ -27,12 +27,21 @@ def _exit_status(code: int) -> int:
     return code if code >= 0 else 128 - code
 
 
-def _write_bootstrap_result(request: dict, result_path: Path, code: int, receipt: dict | None) -> int:
+def _write_bootstrap_result(
+    request: dict, result_path: Path, code: int, receipt: dict | None
+) -> int:
     """The bootstrap child's answer; windows_resume stays the parent's token (and its atexit net)."""
-    _write_json(result_path, {
-        "schema": 1, "update_id": request["receipt"]["update_id"], "exit_code": code,
-        "receipt": receipt, "windows_resume": None, "pm_receipt": request.get("pm_receipt"),
-    })
+    _write_json(
+        result_path,
+        {
+            "schema": 1,
+            "update_id": request["receipt"]["update_id"],
+            "exit_code": code,
+            "receipt": receipt,
+            "windows_resume": None,
+            "pm_receipt": request.get("pm_receipt"),
+        },
+    )
     return code
 
 
@@ -50,12 +59,17 @@ def _bind_and_resume(proc: subprocess.Popen, request: dict, request_path: Path) 
 
     refusal = bind_child_to_update_tree(proc)
     if refusal is not None:
-        detail = (f"the update's job would not take the completion child ({refusal}), so it runs "
-                  "outside the job, holding its own checkout lease")
+        detail = (
+            f"the update's job would not take the completion child ({refusal}), so it runs "
+            "outside the job, holding its own checkout lease"
+        )
         print(f"  ⚠ Update completion: {detail}")
         update_receipt.record_step("update_custody", False, detail)
         current = update_receipt._current.get()
-        if current is not None and current.data.get("update_id") == request["receipt"]["update_id"]:
+        if (
+            current is not None
+            and current.data.get("update_id") == request["receipt"]["update_id"]
+        ):
             request["receipt"] = json.loads(json.dumps(current.data))
             _write_json(request_path, request)
     resume_suspended_child(proc)
@@ -69,10 +83,22 @@ def run_completion(request: dict) -> dict:
     # tree's pre-install as its own process (this parent stays stdlib-only); a
     # tree without it, or any failure, just leaves the in-lock repair to report.
     if sys.platform.startswith("linux"):
-        subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
-                        "import sys; sys.path.insert(0, sys.argv[1]); "
-                        "from pm.libatomic import install_before_lock; install_before_lock()", str(root)],
-                       cwd=root, stdout=None, stderr=subprocess.DEVNULL, check=False)
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                "-c",
+                "import sys; sys.path.insert(0, sys.argv[1]); "
+                "from pm.libatomic import install_before_lock; install_before_lock()",
+                str(root),
+            ],
+            cwd=root,
+            stdout=None,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
     env = dict(os.environ, HERMES_HOME=request["home"], PYTHONUNBUFFERED="1")
     for key in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
         env.pop(key, None)
@@ -82,9 +108,19 @@ def run_completion(request: dict) -> dict:
         request = {**request, "stdout_isatty": sys.stdout.isatty()}
         request["bytecode_cache"] = str(Path(directory) / "bytecode")
         _write_json(request_path, request)
-        command = [sys.executable, "-I", "-S", "-u", "-X", "utf8", "-X", f"pycache_prefix={request['bytecode_cache']}",
-                   str(root / "hermes_cli/update_completion.py"),
-                   str(request_path), str(result_path)]
+        command = [
+            sys.executable,
+            "-I",
+            "-S",
+            "-u",
+            "-X",
+            "utf8",
+            "-X",
+            f"pycache_prefix={request['bytecode_cache']}",
+            str(root / "hermes_cli/update_completion.py"),
+            str(request_path),
+            str(result_path),
+        ]
         from hermes_cli.update_lock import CREATE_SUSPENDED, checkout_lock_fds
 
         # The child joins the update tree's checkout lock: it inherits the locked fd (POSIX)
@@ -100,11 +136,19 @@ def run_completion(request: dict) -> dict:
         # POSIX keeps stdin inherited for interactive prompts
         # (test_interactive_configuration_keeps_terminal_input).
         proc = subprocess.Popen(
-            command, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            command,
+            cwd=root,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             stdin=subprocess.PIPE if os.name == "nt" else None,
             # detached-spawn: ok — awaited; holds the checkout lock fd so an update finishes atomically even if this parent dies
-            **({"start_new_session": True, "pass_fds": checkout_lock_fds(root)} if os.name == "posix" else
-               {"creationflags": subprocess.CREATE_NO_WINDOW | CREATE_SUSPENDED}))
+            **(
+                {"start_new_session": True, "pass_fds": checkout_lock_fds(root)}
+                if os.name == "posix"
+                else {"creationflags": subprocess.CREATE_NO_WINDOW | CREATE_SUSPENDED}
+            ),
+        )
         if os.name == "nt":
             proc.stdin.close()  # immediate EOF, never a wait no writer can end
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -126,14 +170,21 @@ def run_completion(request: dict) -> dict:
                 try:
                     if os.name == "posix":
                         try:
-                            os.killpg(proc.pid, signal.SIGKILL)  # windows-footgun: ok — os.name == "posix"; own isolated group
+                            os.killpg(
+                                proc.pid, signal.SIGKILL
+                            )  # windows-footgun: ok — os.name == "posix"; own isolated group
                         except ProcessLookupError:
                             pass
                     else:
-                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL, timeout=10, check=True,
-                                       creationflags=subprocess.CREATE_NO_WINDOW)
+                        subprocess.run(
+                            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=10,
+                            check=True,
+                            creationflags=subprocess.CREATE_NO_WINDOW,
+                        )
                 finally:
                     # A failed tree kill must not bypass retained-handle cleanup.
                     try:
@@ -141,7 +192,9 @@ def run_completion(request: dict) -> dict:
                     finally:
                         proc.wait(timeout=10)
             except BaseException as cleanup_error:
-                exc.add_note("Completion cleanup failed; child processes may still be running.")
+                exc.add_note(
+                    "Completion cleanup failed; child processes may still be running."
+                )
                 raise exc from cleanup_error
             raise
         finally:
@@ -149,7 +202,10 @@ def run_completion(request: dict) -> dict:
         code = _exit_status(code)
         try:
             result = json.loads(result_path.read_text(encoding="utf-8-sig"))
-            if result["schema"] != 1 or result["update_id"] != request["receipt"]["update_id"]:
+            if (
+                result["schema"] != 1
+                or result["update_id"] != request["receipt"]["update_id"]
+            ):
                 raise ValueError("completion response identity mismatch")
             if result["exit_code"] != code:
                 raise ValueError("completion response disagrees with process exit")
@@ -164,8 +220,12 @@ def run_completion(request: dict) -> dict:
                 raise ValueError("completion did not publish a terminal receipt")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             # No correlated terminal result: the caller settles it (settle_lost_completion).
-            return {"exit_code": code or 1, "receipt": None, "windows_resume": None,
-                    "error": f"{exc} (the completion process exited {code})"}
+            return {
+                "exit_code": code or 1,
+                "receipt": None,
+                "windows_resume": None,
+                "error": f"{exc} (the completion process exited {code})",
+            }
         return result
 
 
@@ -257,7 +317,10 @@ def _report_desktop_build_owed(request: dict, record: dict | None, reason: str) 
     """
     if not request.get("desktop"):
         return
-    if any(isinstance(mark, dict) and mark.get("name") == "build" for mark in (record or {}).get("stages") or ()):
+    if any(
+        isinstance(mark, dict) and mark.get("name") == "build"
+        for mark in (record or {}).get("stages") or ()
+    ):
         return
     print(f"  {DESKTOP_BUILD_OWED} {reason}", flush=True)
 
@@ -283,22 +346,37 @@ def settle_lost_completion(request: dict, reason: str) -> dict:
             arm_completion(Path(request["source"]))
         except Exception as exc:  # health: allow BLE001 -- post-commit boundary: stale dependencies still make the next launch sync
             print(f"  ⚠ Could not record the owed source-update tail: {exc}")
-        _report_desktop_build_owed(request, _running_record(request), "the update completion did not finish")
+        _report_desktop_build_owed(
+            request, _running_record(request), "the update completion did not finish"
+        )
         update_receipt.resume_run_record()  # the child's persisted stages, never this stale snapshot
-        update_receipt.record_followup("completion", reason, retry="the next launch or `hermes update` finishes it")
+        update_receipt.record_followup(
+            "completion", reason, retry="the next launch or `hermes update` finishes it"
+        )
         parked = not _record_owed_user_action(request)
         if parked:
-            print(_owed_user_action(request))  # the completion child that prints it may never have run
-        update_receipt.finalize_pending_update_receipt(1 if parked else 0, "completion owed after the code was updated")
+            print(
+                _owed_user_action(request)
+            )  # the completion child that prints it may never have run
+        update_receipt.finalize_pending_update_receipt(
+            1 if parked else 0, "completion owed after the code was updated"
+        )
         receipt = _read_terminal_receipt(request)
     outcome = (receipt or {}).get("outcome")
     code = 130 if outcome == "interrupted" else 1 if outcome == "partial" else 0
     if code == 0:
         _publish_gateway_success(request)
-    return {"exit_code": code, "receipt": receipt, "windows_resume": None, "pm_receipt": None}
+    return {
+        "exit_code": code,
+        "receipt": receipt,
+        "windows_resume": None,
+        "pm_receipt": None,
+    }
 
 
-def _settle_after_commit(request: dict, result_path: Path, step: str, reason: str) -> int:
+def _settle_after_commit(
+    request: dict, result_path: Path, step: str, reason: str
+) -> int:
     """The tree already moved, so a failure here is owed work, never a failed update (C3, A6).
 
     Runs in the bootstrap interpreter (stdlib + the new tree) when dependency preparation failed or
@@ -311,20 +389,35 @@ def _settle_after_commit(request: dict, result_path: Path, step: str, reason: st
 
     try:
         arm_completion(Path(request["source"]))
-    except OSError as exc:  # the next launch still sees stale dependencies and syncs them
+    except (
+        OSError
+    ) as exc:  # the next launch still sees stale dependencies and syncs them
         print(f"  ⚠ Could not record the owed source-update tail: {exc}")
-    receipt = _read_terminal_receipt(request)  # a prepared child that finalized, then died
+    receipt = _read_terminal_receipt(
+        request
+    )  # a prepared child that finalized, then died
     if receipt is None:
         # A prepared child that died mid-tail persisted stages the parent's snapshot lacks.
         record = _running_record(request) or request["receipt"]
         _report_desktop_build_owed(request, record, f"{step} did not finish")
         _resume_receipt(record)
-        update_receipt.record_stage("deps" if step == "dependencies" else "build", "failed")
-        update_receipt.record_followup(step, reason, retry="dependencies not installed yet — the next launch retries"
-                                       if step == "dependencies" else "the next launch or `hermes update` retries it")
+        update_receipt.record_stage(
+            "deps" if step == "dependencies" else "build", "failed"
+        )
+        update_receipt.record_followup(
+            step,
+            reason,
+            retry="dependencies not installed yet — the next launch retries"
+            if step == "dependencies"
+            else "the next launch or `hermes update` retries it",
+        )
         if not _record_owed_user_action(request):
-            print(_owed_user_action(request))  # the completion child that would print it never ran
-        update_receipt.finalize_pending_update_receipt(0, f"{step} owed after the code was updated")
+            print(
+                _owed_user_action(request)
+            )  # the completion child that would print it never ran
+        update_receipt.finalize_pending_update_receipt(
+            0, f"{step} owed after the code was updated"
+        )
         receipt = _read_terminal_receipt(request)
     code = 0 if receipt is not None and receipt.get("outcome") == "success" else 1
     if code == 0:
@@ -351,14 +444,21 @@ def _prepare(request: dict, request_path: Path, result_path: Path) -> int:
 
         refused = _acquire_checkout(root)
         if refused is not None:
-            raise RuntimeError("could not join the update's checkout lock "
-                               f"({refused.reason or f'held by process {refused.pid}'})")
-    from hermes_cli.venv_sync import arm_completion, collect_superseded_generations, record_failed_sync
+            raise RuntimeError(
+                "could not join the update's checkout lock "
+                f"({refused.reason or f'held by process {refused.pid}'})"
+            )
+    from hermes_cli.venv_sync import (
+        arm_completion,
+        collect_superseded_generations,
+        record_failed_sync,
+    )
 
     # The foreign-owned-venv refusal runs in the parent BEFORE the swap (update_cmd_commit
     # .preflight_refusal); the tail was armed there too, so this re-arm is an idempotent backstop.
     arm_completion(root)
     from hermes_cli.gitlock import convert_treeless_checkout_first
+
     convert_treeless_checkout_first(root)
     with receipt.worker_context(update_id):
         try:
@@ -368,8 +468,12 @@ def _prepare(request: dict, request_path: Path, result_path: Path) -> int:
                 ensure_tools_for_sync()
                 # An update never fails because of a plugin: misfits are disabled and reported. A
                 # pre-PM tree that reached this code with no recorded selection carries its old venv.
-                pm.sync_venv(first_generation_selection(root), explicit=True, project_root=root,
-                             evict_incompatible_plugins=True)
+                pm.sync_venv(
+                    first_generation_selection(root),
+                    explicit=True,
+                    project_root=root,
+                    evict_incompatible_plugins=True,
+                )
             except Exception:
                 # As a launch's failed sync does: the previous generation stays selected, and the
                 # paused gateways may resume on it instead of waiting for a retry (#145470). Only
@@ -382,20 +486,40 @@ def _prepare(request: dict, request_path: Path, result_path: Path) -> int:
             _write_json(request_path, request)
     # -X utf8 like the bootstrap child: -I ignores PYTHONIOENCODING, and this child prints ✓/⚠
     # (the follow-up protocol) into the parent's pipe, whatever the console code page.
-    command = [str(project_python(root)),
-               "-I", "-S", "-u", "-X", "utf8", "-X", f"pycache_prefix={request['bytecode_cache']}",
-               str(root / "hermes_cli/update_completion.py"),
-               str(request_path), str(result_path), "--prepared"]
+    command = [
+        str(project_python(root)),
+        "-I",
+        "-S",
+        "-u",
+        "-X",
+        "utf8",
+        "-X",
+        f"pycache_prefix={request['bytecode_cache']}",
+        str(root / "hermes_cli/update_completion.py"),
+        str(request_path),
+        str(result_path),
+        "--prepared",
+    ]
     # A second interpreter is mandatory: PM may have selected a different Python
     # and dependency graph. No application maintenance runs in this bootstrap.
     from hermes_cli.update_lock import checkout_lock_fds
 
     # health: allow HX006 -- the prepared completion child is the update's build; it runs to the end
-    code = _exit_status(subprocess.call(command, cwd=root, env=activation_environment(root),
-                                        pass_fds=checkout_lock_fds(root)))
+    code = _exit_status(
+        subprocess.call(
+            command,
+            cwd=root,
+            env=activation_environment(root),
+            pass_fds=checkout_lock_fds(root),
+        )
+    )
     if not result_path.exists():
-        return _settle_after_commit(request, result_path, "completion",
-                                    f"the completion process exited {code} without a result")
+        return _settle_after_commit(
+            request,
+            result_path,
+            "completion",
+            f"the completion process exited {code} without a result",
+        )
     return code
 
 
@@ -413,15 +537,30 @@ def _complete_selected(request: dict) -> bool:
     from hermes_cli.update_inventory import RuntimeRecord, UpdatePlan
     from hermes_cli.update_launch_files import refresh_launch_files
     from hermes_cli.update_receipt import (
-        TAIL_FOLLOWUPS, record_build_stage, record_followup, record_skip, record_stage)
+        TAIL_FOLLOWUPS,
+        record_build_stage,
+        record_followup,
+        record_skip,
+        record_stage,
+    )
 
     root = Path(request["source"])
     main.PROJECT_ROOT = root
     complete = _record_owed_user_action(request)
     update_cmd_config._LAST_SIBLING_SNAPSHOTS = request["sibling_snapshots"]
     plan_data = request["plan"]
-    plan = None if plan_data is None else UpdatePlan(**{
-        **plan_data, "runtimes": [RuntimeRecord(**row) for row in plan_data.get("runtimes", [])]})
+    plan = (
+        None
+        if plan_data is None
+        else UpdatePlan(
+            **{
+                **plan_data,
+                "runtimes": [
+                    RuntimeRecord(**row) for row in plan_data.get("runtimes", [])
+                ],
+            }
+        )
+    )
     update_cmd._sweep_bytecode_after_update(request["branch"])
     # Launchers, products and post-build maintenance live in one place so an
     # install and an update cannot end in different states.
@@ -440,13 +579,21 @@ def _complete_selected(request: dict) -> bool:
 
     try:
         runtime_safe = complete_source_checkout(
-            root, desktop=request["desktop"], assume_yes=request["assume_yes"],
-            gateway_mode=request["gateway_mode"], pre_update_snapshot_id=request["snapshot_id"],
+            root,
+            desktop=request["desktop"],
+            assume_yes=request["assume_yes"],
+            gateway_mode=request["gateway_mode"],
+            pre_update_snapshot_id=request["snapshot_id"],
             pre_update_version=request["pre_update_version"],
             completion_message=request.get("completion_message"),
             announce=None if request.get("completion_message") else "\n✓ Code updated!",
-            followups=followups, after_dependencies=prepare_gateways)
-    except (Exception, SystemExit) as exc:  # health: allow BLE001 -- e.g. the shared update lock refused the tail
+            followups=followups,
+            after_dependencies=prepare_gateways,
+        )
+    except (
+        Exception,
+        SystemExit,
+    ) as exc:  # health: allow BLE001 -- e.g. the shared update lock refused the tail
         reason = str(exc) or type(exc).__name__
         # The tail's steps catch their own failures, so a raise here means the build never ran.
         _report_desktop_build_owed(request, None, "the source-update tail did not run")
@@ -458,6 +605,7 @@ def _complete_selected(request: dict) -> bool:
     record_build_stage(followups)
     if not tail_owed:
         from hermes_cli.venv_sync import clear_completion
+
         clear_completion(root)
     # systemctl's KillMode=mixed fallback can kill this whole cgroup. Publish the
     # gateway watcher's status BEFORE that operation: the code is committed, so it is 0 unless
@@ -467,13 +615,17 @@ def _complete_selected(request: dict) -> bool:
     if request.get("no_gateway_restart", False):
         record_skip("gateway_restart", "--no-gateway-restart: deferred, marker kept")
         record_stage("restart", "skipped")
-        print("→ Gateway restart deferred (--no-gateway-restart); restart gateways separately.")
+        print(
+            "→ Gateway restart deferred (--no-gateway-restart); restart gateways separately."
+        )
         return complete
     skip = update_cmd._fleet_restart_skip_reason(plan)
     if skip and update_cmd._pending_fleet_restart_needed():
         # A host already stamped "restarted" for this SHA whose fleet is still off the checkout
         # (a stale sibling, a failed resume) gets the restart again instead of a dead end.
-        print(f"  → Gateway restart not skipped ({skip}): gateways are still off the checkout code.")
+        print(
+            f"  → Gateway restart not skipped ({skip}): gateways are still off the checkout code."
+        )
         skip = None
     if skip:
         record_skip("gateway_restart", skip)
@@ -483,13 +635,23 @@ def _complete_selected(request: dict) -> bool:
     # This is a fresh interpreter: the gateways the pause left running with their restart pending ride
     # the request's token, so the fleet restart does not wait the full drain on them a second time.
     from hermes_cli.update_cmd_posix_pause import adopt_left_pending
+
     adopt_left_pending(request["windows_resume"])
-    restart = update_cmd._restart_gateway_fleet_after_update(plan, request["gateway_mode"])
-    record_stage("restart", "failed" if getattr(restart, "incomplete", False) else "success")
-    update_cmd._resume_windows_gateways_and_merge_outcome(restart, request["windows_resume"], request["gateway_mode"])
+    restart = update_cmd._restart_gateway_fleet_after_update(
+        plan, request["gateway_mode"]
+    )
+    record_stage(
+        "restart", "failed" if getattr(restart, "incomplete", False) else "success"
+    )
+    update_cmd._resume_windows_gateways_and_merge_outcome(
+        restart, request["windows_resume"], request["gateway_mode"]
+    )
     update_cmd._verify_fleet_after_update(
-        restart, _pre_update_plan=plan, _windows_gateway_resume=request["windows_resume"],
-        update_complete=bool(runtime_safe) and complete)
+        restart,
+        _pre_update_plan=plan,
+        _windows_gateway_resume=request["windows_resume"],
+        update_complete=bool(runtime_safe) and complete,
+    )
     return complete
 
 
@@ -505,17 +667,25 @@ def _resume_paused_before_build(request: dict) -> None:
     if not token or not token.get("resume_needed") or token.get("platform") != "posix":
         return
     from hermes_cli.update_cmd import _m
+
     try:  # A default plugin's dependency sync starts a new environment: land it before the gateways (#166693).
         from hermes_cli.default_plugins import install_and_record
         from hermes_cli.update_cmd_maint import _invalidate_live_plugin_catalog_caches
+
         _invalidate_live_plugin_catalog_caches()
         install_and_record()
     except Exception as exc:  # health: allow BLE001 -- never keeps the gateways stopped; maintenance retries it
-        print(f"  ⚠ Default plugin install before the gateway restart failed ({exc}); retrying after the build")
+        print(
+            f"  ⚠ Default plugin install before the gateway restart failed ({exc}); retrying after the build"
+        )
     try:
         _m()._resume_windows_gateways_after_update(token)
-    except Exception as exc:  # health: allow BLE001 -- retried (and recorded) after the build
-        print(f"  ⚠ Paused gateway restart incomplete ({exc}); retrying after the build")
+    except (
+        Exception
+    ) as exc:  # health: allow BLE001 -- retried (and recorded) after the build
+        print(
+            f"  ⚠ Paused gateway restart incomplete ({exc}); retrying after the build"
+        )
 
 
 class _ForwardedOutput:
@@ -536,8 +706,12 @@ def _report_unbuilt_desktop(request: dict) -> None:
     from hermes_cli import update_receipt
 
     current = update_receipt._current.get()
-    if current is not None:  # a finalized run got past the build (verification finalizes it)
-        _report_desktop_build_owed(request, current.data, "the source-update tail did not finish")
+    if (
+        current is not None
+    ):  # a finalized run got past the build (verification finalizes it)
+        _report_desktop_build_owed(
+            request, current.data, "the source-update tail did not finish"
+        )
 
 
 def _finish(request: dict, result_path: Path) -> int:
@@ -546,7 +720,9 @@ def _finish(request: dict, result_path: Path) -> int:
 
     _resume_receipt(request["receipt"])
     accept_worker_receipt(request.get("pm_receipt"), request["receipt"]["update_id"])
-    update_receipt.record_stage("deps", "success")  # only a completed PM preparation reaches --prepared
+    update_receipt.record_stage(
+        "deps", "success"
+    )  # only a completed PM preparation reaches --prepared
     code, reason = 0, "source update completion"
     try:
         if not _complete_selected(request):
@@ -559,36 +735,53 @@ def _finish(request: dict, result_path: Path) -> int:
     except SystemExit as exc:
         if exc.code not in (0, None):
             _report_unbuilt_desktop(request)
-            update_receipt.record_followup("completion", f"completion exited {exc.code}")
+            update_receipt.record_followup(
+                "completion", f"completion exited {exc.code}"
+            )
     except BaseException as exc:
         _report_unbuilt_desktop(request)
         update_receipt.record_followup("completion", f"{type(exc).__name__}: {exc}")
     finally:
         custody = sys.modules.get("hermes_cli.update_custody")
         refusal = custody.refusal_notice() if code and custody is not None else None
-        if refusal:  # m2: what stopped it, whatever error the refusal turned into downstream
+        if (
+            refusal
+        ):  # m2: what stopped it, whatever error the refusal turned into downstream
             print(refusal)
         # The new interpreter owns recovery too. The original parent's atexit
         # token is updated from the response; it acts only if this process dies.
         try:
             from hermes_cli.update_cmd import _resume_windows_gateways_after_update
+
             _resume_windows_gateways_after_update(request["windows_resume"])
         except Exception as exc:
-            update_receipt.owe_followup(request["receipt"]["update_id"], "windows_resume",
-                                        f"Windows gateway recovery failed: {exc}")
+            update_receipt.owe_followup(
+                request["receipt"]["update_id"],
+                "windows_resume",
+                f"Windows gateway recovery failed: {exc}",
+            )
         update_receipt.finalize_pending_update_receipt(code, reason)
         terminal_receipt = _read_terminal_receipt(request)
         if terminal_receipt and terminal_receipt.get("outcome") == "success":
             code = 0  # an interrupt that landed after verification closed the run (review regression 3)
         if code and request["gateway_mode"]:
             from hermes_cli.update_cmd import _write_gateway_update_exit_code
+
             _write_gateway_update_exit_code(False)
         if not terminal_receipt:
-            code = code or 1  # the parent settles a lost result (settle_lost_completion)
-        _write_json(result_path, {
-            "schema": 1, "update_id": request["receipt"]["update_id"], "exit_code": code,
-            "receipt": terminal_receipt, "windows_resume": request["windows_resume"],
-        })
+            code = (
+                code or 1
+            )  # the parent settles a lost result (settle_lost_completion)
+        _write_json(
+            result_path,
+            {
+                "schema": 1,
+                "update_id": request["receipt"]["update_id"],
+                "exit_code": code,
+                "receipt": terminal_receipt,
+                "windows_resume": request["windows_resume"],
+            },
+        )
     return code
 
 
@@ -598,7 +791,11 @@ def main() -> int:
     if request["schema"] != 1:
         raise ValueError("unsupported source completion request")
     # -I -S keeps the checkout off sys.path, so the install-root owner is run from its file.
-    root = Path(runpy.run_path(str(Path(__file__).with_name("_startup_fast.py")))["project_root_str"]())
+    root = Path(
+        runpy.run_path(str(Path(__file__).with_name("_startup_fast.py")))[
+            "project_root_str"
+        ]()
+    )
     if root != Path(request["source"]).resolve():
         raise ValueError("completion checkout does not match request")
     # -I deliberately ignores inherited PYTHONPATH during PM preparation.
@@ -611,6 +808,7 @@ def main() -> int:
         # Claim the selected generation's lease and process its .pth files only
         # after PM selection, before importing any application dependencies.
         from pm.environments import activate_dependencies
+
         activate_dependencies(root)
         return _finish(request, result_path)
     return _bootstrap(request, request_path, result_path)
@@ -623,13 +821,23 @@ def _bootstrap(request: dict, request_path: Path, result_path: Path) -> int:
     except KeyboardInterrupt:
         _resume_receipt(request["receipt"])
         from hermes_cli import update_receipt
+
         update_receipt.finalize_interrupted_update_receipt(
-            "KeyboardInterrupt: interrupted while installing dependencies", exit_code=130)
-        return _write_bootstrap_result(request, result_path, 130, _read_terminal_receipt(request))
-    except (Exception, SystemExit) as exc:  # health: allow BLE001 -- after the commit point nothing fails the update
+            "KeyboardInterrupt: interrupted while installing dependencies",
+            exit_code=130,
+        )
+        return _write_bootstrap_result(
+            request, result_path, 130, _read_terminal_receipt(request)
+        )
+    except (
+        Exception,
+        SystemExit,
+    ) as exc:  # health: allow BLE001 -- after the commit point nothing fails the update
         # The code is committed but its dependencies are not (A6): an owed follow-up, exit 0.
         # Paused Windows gateways stay the parent's to resume (it has the dependencies).
-        return _settle_after_commit(request, result_path, "dependencies", str(exc) or type(exc).__name__)
+        return _settle_after_commit(
+            request, result_path, "dependencies", str(exc) or type(exc).__name__
+        )
 
 
 if __name__ == "__main__":

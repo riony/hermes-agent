@@ -9,12 +9,16 @@ Fonts and fall back to the system sans when it is unreachable.
 The ``class="provider-btn"`` anchor is test-stable: the suite extracts its
 href to walk the OAuth flow.
 """
+
 from __future__ import annotations
 
 import html
 from urllib.parse import quote, urlencode
 
-from hermes_cli.dashboard_auth.registry import list_interactive_entries, list_session_providers
+from hermes_cli.dashboard_auth.registry import (
+    list_interactive_entries,
+    list_session_providers,
+)
 
 # Single curly braces are ``str.format`` placeholders; CSS curlies are doubled.
 _LOGIN_HTML_TEMPLATE = """\
@@ -348,8 +352,7 @@ _NOTICE_HTML_TEMPLATE = """\
 def _render_notice_html(*, title: str, heading: str, body: str) -> str:
     """Render a notice-only page in the login design system (literal CSS braces, no ``str.format``)."""
     return (
-        _NOTICE_HTML_TEMPLATE
-        .replace("{title}", title)
+        _NOTICE_HTML_TEMPLATE.replace("{title}", title)
         .replace("{heading}", heading)
         .replace("{body}", body)
     )
@@ -413,7 +416,11 @@ _PRIVATE_DASHBOARD_LAUNCH_HTML = _render_notice_html(
 
 def render_private_launch_html(surface: str = "webapp") -> str:
     """Return the notice-only HTML for ``GET /login`` on a loopback Webapp or dashboard."""
-    return _PRIVATE_DASHBOARD_LAUNCH_HTML if surface == "dashboard" else _PRIVATE_LAUNCH_HTML
+    return (
+        _PRIVATE_DASHBOARD_LAUNCH_HTML
+        if surface == "dashboard"
+        else _PRIVATE_LAUNCH_HTML
+    )
 
 
 # A repeat of a native sign-in's completed ``/auth/callback`` (``completed_callbacks``): the browser
@@ -509,31 +516,39 @@ def render_login_html(*, next_path: str = "", prefix: str = "") -> str:
         return _EMPTY_HTML
     # URL-encode then HTML-escape, matching the gate's ``_safe_next_target``
     # shape so a round-tripped value is byte-identical.
-    next_qs = f"&next={html.escape(quote(next_path, safe=''), quote=True)}" if next_path else ""
-    interactive = list_interactive_entries()  # named by registry key, never a re-read of ``p.name``
+    next_qs = (
+        f"&next={html.escape(quote(next_path, safe=''), quote=True)}"
+        if next_path
+        else ""
+    )
+    interactive = (
+        list_interactive_entries()
+    )  # named by registry key, never a re-read of ``p.name``
     if not interactive:
         # A deployment authenticated by a provisioned credential (e.g. the
         # session-token provider): there is nothing to click. Say so instead of
         # rendering a page with no sign-in options.
         names = ", ".join(html.escape(p.display_name) for p in providers)
         # str.replace, not str.format: the template's CSS braces are literal.
-        return (_TOKEN_MODE_HTML
-                .replace("{provider_names}", names)
-                .replace("{note}",
-                         "Clients authenticate with the deployment&rsquo;s provisioned "
-                         "credential (<code>Authorization: Bearer</code>, or "
-                         "<code>?token=</code> on the /api/ws upgrade) &mdash; e.g. Hermes "
-                         "Desktop&rsquo;s &ldquo;Session token&rdquo; remote-gateway field. "
-                         "There is no browser sign-in flow."))
+        return _TOKEN_MODE_HTML.replace("{provider_names}", names).replace(
+            "{note}",
+            "Clients authenticate with the deployment&rsquo;s provisioned "
+            "credential (<code>Authorization: Bearer</code>, or "
+            "<code>?token=</code> on the /api/ws upgrade) &mdash; e.g. Hermes "
+            "Desktop&rsquo;s &ldquo;Session token&rdquo; remote-gateway field. "
+            "There is no browser sign-in flow.",
+        )
     buttons = [
         _render_password_form(name, p, next_path, prefix=prefix)
-        if getattr(p, "supports_password", False) else
-        f'      <a class="provider-btn" '
+        if getattr(p, "supports_password", False)
+        else f'      <a class="provider-btn" '
         f'href="{prefix}/auth/login?provider={html.escape(name, quote=True)}{next_qs}">'
-        f'Sign in with {html.escape(p.display_name)}</a>'
+        f"Sign in with {html.escape(p.display_name)}</a>"
         for name, p in interactive
     ]
-    needs_password_script = any(getattr(p, "supports_password", False) for _, p in interactive)
+    needs_password_script = any(
+        getattr(p, "supports_password", False) for _, p in interactive
+    )
     html_out = _LOGIN_HTML_TEMPLATE.format(
         provider_buttons="\n".join(buttons),
         password_script=_PASSWORD_FORM_SCRIPT if needs_password_script else "",
@@ -559,9 +574,15 @@ def _apply_proxy_prefix(html_out: str, prefix: str) -> str:
 
 
 def render_native_provider_choice_html(
-        *, providers, authorize_path: str, code_challenge: str,
-        code_challenge_method: str, redirect_uri: str, state: str,
-        prefix: str = "") -> str:
+    *,
+    providers,
+    authorize_path: str,
+    code_challenge: str,
+    code_challenge_method: str,
+    redirect_uri: str,
+    state: str,
+    prefix: str = "",
+) -> str:
     """Provider picker for a native authorize request with more than one interactive provider.
 
     Every link re-enters ``/auth/native/authorize`` with the SAME desktop PKCE inputs plus an
@@ -571,23 +592,34 @@ def render_native_provider_choice_html(
     (from ``X-Forwarded-Prefix``) marks the page so it works behind
     a reverse-proxy sub-path; the buttons' ``authorize_path`` is already prefixed by the caller.
     """
-    common = {"code_challenge": code_challenge, "code_challenge_method": code_challenge_method,
-              "redirect_uri": redirect_uri, "state": state}
+    common = {
+        "code_challenge": code_challenge,
+        "code_challenge_method": code_challenge_method,
+        "redirect_uri": redirect_uri,
+        "state": state,
+    }
     buttons = []
     for name, p in providers:
-        href = html.escape(f"{authorize_path}?{urlencode({**common, 'provider': name})}",
-                           quote=True)
-        buttons.append(f'      <a class="provider-btn" href="{href}">'
-                       f'Sign in with {html.escape(p.display_name)}</a>')
+        href = html.escape(
+            f"{authorize_path}?{urlencode({**common, 'provider': name})}", quote=True
+        )
+        buttons.append(
+            f'      <a class="provider-btn" href="{href}">'
+            f"Sign in with {html.escape(p.display_name)}</a>"
+        )
     if not buttons:
         return _EMPTY_HTML
     return _apply_proxy_prefix(
         _LOGIN_HTML_TEMPLATE.format(
-            provider_buttons="\n".join(buttons), password_script=""),
-        prefix)
+            provider_buttons="\n".join(buttons), password_script=""
+        ),
+        prefix,
+    )
 
 
-def _render_password_form(name: str, provider, next_path: str, *, prefix: str = "") -> str:
+def _render_password_form(
+    name: str, provider, next_path: str, *, prefix: str = ""
+) -> str:
     """Username/password form for a ``supports_password`` provider.
 
     ``next_path`` rides in a hidden field (already validated by the caller,
@@ -611,13 +643,13 @@ def _render_password_form(name: str, provider, next_path: str, *, prefix: str = 
         f'          <input class="field-input" type="text" name="username" '
         f'autocomplete="username" autocapitalize="none" '
         f'autocorrect="off" spellcheck="false" required>\n'
-        f'        </label>\n'
+        f"        </label>\n"
         f'        <label class="field">\n'
         f'          <span class="field-label">Password</span>\n'
         f'          <input class="field-input" type="password" name="password" '
         f'autocomplete="current-password" required>\n'
-        f'        </label>\n'
+        f"        </label>\n"
         f'        <div class="form-error" role="alert" hidden></div>\n'
         f'        <button class="provider-btn" type="submit">Sign in</button>\n'
-        f'      </form>'
+        f"      </form>"
     )

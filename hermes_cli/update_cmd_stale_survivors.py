@@ -33,7 +33,9 @@ def _expected_exec_start(unit_path) -> list[str]:
 
     if (account := installed_unit_account(unit_path)) is None:
         raise ValueError(f"{unit_path}: its [Service] User= could not be read")
-    return systemd_exec_start_argv(generate_systemd_unit(system=True, run_as_user=account))
+    return systemd_exec_start_argv(
+        generate_systemd_unit(system=True, run_as_user=account)
+    )
 
 
 def stale_system_unit_home(svc_name: str, scope: str) -> str | None:
@@ -46,9 +48,14 @@ def stale_system_unit_home(svc_name: str, scope: str) -> str | None:
     launch_home = os.environ.get("HERMES_HOME")
     try:
         return _stale_own_system_unit_home(svc_name)
-    except Exception:  # advisory: one unreadable unit must not abort the rest of the fleet restart
-        logger.warning("Could not compare %s with the generated unit; restarting it as before",
-                       svc_name, exc_info=True)
+    except (
+        Exception
+    ):  # advisory: one unreadable unit must not abort the rest of the fleet restart
+        logger.warning(
+            "Could not compare %s with the generated unit; restarting it as before",
+            svc_name,
+            exc_info=True,
+        )
         return None
     finally:
         if launch_home is None:
@@ -58,7 +65,11 @@ def stale_system_unit_home(svc_name: str, scope: str) -> str | None:
 
 
 def _stale_own_system_unit_home(svc_name: str) -> str | None:
-    from hermes_cli.gateway import get_service_name, get_systemd_unit_path, systemd_unit_is_current
+    from hermes_cli.gateway import (
+        get_service_name,
+        get_systemd_unit_path,
+        systemd_unit_is_current,
+    )
     from hermes_cli.update_cmd_commit import past_commit_point
     from hermes_cli.update_fleet_scope import _definition_command
 
@@ -98,7 +109,9 @@ def _in_left_running_unit(pid: int, units) -> bool:
     cgroup = _pid_cgroup(pid)
     if cgroup is None:
         return True
-    return "/user@" not in cgroup and any(f"{unit}.service" in cgroup.split("/") for unit in units)
+    return "/user@" not in cgroup and any(
+        f"{unit}.service" in cgroup.split("/") for unit in units
+    )
 
 
 def stale_fleet_survivor_pids(fleet: list, already_signalled: set) -> list[int]:
@@ -106,12 +119,19 @@ def stale_fleet_survivor_pids(fleet: list, already_signalled: set) -> list[int]:
     pids: list[int] = []
     for row in fleet or []:
         pid = row.get("pid") if isinstance(row, dict) else None
-        if row.get("state") == "stale" and isinstance(pid, int) and pid > 0 and pid not in already_signalled:
+        if (
+            row.get("state") == "stale"
+            and isinstance(pid, int)
+            and pid > 0
+            and pid not in already_signalled
+        ):
             pids.append(pid)
     return pids
 
 
-def signal_stale_fleet_survivors(fleet: list, restart, drain_budget: float) -> list[int]:
+def signal_stale_fleet_survivors(
+    fleet: list, restart, drain_budget: float
+) -> list[int]:
     """Drain-first restart every proven-stale gateway, skipping those in a unit the restart phase
     left running on purpose (or whose cgroup cannot be read while such a unit exists); returns the
     PIDs signalled.
@@ -119,21 +139,35 @@ def signal_stale_fleet_survivors(fleet: list, restart, drain_budget: float) -> l
     Bookkeeping lands in ``restart.killed_pids`` so the receipt and the survivor sweep see them.
     Never raises: verification must still finalize the receipt (with an owed restart).
     """
-    from hermes_cli.update_cmd_fleet import _drain_or_signal_gateway_for_update, _restart_left_pending, _signalled_identity
+    from hermes_cli.update_cmd_fleet import (
+        _drain_or_signal_gateway_for_update,
+        _restart_left_pending,
+        _signalled_identity,
+    )
 
     left_running = restart.left_running_units
-    pids = [pid for pid in stale_fleet_survivor_pids(fleet, set(restart.killed_pids))
-            if not _in_left_running_unit(pid, left_running)]
+    pids = [
+        pid
+        for pid in stale_fleet_survivor_pids(fleet, set(restart.killed_pids))
+        if not _in_left_running_unit(pid, left_running)
+    ]
     if not pids:
         return []
     try:
         from hermes_cli.gateway import _get_service_pids
+
         service_pids = set(_get_service_pids(all_profiles=True))
     except Exception:
         service_pids = set()
-    labels = {row.get("pid"): str(row.get("profile") or "gateway") for row in fleet if isinstance(row, dict)}
+    labels = {
+        row.get("pid"): str(row.get("profile") or "gateway")
+        for row in fleet
+        if isinstance(row, dict)
+    }
     print()
-    print(f"  ⚠ {len(pids)} gateway process(es) still run the pre-update code — requesting a restart")
+    print(
+        f"  ⚠ {len(pids)} gateway process(es) still run the pre-update code — requesting a restart"
+    )
     signalled: list[int] = []
     manual: list[int] = []
     for pid in pids:
@@ -147,7 +181,9 @@ def signal_stale_fleet_survivors(fleet: list, restart, drain_budget: float) -> l
                     manual.append(pid)
             else:
                 # Still running live work past the wait: it restarts itself once idle; never stopped.
-                _restart_left_pending(pid, label, None, born, supervised=pid in service_pids)
+                _restart_left_pending(
+                    pid, label, None, born, supervised=pid in service_pids
+                )
         except Exception as exc:
             logger.warning("Could not signal stale gateway PID %s: %s", pid, exc)
             print(f"  ⚠ {label}: could not be signalled ({exc}) — restart it by hand")
@@ -157,7 +193,9 @@ def signal_stale_fleet_survivors(fleet: list, restart, drain_budget: float) -> l
         stopped = getattr(restart, "stopped_unmapped_pids", None)
         if isinstance(stopped, set):
             stopped.update(manual)
-        print(f"  → Stopped {len(manual)} manual gateway process(es) that had no supervisor to respawn them")
+        print(
+            f"  → Stopped {len(manual)} manual gateway process(es) that had no supervisor to respawn them"
+        )
         print("    Restart manually: hermes gateway run")
         if len(manual) > 1:
             print("    (or: hermes -p <profile> gateway run  for each profile)")

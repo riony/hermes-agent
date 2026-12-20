@@ -66,7 +66,12 @@ def _resolve_rename_source(raw_path: str, *, policy: ManagedFilesPolicy) -> Path
     if not isinstance(raw_path, str):
         raise HTTPException(status_code=400, detail="Invalid path")
     raw = raw_path
-    if not raw or not raw.strip() or "\x00" in raw or raw.lstrip().lower().startswith("file:"):
+    if (
+        not raw
+        or not raw.strip()
+        or "\x00" in raw
+        or raw.lstrip().lower().startswith("file:")
+    ):
         raise HTTPException(status_code=400, detail="Invalid path")
     if get_nt_namespace_error(raw, verb="Rename"):
         raise HTTPException(status_code=400, detail="Invalid path")
@@ -74,16 +79,25 @@ def _resolve_rename_source(raw_path: str, *, policy: ManagedFilesPolicy) -> Path
         raise HTTPException(status_code=400, detail="Invalid path")
 
     candidate = Path(raw)
-    if not candidate.is_absolute() or candidate == candidate.parent or not candidate.name:
+    if (
+        not candidate.is_absolute()
+        or candidate == candidate.parent
+        or not candidate.name
+    ):
         raise HTTPException(status_code=400, detail="Invalid path")
 
     parent = candidate.parent
     probe = parent
     while probe != probe.parent:
         if is_junction(probe):
-            raise HTTPException(status_code=400, detail="Cannot rename through a junction directory")
+            raise HTTPException(
+                status_code=400, detail="Cannot rename through a junction directory"
+            )
         if probe.is_symlink():
-            raise HTTPException(status_code=400, detail="Cannot rename through a symbolic-link directory")
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot rename through a symbolic-link directory",
+            )
         probe = probe.parent
 
     if not parent.exists():
@@ -94,13 +108,19 @@ def _resolve_rename_source(raw_path: str, *, policy: ManagedFilesPolicy) -> Path
     target = parent.resolve() / candidate.name
     if policy.locked_root is not None:
         if not _path_is_under(policy.locked_root, target):
-            raise HTTPException(status_code=403, detail="Path is outside allowed workspace")
+            raise HTTPException(
+                status_code=403, detail="Path is outside allowed workspace"
+            )
         if target == policy.locked_root:
-            raise HTTPException(status_code=400, detail="Refusing to rename a protected directory")
+            raise HTTPException(
+                status_code=400, detail="Refusing to rename a protected directory"
+            )
     return target
 
 
-def _protected_roots(profile_home: Optional[Path], policy: ManagedFilesPolicy) -> list[Path]:
+def _protected_roots(
+    profile_home: Optional[Path], policy: ManagedFilesPolicy
+) -> list[Path]:
     roots: list[Path] = []
     candidates = [Path.home(), get_hermes_home(), get_default_hermes_root()]
     if profile_home is not None:
@@ -119,10 +139,14 @@ def _protected_roots(profile_home: Optional[Path], policy: ManagedFilesPolicy) -
 
 def _check_protected_root(path: Path, roots: list[Path]) -> None:
     if path == path.parent:
-        raise HTTPException(status_code=400, detail="Refusing to rename a protected directory")
+        raise HTTPException(
+            status_code=400, detail="Refusing to rename a protected directory"
+        )
     for root in roots:
         if path == root or _path_is_under(path, root):
-            raise HTTPException(status_code=400, detail="Refusing to rename a protected directory")
+            raise HTTPException(
+                status_code=400, detail="Refusing to rename a protected directory"
+            )
 
 
 def _check_locked_symlink_target(path: Path, locked_root: Optional[Path]) -> None:
@@ -131,9 +155,15 @@ def _check_locked_symlink_target(path: Path, locked_root: Optional[Path]) -> Non
     try:
         resolved = path.resolve(strict=False)
     except (OSError, RuntimeError):
-        raise HTTPException(status_code=403, detail="Refusing to rename symbolic link escaping allowed workspace")
+        raise HTTPException(
+            status_code=403,
+            detail="Refusing to rename symbolic link escaping allowed workspace",
+        )
     if not _path_is_under(locked_root, resolved):
-        raise HTTPException(status_code=403, detail="Refusing to rename symbolic link escaping allowed workspace")
+        raise HTTPException(
+            status_code=403,
+            detail="Refusing to rename symbolic link escaping allowed workspace",
+        )
 
 
 def _collect_footprint(target: Path) -> list[Path]:
@@ -144,12 +174,17 @@ def _collect_footprint(target: Path) -> list[Path]:
     def _on_walk_error(exc: OSError) -> None:
         raise _map_rename_oserror(exc) from exc
 
-    for root, dirnames, filenames in os.walk(target, topdown=True, followlinks=False, onerror=_on_walk_error):
+    for root, dirnames, filenames in os.walk(
+        target, topdown=True, followlinks=False, onerror=_on_walk_error
+    ):
         root_path = Path(root)
         for name in (*dirnames, *filenames):
             entries.append(root_path / name)
             if len(entries) > _MAX_FOOTPRINT_ENTRIES:
-                raise HTTPException(status_code=400, detail="Directory is too large to validate for rename")
+                raise HTTPException(
+                    status_code=400,
+                    detail="Directory is too large to validate for rename",
+                )
         # Never descend into a Windows junction subdirectory during footprint traversal.
         dirnames[:] = [d for d in dirnames if not is_junction(root_path / d)]
     return entries
@@ -163,15 +198,27 @@ def _check_policy_on_path(
 ) -> None:
     _check_locked_symlink_target(path, locked_root)
     refuse_sensitive_write(path, str(path))
-    if get_write_denied_error(str(path), entry=True) or is_write_approval_required(str(path)):
-        raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+    if get_write_denied_error(str(path), entry=True) or is_write_approval_required(
+        str(path)
+    ):
+        raise HTTPException(
+            status_code=403, detail="Access to sensitive files is not allowed"
+        )
 
 
-def _try_linux_renameat2(src_b: bytes, dst_b: bytes, source: Path, destination: Path) -> bool:
+def _try_linux_renameat2(
+    src_b: bytes, dst_b: bytes, source: Path, destination: Path
+) -> bool:
     libc = ctypes.CDLL(None, use_errno=True)
     renameat2 = getattr(libc, "renameat2", None)
     if renameat2 is not None:
-        renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        renameat2.argtypes = [
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_uint,
+        ]
         renameat2.restype = ctypes.c_int
         ctypes.set_errno(0)
         rc = renameat2(_AT_FDCWD, src_b, _AT_FDCWD, dst_b, _RENAME_NOREPLACE)
@@ -213,7 +260,9 @@ def _rename_noreplace(source: Path, destination: Path) -> None:
     src_b = os.fsencode(source)
     dst_b = os.fsencode(destination)
 
-    if sys.platform.startswith("linux") and _try_linux_renameat2(src_b, dst_b, source, destination):
+    if sys.platform.startswith("linux") and _try_linux_renameat2(
+        src_b, dst_b, source, destination
+    ):
         return
 
     if sys.platform == "darwin":
@@ -228,32 +277,55 @@ def _rename_noreplace(source: Path, destination: Path) -> None:
                 return
             err = ctypes.get_errno()
             if err not in (errno.ENOSYS, errno.ENOTSUP):
-                raise OSError(err, os.strerror(err), str(source), None, str(destination))
+                raise OSError(
+                    err, os.strerror(err), str(source), None, str(destination)
+                )
 
     # Fail closed for every entry type (files, symlinks, directories) when no atomic
     # no-replace rename primitive is available: link+unlink can unlink a concurrently
     # saved replacement at source, and lexists+rename can clobber a concurrent destination.
     not_sup = getattr(errno, "ENOTSUP", errno.EOPNOTSUPP)
-    raise AtomicRenameUnsupportedError(not_sup, "Atomic rename is not supported on this filesystem", str(source))
+    raise AtomicRenameUnsupportedError(
+        not_sup, "Atomic rename is not supported on this filesystem", str(source)
+    )
 
 
 def _map_rename_oserror(exc: OSError) -> HTTPException:
-    if isinstance(exc, FileExistsError) or exc.errno in (errno.EEXIST, errno.ENOTEMPTY, errno.ENOTDIR, errno.EISDIR):
+    if isinstance(exc, FileExistsError) or exc.errno in (
+        errno.EEXIST,
+        errno.ENOTEMPTY,
+        errno.ENOTDIR,
+        errno.EISDIR,
+    ):
         return HTTPException(status_code=409, detail="Path already exists")
     if exc.errno in (errno.EXDEV, errno.EBUSY):
-        return HTTPException(status_code=409, detail=exc.strerror or "Could not rename path")
+        return HTTPException(
+            status_code=409, detail=exc.strerror or "Could not rename path"
+        )
     if isinstance(exc, FileNotFoundError) or exc.errno == errno.ENOENT:
         return HTTPException(status_code=404, detail="Path not found")
     if isinstance(exc, PermissionError) or exc.errno in (errno.EACCES, errno.EPERM):
         return HTTPException(status_code=403, detail="Permission denied")
-    if exc.errno in {getattr(errno, "ENOTSUP", -1), getattr(errno, "EOPNOTSUPP", -1), errno.ENOSYS}:
-        raise AtomicRenameUnsupportedError(exc.errno, exc.strerror or "Atomic rename is not supported on this filesystem") from exc
-    return HTTPException(status_code=400, detail=exc.strerror or str(exc) or "Could not rename path")
+    if exc.errno in {
+        getattr(errno, "ENOTSUP", -1),
+        getattr(errno, "EOPNOTSUPP", -1),
+        errno.ENOSYS,
+    }:
+        raise AtomicRenameUnsupportedError(
+            exc.errno,
+            exc.strerror or "Atomic rename is not supported on this filesystem",
+        ) from exc
+    return HTTPException(
+        status_code=400, detail=exc.strerror or str(exc) or "Could not rename path"
+    )
 
 
 def _is_case_only_same_entry(source: Path, destination: Path) -> bool:
     """True when *destination* aliases *source* solely by case folding on a case-insensitive filesystem."""
-    if source.name == destination.name or source.name.casefold() != destination.name.casefold():
+    if (
+        source.name == destination.name
+        or source.name.casefold() != destination.name.casefold()
+    ):
         return False
     try:
         entries = os.listdir(source.parent)
@@ -280,7 +352,9 @@ def rename_local(
     source = _resolve_rename_source(raw_path, policy=policy)
     destination = source.parent / name
 
-    if policy.locked_root is not None and not _path_is_under(policy.locked_root, destination):
+    if policy.locked_root is not None and not _path_is_under(
+        policy.locked_root, destination
+    ):
         raise HTTPException(status_code=403, detail="Path is outside allowed workspace")
 
     roots = _protected_roots(profile_home, policy)
@@ -292,12 +366,26 @@ def rename_local(
 
     footprint = _collect_footprint(source)
     for entry in footprint:
-        _check_policy_on_path(entry, refuse_sensitive_write=refuse_sensitive_write, locked_root=policy.locked_root)
-        mapped = destination if os.fspath(entry) == os.fspath(source) else destination / entry.relative_to(source)
-        _check_policy_on_path(mapped, refuse_sensitive_write=refuse_sensitive_write, locked_root=policy.locked_root)
+        _check_policy_on_path(
+            entry,
+            refuse_sensitive_write=refuse_sensitive_write,
+            locked_root=policy.locked_root,
+        )
+        mapped = (
+            destination
+            if os.fspath(entry) == os.fspath(source)
+            else destination / entry.relative_to(source)
+        )
+        _check_policy_on_path(
+            mapped,
+            refuse_sensitive_write=refuse_sensitive_write,
+            locked_root=policy.locked_root,
+        )
 
     exact_same_spelling = source.name == name
-    case_only_same_entry = not exact_same_spelling and _is_case_only_same_entry(source, destination)
+    case_only_same_entry = not exact_same_spelling and _is_case_only_same_entry(
+        source, destination
+    )
 
     lock_targets = [*footprint]
     if not exact_same_spelling and not case_only_same_entry:

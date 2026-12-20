@@ -34,8 +34,14 @@ def refresh_launch_files() -> None:
     try:
         refreshers = _refreshers()
         scope = update_scope_homes() if refreshers else set()
-        homes = [(p, h) for p, h in _profile_homes() if h.resolve() in scope] if refreshers else []
-    except Exception as exc:  # health: allow BLE001 -- reported as a follow-up, never fails the update
+        homes = (
+            [(p, h) for p, h in _profile_homes() if h.resolve() in scope]
+            if refreshers
+            else []
+        )
+    except (
+        Exception
+    ) as exc:  # health: allow BLE001 -- reported as a follow-up, never fails the update
         record_followup(FOLLOWUP_STEP, f"{type(exc).__name__}: {exc}", retry=_RETRY)
         return
     for profile, home in homes:
@@ -44,25 +50,40 @@ def refresh_launch_files() -> None:
             try:
                 if _owned_by_this_checkout(kind):
                     refresh()
-            except (Exception, ConfigBackendUnavailable) as exc:  # health: allow BLE001 -- one file never blocks the others
-                record_followup(FOLLOWUP_STEP, f"{kind} for profile {profile}: {exc}", retry=_RETRY)
+            except (
+                Exception,
+                ConfigBackendUnavailable,
+            ) as exc:  # health: allow BLE001 -- one file never blocks the others
+                record_followup(
+                    FOLLOWUP_STEP, f"{kind} for profile {profile}: {exc}", retry=_RETRY
+                )
             finally:
                 reset_hermes_home_override(token)
-    if any(kind == "systemd user unit" for kind, _ in refreshers) and os.geteuid() == 0:  # windows-footgun: ok — systemd hosts only
+    if (
+        any(kind == "systemd user unit" for kind, _ in refreshers) and os.geteuid() == 0
+    ):  # windows-footgun: ok — systemd hosts only
         try:
             _refresh_systemd_system_unit()
-        except (Exception, ConfigBackendUnavailable) as exc:  # health: allow BLE001 -- reported as a follow-up, never fails the update
+        except (
+            Exception,
+            ConfigBackendUnavailable,
+        ) as exc:  # health: allow BLE001 -- reported as a follow-up, never fails the update
             record_followup(FOLLOWUP_STEP, f"systemd system unit: {exc}", retry=_RETRY)
 
 
 def _owned_by_this_checkout(kind: str) -> bool:
     """False (with the left-alone notice) when the active home's definition launches another checkout."""
     from hermes_cli import gateway
-    from hermes_cli.update_fleet_scope import announce_skipped_runtime, definition_foreign_checkout
+    from hermes_cli.update_fleet_scope import (
+        announce_skipped_runtime,
+        definition_foreign_checkout,
+    )
 
-    paths = {"systemd user unit": lambda: gateway.get_systemd_unit_path(system=False),
-             "systemd system unit": lambda: gateway.get_systemd_unit_path(system=True),
-             "launchd plist": gateway.get_launchd_plist_path}
+    paths = {
+        "systemd user unit": lambda: gateway.get_systemd_unit_path(system=False),
+        "systemd system unit": lambda: gateway.get_systemd_unit_path(system=True),
+        "launchd plist": gateway.get_launchd_plist_path,
+    }
     if kind not in paths:
         return True
     path = paths[kind]()
@@ -104,7 +125,9 @@ def _refreshers():
 def _refresh_systemd_user_unit() -> None:
     from hermes_cli.gateway import refresh_systemd_unit_if_needed
 
-    refresh_systemd_unit_if_needed(system=False)  # rewrites only a stale unit, then daemon-reloads
+    refresh_systemd_unit_if_needed(
+        system=False
+    )  # rewrites only a stale unit, then daemon-reloads
 
 
 def _refresh_unloaded_launchd_plist() -> None:

@@ -15,19 +15,51 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
-from hermes_cli.plugins_settings.fields import _manifest_config_schema, plugin_settings_fields, save_plugin_settings
+from hermes_cli.plugins_settings.fields import (
+    _manifest_config_schema,
+    plugin_settings_fields,
+    save_plugin_settings,
+)
 
 _UNCHANGED = object()
 # Same words and spellings as the Desktop form's ``humanizeSettingKey`` (plugin-settings-form.tsx), so a
 # key reads the same on both surfaces.
-_KEY_ACRONYMS = frozenset({"ai", "api", "cpu", "css", "dns", "gpu", "html", "http", "https", "id", "ip", "json",
-                           "llm", "mcp", "oauth", "sql", "ssh", "ssl", "tls", "tts", "ui", "uri", "url", "xml"})
+_KEY_ACRONYMS = frozenset(
+    {
+        "ai",
+        "api",
+        "cpu",
+        "css",
+        "dns",
+        "gpu",
+        "html",
+        "http",
+        "https",
+        "id",
+        "ip",
+        "json",
+        "llm",
+        "mcp",
+        "oauth",
+        "sql",
+        "ssh",
+        "ssl",
+        "tls",
+        "tts",
+        "ui",
+        "uri",
+        "url",
+        "xml",
+    }
+)
 _ACRONYM_SPELLING = {"ids": "IDs", "oauth": "OAuth", "urls": "URLs"}
 
 
 def humanize_key(key: str) -> str:
     """``maps_api_key`` → "Maps API key", ``webhookURL`` → "Webhook URL"."""
-    spaced = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", key))
+    spaced = re.sub(
+        r"([A-Z]+)([A-Z][a-z])", r"\1 \2", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", key)
+    )
     words = [w for w in re.split(r"[\s_.\-/]+", spaced) if w]
 
     def _word(index: int, word: str) -> str:
@@ -37,26 +69,43 @@ def humanize_key(key: str) -> str:
         if lower in _KEY_ACRONYMS:
             return lower.upper()
         return lower.capitalize() if index == 0 else lower
+
     return " ".join(_word(i, w) for i, w in enumerate(words))
 
 
-def _env_fields(manifest: Mapping[str, Any], declared: set[str]) -> list[dict[str, Any]]:
+def _env_fields(
+    manifest: Mapping[str, Any], declared: set[str]
+) -> list[dict[str, Any]]:
     """``requires_env`` entries as fields (skipping names a ``secret`` setting already covers). Masking
     uses the platform setup's own rule (``password``/``secret``, or a token-shaped name)."""
     from hermes_cli.config import _platform_manifest_env_entries, get_env_value
+
     out = []
-    for name, is_secret, spec in _platform_manifest_env_entries(dict(manifest), optional=False):
+    for name, is_secret, spec in _platform_manifest_env_entries(
+        dict(manifest), optional=False
+    ):
         if name in declared:
             continue
         current = get_env_value(name)
-        out.append({"key": name, "type": "env", "label": name, "env": name,
-                    "description": str(spec.get("description") or ""), "url": str(spec.get("url") or ""),
-                    "masked": is_secret, "has_value": bool(current),
-                    "value": None if is_secret else current})
+        out.append(
+            {
+                "key": name,
+                "type": "env",
+                "label": name,
+                "env": name,
+                "description": str(spec.get("description") or ""),
+                "url": str(spec.get("url") or ""),
+                "masked": is_secret,
+                "has_value": bool(current),
+                "value": None if is_secret else current,
+            }
+        )
     return out
 
 
-def collect_fields(plugin_id: str, plugin_dir: Optional[Path], manifest: Mapping[str, Any]) -> list[dict[str, Any]]:
+def collect_fields(
+    plugin_id: str, plugin_dir: Optional[Path], manifest: Mapping[str, Any]
+) -> list[dict[str, Any]]:
     """Every field the editor shows: schema settings first, then the plugin's env variables."""
     fields = plugin_settings_fields(plugin_id, plugin_dir)
     for field in fields:
@@ -98,6 +147,7 @@ def _print_field_help(field: Mapping[str, Any]) -> None:
 
 def _ask_text(question: str, current: str) -> Any:
     from hermes_cli.cli_output import line_input
+
     hint = f" [{current}]" if current else ""
     try:
         raw = line_input(f"  {question}{hint} (Enter keeps it): ").strip()
@@ -113,20 +163,30 @@ def _edit_string(field, spec) -> Any:
 
 
 def _edit_number(field, spec) -> Any:
-    raw = _ask_text("New number", display_value(field) if field.get("value") is not None else "")
+    raw = _ask_text(
+        "New number", display_value(field) if field.get("value") is not None else ""
+    )
     if raw is _UNCHANGED:
         return raw
     integer = str(spec.get("type") or "").lower() in ("int", "integer")
     try:
         return int(raw) if integer or not any(c in raw for c in ".eE") else float(raw)
     except ValueError:
-        raise ValueError(f"'{raw}' is not {'a whole number' if integer else 'a number'}") from None
+        raise ValueError(
+            f"'{raw}' is not {'a whole number' if integer else 'a number'}"
+        ) from None
 
 
 def _pick(field, labels: list[Any], selected: int) -> Optional[int]:
     from hermes_cli.curses_ui import curses_radiolist
-    idx = curses_radiolist(field["label"], labels, selected=selected, cancel_returns=-1,
-                           description=field.get("description") or None)
+
+    idx = curses_radiolist(
+        field["label"],
+        labels,
+        selected=selected,
+        cancel_returns=-1,
+        description=field.get("description") or None,
+    )
     return None if idx < 0 else idx
 
 
@@ -146,30 +206,43 @@ def parse_json_value(raw: str) -> Any:
     """A list/mapping typed as JSON or YAML, restricted to JSON values (an unquoted YAML date or
     timestamp would save, then break every later listing)."""
     import hermes_yaml
+
     try:
         value = hermes_yaml.safe_load(raw)
     except hermes_yaml.YAMLError:
-        raise ValueError("that is not valid JSON or YAML (check the brackets and quotes)") from None
+        raise ValueError(
+            "that is not valid JSON or YAML (check the brackets and quotes)"
+        ) from None
     if not isinstance(value, (list, dict)):
         raise ValueError("expected a list like [a, b] or a mapping like {key: value}")
     try:
         return json.loads(json.dumps(value))
     except (TypeError, ValueError):
-        raise ValueError("use only text, numbers, true/false and nested lists or mappings "
-                         "(quote dates and times)") from None
+        raise ValueError(
+            "use only text, numbers, true/false and nested lists or mappings "
+            "(quote dates and times)"
+        ) from None
 
 
 def _edit_json(field, spec) -> Any:
-    raw = _ask_text("New value as JSON or YAML (for example [a, b] or {key: value})", display_value(field))
+    raw = _ask_text(
+        "New value as JSON or YAML (for example [a, b] or {key: value})",
+        display_value(field),
+    )
     return raw if raw is _UNCHANGED else parse_json_value(raw)
 
 
 def _edit_env(field, spec) -> Any:
     from hermes_cli.secret_prompt import masked_secret_prompt
+
     if not field.get("masked"):
-        return _ask_text("New value", display_value(field) if field.get("has_value") else "")
+        return _ask_text(
+            "New value", display_value(field) if field.get("has_value") else ""
+        )
     try:
-        raw = masked_secret_prompt("  New value (Enter keeps the current one): ").strip()
+        raw = masked_secret_prompt(
+            "  New value (Enter keeps the current one): "
+        ).strip()
     except (EOFError, KeyboardInterrupt):
         print()
         return _UNCHANGED
@@ -177,23 +250,37 @@ def _edit_env(field, spec) -> Any:
 
 
 _EDITORS: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Any]] = {
-    "string": _edit_string, "number": _edit_number, "enum": _edit_enum, "boolean": _edit_boolean,
-    "json": _edit_json, "secret": _edit_env, "env": _edit_env,
+    "string": _edit_string,
+    "number": _edit_number,
+    "enum": _edit_enum,
+    "boolean": _edit_boolean,
+    "json": _edit_json,
+    "secret": _edit_env,
+    "env": _edit_env,
 }
 
 
-def save_field(plugin_id: str, plugin_dir: Optional[Path], field: Mapping[str, Any], value: Any) -> str:
+def save_field(
+    plugin_id: str, plugin_dir: Optional[Path], field: Mapping[str, Any], value: Any
+) -> str:
     """Persist one edited value; returns where it went. Raises ``ValueError``/``PermissionError``."""
     from hermes_constants import display_hermes_home
+
     if field["type"] in ("secret", "env"):
         from hermes_cli.credential_lifecycle import save_provider_env_credential
+
         save_provider_env_credential(field["env"], str(value))
         return f"{display_hermes_home()}/.env"
     save_plugin_settings(plugin_id, plugin_dir, {field["key"]: value})
     return f"{display_hermes_home()}/config.yaml"
 
 
-def _edit_one(plugin_id: str, plugin_dir: Optional[Path], field: Mapping[str, Any], spec: Mapping[str, Any]) -> str:
+def _edit_one(
+    plugin_id: str,
+    plugin_dir: Optional[Path],
+    field: Mapping[str, Any],
+    spec: Mapping[str, Any],
+) -> str:
     """Edit and save one field; returns the outcome line the menu shows above the list (the full-screen
     menu clears anything printed before it, so a printed "Saved" would never be seen)."""
     if field["type"] not in ("enum", "boolean"):
@@ -213,35 +300,60 @@ def print_fields(name: str, plugin_id: str, fields: list[dict[str, Any]]) -> Non
     print(f"{name} settings:")
     for field in fields:
         print(f"  {_row(field)}")
-        where = (f".env {field['env']}" if field.get("env")
-                 else f"plugins.entries.{plugin_id}.settings.{field['key']}")
-        print(f"    {where}" + (f" — {field['description']}" if field.get("description") else ""))
+        where = (
+            f".env {field['env']}"
+            if field.get("env")
+            else f"plugins.entries.{plugin_id}.settings.{field['key']}"
+        )
+        print(
+            f"    {where}"
+            + (f" — {field['description']}" if field.get("description") else "")
+        )
     print(f"Run `hermes plugins config {name}` in a terminal to change them.")
 
 
-def run_editor(name: str, plugin_id: str, plugin_dir: Optional[Path], manifest: Mapping[str, Any]) -> None:
+def run_editor(
+    name: str, plugin_id: str, plugin_dir: Optional[Path], manifest: Mapping[str, Any]
+) -> None:
     """The interactive loop: pick a setting, edit it, repeat until Done (or Esc). The last edit's outcome
     rides in the title row: the full-screen menu clears anything printed before it."""
     from hermes_cli.curses_ui import curses_single_select
+
     schema = _manifest_config_schema(plugin_dir)
     cursor, status = 0, "Enter edits a setting"
     while True:
         fields = collect_fields(plugin_id, plugin_dir, manifest)
-        idx = curses_single_select(f"{name} settings · {status}", [_row(f) for f in fields],
-                                   default_index=cursor, cancel_label="Done")
+        idx = curses_single_select(
+            f"{name} settings · {status}",
+            [_row(f) for f in fields],
+            default_index=cursor,
+            cancel_label="Done",
+        )
         if idx is None:
             return
         cursor = idx
-        status = _edit_one(plugin_id, plugin_dir, fields[idx], schema.get(fields[idx]["key"], {}))
+        status = _edit_one(
+            plugin_id, plugin_dir, fields[idx], schema.get(fields[idx]["key"], {})
+        )
 
 
 def _missing_required(fields: list[dict[str, Any]]) -> list[str]:
     """Labels of required settings with no value (a stored secret counts as a value)."""
-    return [f["label"] for f in fields if f.get("required") and not (
-        f.get("has_value") if f.get("masked") or f["type"] == "env" else f.get("value") not in (None, ""))]
+    return [
+        f["label"]
+        for f in fields
+        if f.get("required")
+        and not (
+            f.get("has_value")
+            if f.get("masked") or f["type"] == "env"
+            else f.get("value") not in (None, "")
+        )
+    ]
 
 
-def offer_settings_after_install(console, name: str, plugin_dir: Optional[Path], *, brief: bool = False) -> None:
+def offer_settings_after_install(
+    console, name: str, plugin_dir: Optional[Path], *, brief: bool = False
+) -> None:
     """Last step of an install: show the plugin's settings and offer the editor.
 
     Only a person at a terminal is asked (a TTY, not ``HERMES_NONINTERACTIVE``, not a *brief*
@@ -250,11 +362,18 @@ def offer_settings_after_install(console, name: str, plugin_dir: Optional[Path],
     """
     from hermes_cli import plugins_cmd as pc
     from hermes_cli.setup import is_noninteractive
-    if plugin_dir is None or not _manifest_config_schema(plugin_dir) or (match := pc._find_plugin_entry(name)) is None:
+
+    if (
+        plugin_dir is None
+        or not _manifest_config_schema(plugin_dir)
+        or (match := pc._find_plugin_entry(name)) is None
+    ):
         return
     pname, _version, _desc, _source, _dir, key = match
     if brief or is_noninteractive() or not pc._is_tty():
-        console.print(f"[dim]Change its settings any time: hermes plugins config {pname}[/dim]")
+        console.print(
+            f"[dim]Change its settings any time: hermes plugins config {pname}[/dim]"
+        )
         return
     manifest = pc._read_manifest(plugin_dir)
     fields = collect_fields(key, plugin_dir, manifest)
@@ -279,16 +398,22 @@ def offer_settings_after_install(console, name: str, plugin_dir: Optional[Path],
 def cmd_config(name: str) -> None:
     """``hermes plugins config <name>``."""
     from hermes_cli import plugins_cmd as pc
+
     console = pc._console()
     match = pc._find_plugin_entry(name)
     if match is None:
-        pc._fail(console, f"[red]Plugin '{name}' not found.[/red]\n[dim]List installed plugins:[/dim] hermes plugins list")
+        pc._fail(
+            console,
+            f"[red]Plugin '{name}' not found.[/red]\n[dim]List installed plugins:[/dim] hermes plugins list",
+        )
     pname, _version, _desc, _source, dir_path, key = match
     plugin_dir = Path(str(dir_path)) if dir_path else None
     manifest = pc._read_manifest(plugin_dir) if plugin_dir else {}
     fields = collect_fields(key, plugin_dir, manifest)
     if not fields:
-        console.print(f"{pname} has no settings to configure. Its README describes any setup it needs.")
+        console.print(
+            f"{pname} has no settings to configure. Its README describes any setup it needs."
+        )
         return
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         print_fields(pname, key, fields)

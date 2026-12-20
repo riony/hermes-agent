@@ -29,9 +29,15 @@ from typing import Any, Iterator, Optional
 # Per-harness manifest directories plugin repos ship for OTHER agent harnesses (e.g. obra/superpowers keeps one
 # plugin.json per harness). Their plugin.json is not an Agent Plugins v1 manifest and can never validate, so
 # parsing it on every discovery pass only spams warnings (#101962).
-_FOREIGN_HARNESS_MANIFEST_DIRS = frozenset({
-    ".claude-plugin", ".codex-plugin", ".cursor-plugin", ".devin-plugin", ".kimi-plugin",
-})
+_FOREIGN_HARNESS_MANIFEST_DIRS = frozenset(
+    {
+        ".claude-plugin",
+        ".codex-plugin",
+        ".cursor-plugin",
+        ".devin-plugin",
+        ".kimi-plugin",
+    }
+)
 # An installer's staging copy beside the plugins it replaces (``plugins_cmd_install``): read as a category, it
 # would answer to the plugin's own name mid-install.
 _STAGING_PREFIXES = (".install-", ".update-")
@@ -41,8 +47,11 @@ def is_skipped_plugin_dir(name: str) -> bool:
     """True for directory names discovery never treats as plugins. Cache/dunder dirs (__pycache__,
     __MACOSX__, …) can raise PermissionError when walked and take down every later tool call
     (#86996); foreign-harness dirs hold another tool's manifest convention; staging dirs are transient."""
-    return ((name.startswith("__") and name.endswith("__")) or name in _FOREIGN_HARNESS_MANIFEST_DIRS
-            or name.startswith(_STAGING_PREFIXES))
+    return (
+        (name.startswith("__") and name.endswith("__"))
+        or name in _FOREIGN_HARNESS_MANIFEST_DIRS
+        or name.startswith(_STAGING_PREFIXES)
+    )
 
 
 def tree_key(prefix: str, dir_name: str, manifest_name: str) -> str:
@@ -53,7 +62,12 @@ def tree_key(prefix: str, dir_name: str, manifest_name: str) -> str:
 def plugin_identity(key: str, name: str = "") -> frozenset[str]:
     """Every entry that names the plugin with registry *key* and manifest *name* (default: the key)."""
     from hermes_cli.left_core_migration import legacy_plugin_keys
-    return frozenset(n for n in (key, name or key, *legacy_plugin_keys(key)) if isinstance(n, str) and n.strip())
+
+    return frozenset(
+        n
+        for n in (key, name or key, *legacy_plugin_keys(key))
+        if isinstance(n, str) and n.strip()
+    )
 
 
 def manifest_identity(manifest) -> frozenset[str]:
@@ -65,14 +79,17 @@ def keyed_identity(key: str, name: str, keys) -> frozenset[str]:
     """:func:`plugin_identity`, except a manifest *name* that is another loaded plugin's exact registry key (one
     of *keys*) names only that plugin: ``my-provider`` selects the flat ``my-provider``, never also a nested
     ``REPO/plugin`` whose manifest merely declares ``name: my-provider``."""
-    return plugin_identity(key, name if not name or name == key or name not in keys else key)
+    return plugin_identity(
+        key, name if not name or name == key or name not in keys else key
+    )
 
 
 def plugin_listed(identity: frozenset[str], entries: Any) -> bool:
     """A ``plugins.enabled`` / ``plugins.disabled`` value (a list; anything else lists nothing) names the
     plugin with *identity*."""
     return isinstance(entries, (list, tuple, set, frozenset)) and any(
-        isinstance(entry, str) and entry in identity for entry in entries)
+        isinstance(entry, str) and entry in identity for entry in entries
+    )
 
 
 # Manifest file -> (utils.file_cache_version, name) of each native manifest this process parsed. Every selection
@@ -88,6 +105,7 @@ def _native_manifest_name(manifest_file: Path, child: Path) -> Optional[str]:
     """``name:`` of the native manifest *manifest_file* (default: *child*'s dir name), ``None`` when malformed."""
     from pm.plugin_declarations import read_native_manifest
     from utils import file_cache_version
+
     try:
         signature = file_cache_version(manifest_file)
     except OSError as exc:
@@ -96,7 +114,9 @@ def _native_manifest_name(manifest_file: Path, child: Path) -> Optional[str]:
     if cached is not None and cached[0] == signature:
         return cached[1]
     try:
-        name: Optional[str] = str(read_native_manifest(manifest_file).get("name", child.name))
+        name: Optional[str] = str(
+            read_native_manifest(manifest_file).get("name", child.name)
+        )
     except ValueError as exc:
         if isinstance(exc.__cause__, OSError):
             raise
@@ -112,6 +132,7 @@ def _manifest_name(child: Path) -> Optional[str]:
     when it has neither manifest, ``None`` when its manifest is not a plugin discovery loads. Raises
     ``ValueError`` on an unreadable tree."""
     from pm.plugin_declarations import native_manifest_file
+
     manifest_file = native_manifest_file(child)
     if manifest_file is not None:
         return _native_manifest_name(manifest_file, child)
@@ -128,8 +149,14 @@ def _manifest_name(child: Path) -> Optional[str]:
     return name if isinstance(name, str) and name else None
 
 
-def _walk(path: Path, prefix: str = "", depth: int = 0, *, skip_names: frozenset = frozenset(),
-          unreadable: Optional[list] = None) -> Iterator[tuple[Path, str, str]]:
+def _walk(
+    path: Path,
+    prefix: str = "",
+    depth: int = 0,
+    *,
+    skip_names: frozenset = frozenset(),
+    unreadable: Optional[list] = None,
+) -> Iterator[tuple[Path, str, str]]:
     """``(tree, key, manifest name)`` in discovery's order and nesting (``plugins_discovery.scan_directory``:
     a manifest-less dir at the top recurses once as a category). A folder discovery cannot read is skipped as
     discovery skips it, and noted in *unreadable*: only a reader that selects it may refuse
@@ -145,7 +172,9 @@ def _walk(path: Path, prefix: str = "", depth: int = 0, *, skip_names: frozenset
             return
         raise ValueError(f"could not inspect plugin directory: {path}") from exc
     for child in children:
-        if is_skipped_plugin_dir(child.name) or (depth == 0 and child.name in skip_names):
+        if is_skipped_plugin_dir(child.name) or (
+            depth == 0 and child.name in skip_names
+        ):
             continue
         try:
             if not stat.S_ISDIR(child.stat().st_mode):
@@ -160,26 +189,43 @@ def _walk(path: Path, prefix: str = "", depth: int = 0, *, skip_names: frozenset
         if name:
             yield child, tree_key(prefix, child.name, name), name
         elif name == "" and depth == 0:
-            yield from _walk(child, tree_key(prefix, child.name, child.name), depth + 1, unreadable=unreadable)
+            yield from _walk(
+                child,
+                tree_key(prefix, child.name, child.name),
+                depth + 1,
+                unreadable=unreadable,
+            )
 
 
 # Bundled top-level dirs with their own discovery (memory providers, context engines, ...): never plugins of the
 # general sweep (``plugins_discovery.collect_directory_manifests``).
-BUNDLED_OWN_DISCOVERY = frozenset({
-    "memory", "context_engine", "model-providers", "cron_providers", "computer_use", "config_backends",
-    "secret_store",
-})
+BUNDLED_OWN_DISCOVERY = frozenset(
+    {
+        "memory",
+        "context_engine",
+        "model-providers",
+        "cron_providers",
+        "computer_use",
+        "config_backends",
+        "secret_store",
+    }
+)
 
 
 def bundled_plugins_dir() -> Path:
     """Bundled ``plugins/`` dir: ``HERMES_BUNDLED_PLUGINS`` (Nix wrapper / packaged installs, read-only store
     paths) first, else the in-repo path. Stdlib only, so PM's isolated runtime resolves it too."""
     from hermes_cli._startup_fast import project_root_str
-    return Path(os.getenv("HERMES_BUNDLED_PLUGINS") or Path(project_root_str()) / "plugins")
+
+    return Path(
+        os.getenv("HERMES_BUNDLED_PLUGINS") or Path(project_root_str()) / "plugins"
+    )
 
 
 # Set inside :func:`one_bundled_walk`: the walk that block's reads share, once one of them took it.
-_BUNDLED_WALK: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("bundled_walk", default=None)
+_BUNDLED_WALK: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar(
+    "bundled_walk", default=None
+)
 
 
 @contextmanager
@@ -210,14 +256,18 @@ def _bundled_dirs() -> dict[str, str]:
     return dirs
 
 
-def _winners(plugins_dir: Path, unreadable: Optional[list] = None) -> dict[str, tuple[Path, str]]:
+def _winners(
+    plugins_dir: Path, unreadable: Optional[list] = None
+) -> dict[str, tuple[Path, str]]:
     """Registry key -> ``(tree, manifest name)`` of every user tree discovery loads from *plugins_dir*, by
     ``resolve_manifest_winners``' rule: on a key collision the later tree wins, and a flat tree claiming a bundled
     plugin's key from a differently named directory is an impostor, skipped."""
     winners: dict[str, tuple[Path, str]] = {}
     bundled: Optional[dict[str, str]] = None
     for tree, key, name in _walk(Path(plugins_dir), unreadable=unreadable):
-        if "/" not in key:  # a flat tree's key is its manifest name: it may claim a bundled one
+        if (
+            "/" not in key
+        ):  # a flat tree's key is its manifest name: it may claim a bundled one
             bundled = _bundled_dirs() if bundled is None else bundled
             if key in bundled and bundled[key] != tree.name:
                 continue
@@ -225,21 +275,34 @@ def _winners(plugins_dir: Path, unreadable: Optional[list] = None) -> dict[str, 
     return winners
 
 
-def installed_trees(plugins_dir: Path, unreadable: Optional[list] = None) -> dict[Path, frozenset[str]]:
+def installed_trees(
+    plugins_dir: Path, unreadable: Optional[list] = None
+) -> dict[Path, frozenset[str]]:
     """Every plugin tree discovery loads from the user plugins dir *plugins_dir* (:func:`_winners`), with its
     identity. A folder it cannot read is left out, as discovery leaves it out, and noted in *unreadable*. A nested
     tree's manifest name that is another plugin's exact key, user or bundled, is not its name (:func:`keyed_identity`)."""
     winners = _winners(plugins_dir, unreadable)
     keys: set[str] = set(winners)
     if any(name != key and name not in keys for key, (_tree, name) in winners.items()):
-        keys |= set(_bundled_dirs())  # only a nested tree's name can collide with a bundled key
-    return {tree: keyed_identity(key, name, keys) for key, (tree, name) in winners.items()}
+        keys |= set(
+            _bundled_dirs()
+        )  # only a nested tree's name can collide with a bundled key
+    return {
+        tree: keyed_identity(key, name, keys) for key, (tree, name) in winners.items()
+    }
 
 
 def registry_key(plugins_dir: Path, tree: Path) -> str:
     """The registry key discovery gives *tree* under *plugins_dir* (unique per loaded tree), ``""`` for a tree
     it does not load."""
-    return next((key for key, (found, _name) in _winners(plugins_dir).items() if found == Path(tree)), "")
+    return next(
+        (
+            key
+            for key, (found, _name) in _winners(plugins_dir).items()
+            if found == Path(tree)
+        ),
+        "",
+    )
 
 
 def _same_dir(path: Path, tree: Path) -> bool:
@@ -250,8 +313,13 @@ def _same_dir(path: Path, tree: Path) -> bool:
         return False
 
 
-def path_tree(plugins_dir: Path, entry: str, trees: dict[Path, frozenset[str]], *,
-              installing: Optional[Path] = None) -> Optional[tuple[Path, frozenset[str]]]:
+def path_tree(
+    plugins_dir: Path,
+    entry: str,
+    trees: dict[Path, frozenset[str]],
+    *,
+    installing: Optional[Path] = None,
+) -> Optional[tuple[Path, frozenset[str]]]:
     """``(tree, identity)`` of the dir in *plugins_dir* that *entry* selects by its path, for a dir discovery loads
     no plugin from (a manifest-less tree, or the install in flight at that path; *trees* are the ones it does
     load): the home's own ``<entry>`` first, then the dir of the catalog plugin a core-era key names
@@ -259,13 +327,16 @@ def path_tree(plugins_dir: Path, entry: str, trees: dict[Path, frozenset[str]], 
     home's own ``<entry>`` beats the alias and is never turned off by the catalog plugin's names. ``None`` when
     neither is there, or *entry* is not a relative path inside *plugins_dir*."""
     from hermes_cli.left_core_migration import legacy_plugin_alias
+
     if not entry.strip() or Path(entry).is_absolute() or ".." in Path(entry).parts:
         return None
     alias = legacy_plugin_alias(entry)
     for relative in (entry, *([alias] if alias else [])):
         candidate = Path(plugins_dir) / relative
         if installing is not None and candidate.resolve() == Path(installing).resolve():
-            return candidate, plugin_identity(relative, entry if relative == entry else "")
+            return candidate, plugin_identity(
+                relative, entry if relative == entry else ""
+            )
         if any(_same_dir(candidate, tree) for tree in trees):
             continue  # a plugin discovery loads: it answers to its own names, not its path
         try:
@@ -273,13 +344,19 @@ def path_tree(plugins_dir: Path, entry: str, trees: dict[Path, frozenset[str]], 
         except FileNotFoundError:
             present = False
         except OSError as exc:
-            raise ValueError(f"could not inspect plugin directory: {candidate}") from exc
+            raise ValueError(
+                f"could not inspect plugin directory: {candidate}"
+            ) from exc
         if present:
-            return candidate, plugin_identity(relative, entry if relative == entry else "")
+            return candidate, plugin_identity(
+                relative, entry if relative == entry else ""
+            )
     return None
 
 
-def tree_identity(plugins_dir: Path, tree: Path, *, default: str = "") -> frozenset[str]:
+def tree_identity(
+    plugins_dir: Path, tree: Path, *, default: str = ""
+) -> frozenset[str]:
     """Identity of the installed *tree* under *plugins_dir*. A tree discovery does not load (no manifest yet,
     an unreadable dir) has no loader verdict to agree with: it answers to its dir name (the name its manifest
     would default to) and *default*, the catalog name it was installed under."""
@@ -289,4 +366,6 @@ def tree_identity(plugins_dir: Path, tree: Path, *, default: str = "") -> frozen
         found = None
     if found is not None:
         return found
-    return plugin_identity(Path(tree).name) | (plugin_identity(default) if default else frozenset())
+    return plugin_identity(Path(tree).name) | (
+        plugin_identity(default) if default else frozenset()
+    )

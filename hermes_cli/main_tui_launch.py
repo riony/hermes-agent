@@ -25,8 +25,9 @@ def _bypass_chat_launch(args) -> bool:
     """--safe-mode / --ignore-user-config chat: the gateway owner freezes code defaults and runs
     the turn out of process, so the profile's display.interface must not pick a surface and the
     client performs no discovery. Explicit --tui forwards the flags in its session.create policy."""
-    return bool(getattr(args, "safe_mode", False) or getattr(args, "ignore_user_config", False)) \
-        and not getattr(args, "tui", False)
+    return bool(
+        getattr(args, "safe_mode", False) or getattr(args, "ignore_user_config", False)
+    ) and not getattr(args, "tui", False)
 
 
 def _read_tui_active_session_file(path: Optional[str]) -> Optional[str]:
@@ -42,31 +43,50 @@ def _read_tui_active_session_file(path: Optional[str]) -> Optional[str]:
 def _tui_unsaved_cause(path: Optional[str]) -> Optional[str]:
     """The ``unsaved`` cause Ink recorded beside the session id when its latest reply was not saved."""
     try:
-        cause = json.loads(Path(path).read_text(encoding="utf-8-sig")).get("unsaved") if path else None
+        cause = (
+            json.loads(Path(path).read_text(encoding="utf-8-sig")).get("unsaved")
+            if path
+            else None
+        )
     except (OSError, ValueError, AttributeError):
         return None
     return cause if isinstance(cause, str) and cause else None
 
 
-def _print_tui_exit_summary(session_id: Optional[str], active_session_file: Optional[str] = None) -> None:
+def _print_tui_exit_summary(
+    session_id: Optional[str], active_session_file: Optional[str] = None
+) -> None:
     """Print a shell-visible epilogue after TUI exits."""
     from hermes_cli.main import _resolve_last_session
+
     active = _read_tui_active_session_file(active_session_file)
     target = active or session_id or _resolve_last_session(source="tui")
     if not target:
         return
     from hermes_cli.chat_launch import print_exit_summary
-    print_exit_summary(target, command="hermes --tui", unsaved=_tui_unsaved_cause(active_session_file) if active else None)
+
+    print_exit_summary(
+        target,
+        command="hermes --tui",
+        unsaved=_tui_unsaved_cause(active_session_file) if active else None,
+    )
 
 
 def _tui_force_build() -> bool:
-    return (os.environ.get("HERMES_TUI_FORCE_BUILD") or "").strip().lower() in {"1", "true", "yes", "on"}
+    return (os.environ.get("HERMES_TUI_FORCE_BUILD") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 def _tui_need_rebuild(root: Path) -> bool:
     from hermes_cli.source_build import source_product_current
 
-    return _tui_force_build() or not source_product_current(root.parent, "tui", root / "dist")
+    return _tui_force_build() or not source_product_current(
+        root.parent, "tui", root / "dist"
+    )
 
 
 def _find_bundled_tui(hermes_cli_dir: Path | None = None) -> Path | None:
@@ -92,8 +112,14 @@ def _restore_tui_workspace(tui_dir: Path) -> bool:
         return False
     try:
         subprocess.run(
-            [git, "restore", "--", tui_dir.name], cwd=str(tui_dir.parent), capture_output=True,
-            text=True, encoding="utf-8", errors="replace", check=False)
+            [git, "restore", "--", tui_dir.name],
+            cwd=str(tui_dir.parent),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
     except OSError:
         return False
     return tui_dir.is_dir()
@@ -125,7 +151,8 @@ def _ensure_tui_workspace(tui_dir: Path) -> None:
         "  2. Run `pnpm install --frozen-lockfile`\n"
         "  3. Retry `hermes --tui`\n"
         "If the checkout is still inconsistent, run `hermes update --force`.",
-        file=sys.stderr)
+        file=sys.stderr,
+    )
     sys.exit(1)
 
 
@@ -136,6 +163,7 @@ def _tui_node_bin(bin: str) -> str:
         if env_node and os.path.isfile(env_node) and os.access(env_node, os.X_OK):
             return env_node
     from pm import ensure
+
     path = shutil.which(bin, path=ensure(bin).env["PATH"])
     if not path:
         print(
@@ -147,7 +175,9 @@ def _tui_node_bin(bin: str) -> str:
     return path
 
 
-def _make_tui_argv(tui_dir: Path, tui_dev: bool, notices: Optional[list] = None) -> tuple[list[str], Path]:
+def _make_tui_argv(
+    tui_dir: Path, tui_dev: bool, notices: Optional[list] = None
+) -> tuple[list[str], Path]:
     """TUI: --dev → tsx src; else node dist (HERMES_TUI_DIR prebuilt or esbuild).
 
     *notices* collects warnings the caller must show again once the TUI exits: the TUI clears the
@@ -160,7 +190,8 @@ def _make_tui_argv(tui_dir: Path, tui_dev: bool, notices: Optional[list] = None)
             f"Error: --dev is incompatible with HERMES_TUI_DIR={ext_dir}\n"
             f"The prebuilt TUI has no source code to hot-reload.\n"
             f"Unset HERMES_TUI_DIR (e.g. `unset HERMES_TUI_DIR`) to use --dev from a checkout.",
-            file=sys.stderr)
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     # 1. Prebuilt bundle (nix / packaged release / Docker image): just run it.
@@ -175,7 +206,11 @@ def _make_tui_argv(tui_dir: Path, tui_dev: bool, notices: Optional[list] = None)
         if ext_dir:
             p = Path(ext_dir)
             if (p / "dist" / "entry.js").is_file():
-                return [_tui_node_bin("node"), "--expose-gc", str(p / "dist" / "entry.js")], p
+                return [
+                    _tui_node_bin("node"),
+                    "--expose-gc",
+                    str(p / "dist" / "entry.js"),
+                ], p
 
         bundled = _find_bundled_tui()
         if bundled is not None:
@@ -186,9 +221,17 @@ def _make_tui_argv(tui_dir: Path, tui_dev: bool, notices: Optional[list] = None)
         _ensure_tui_workspace(tui_dir)
 
     if not tui_dev and not _tui_need_rebuild(tui_dir):
-        return [_tui_node_bin("node"), "--expose-gc", str(tui_dir / "dist/entry.js")], tui_dir
+        return [
+            _tui_node_bin("node"),
+            "--expose-gc",
+            str(tui_dir / "dist/entry.js"),
+        ], tui_dir
 
-    from hermes_cli.source_build import build_source_tui, prepare_launch_dependencies, source_build_env
+    from hermes_cli.source_build import (
+        build_source_tui,
+        prepare_launch_dependencies,
+        source_build_env,
+    )
 
     project_root = tui_dir.parent
     try:
@@ -202,13 +245,22 @@ def _make_tui_argv(tui_dir: Path, tui_dev: bool, notices: Optional[list] = None)
         # An update whose install failed (an unreachable registry, #150031) keeps the previous
         # trees and bundle. Nothing pins a TUI build to its backend: like a TUI left open across
         # an update, it negotiates with the gateway (runtime.describe), so it usually still works.
-        notice = ("⚠ Could not prepare the TUI's Node dependencies, so the previous TUI build was started.\n"
-                  "  It predates the current code and may not support all of it. Run `hermes update` again\n"
-                  "  once the package registry is reachable, or use `hermes --cli`.")
+        notice = (
+            "⚠ Could not prepare the TUI's Node dependencies, so the previous TUI build was started.\n"
+            "  It predates the current code and may not support all of it. Run `hermes update` again\n"
+            "  once the package registry is reachable, or use `hermes --cli`."
+        )
         # A failed command printed its own output; a refusal before it (PM acquiring pnpm) did not.
-        cause = "(The error is above.)" if isinstance(exc, subprocess.CalledProcessError) else f"({exc})"
+        cause = (
+            "(The error is above.)"
+            if isinstance(exc, subprocess.CalledProcessError)
+            else f"({exc})"
+        )
         print(f"{notice}\n  {cause}", file=sys.stderr)
-        logger.warning("TUI launch fell back to the previous build: its Node dependencies could not be prepared: %s", exc)
+        logger.warning(
+            "TUI launch fell back to the previous build: its Node dependencies could not be prepared: %s",
+            exc,
+        )
         if notices is not None:
             notices.append(notice)
         return [_tui_node_bin("node"), "--expose-gc", str(previous)], tui_dir
@@ -218,9 +270,17 @@ def _make_tui_argv(tui_dir: Path, tui_dev: bool, notices: Optional[list] = None)
         pnpm = shutil.which("pnpm", path=env["PATH"])
         if pnpm is None:
             raise RuntimeError("pnpm not found on PATH")
-        subprocess.run([pnpm, "run", "build"], cwd=tui_dir / "packages/hermes-ink", env=env, check=True, timeout=600)
+        subprocess.run(
+            [pnpm, "run", "build"],
+            cwd=tui_dir / "packages/hermes-ink",
+            env=env,
+            check=True,
+            timeout=600,
+        )
         tsx = tui_dir / "node_modules/.bin/tsx"
-        return ([str(tsx), "src/entry.tsx"] if tsx.exists() else [pnpm, "start"]), tui_dir
+        return (
+            [str(tsx), "src/entry.tsx"] if tsx.exists() else [pnpm, "start"]
+        ), tui_dir
 
     build_source_tui(project_root, env=env)
     node = shutil.which("node", path=env["PATH"])
@@ -247,6 +307,7 @@ def _normalize_tui_toolsets(toolsets: object) -> list[str]:
     """Normalize argparse/Fire-style toolset input for the TUI subprocess."""
     try:
         from hermes_cli.oneshot import _normalize_toolsets
+
         return _normalize_toolsets(toolsets) or []
     except (AttributeError, ImportError):
         return _split_comma_items(toolsets, split_non_str=False) if toolsets else []
@@ -303,6 +364,7 @@ def _resolve_tui_heap_mb(default_mb: int = 8192) -> int:
 def _safe_tui_cwd(env: Optional[dict] = None) -> str:
     """Return a stable cwd value for the Node TUI child environment."""
     from hermes_cli.main import PROJECT_ROOT
+
     try:
         return os.getcwd()
     except FileNotFoundError:
@@ -319,6 +381,7 @@ def _apply_tui_python_env(env: dict) -> None:
     and the gateway child must run the code and interpreter of the Hermes that spawned it.
     """
     from hermes_cli.main import PROJECT_ROOT
+
     env["HERMES_PYTHON_SRC_ROOT"] = str(PROJECT_ROOT)
     env["HERMES_PYTHON"] = sys.executable
 
@@ -327,33 +390,53 @@ def _apply_tui_python_env(env: dict) -> None:
         env["HERMES_CWD"] = _safe_tui_cwd(env)
 
 
-def _require_bypass_model(env: dict, model: Optional[str], resume_session_id: Optional[str]) -> None:
+def _require_bypass_model(
+    env: dict, model: Optional[str], resume_session_id: Optional[str]
+) -> None:
     """A --safe-mode / --ignore-user-config session reads no profile default model, so the owner
     refuses its session.create without one (bare invalid_params). Say so before the TUI starts,
     as classic chat does; a resume reuses the frozen route and needs none."""
     from utils import is_truthy_value
-    bypass = any(is_truthy_value(env.get(name)) for name in ("HERMES_SAFE_MODE", "HERMES_IGNORE_USER_CONFIG"))
-    if bypass and not resume_session_id and not (model or env.get("HERMES_MODEL", "").strip()):
-        print("Error: --safe-mode / --ignore-user-config (or HERMES_IGNORE_USER_CONFIG=1) read no profile "
-              "default model: pass --model explicitly.\n"
-              "  Example: hermes --tui --safe-mode --provider openrouter --model anthropic/claude-sonnet-4",
-              file=sys.stderr)
+
+    bypass = any(
+        is_truthy_value(env.get(name))
+        for name in ("HERMES_SAFE_MODE", "HERMES_IGNORE_USER_CONFIG")
+    )
+    if (
+        bypass
+        and not resume_session_id
+        and not (model or env.get("HERMES_MODEL", "").strip())
+    ):
+        print(
+            "Error: --safe-mode / --ignore-user-config (or HERMES_IGNORE_USER_CONFIG=1) read no profile "
+            "default model: pass --model explicitly.\n"
+            "  Example: hermes --tui --safe-mode --provider openrouter --model anthropic/claude-sonnet-4",
+            file=sys.stderr,
+        )
         raise SystemExit(1)
 
 
 # Launch flags the Ink client cannot carry into session.create yet. Refused (exit 2, as classic
 # chat refuses unsupported flags), never dropped: a dropped --api-key/--base-url would silently
 # run the session on the profile's own endpoint and credentials.
-_TUI_UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "--reasoning"}
+_TUI_UNFORWARDED = {
+    "api_key": "--api-key",
+    "base_url": "--base-url",
+    "reasoning": "--reasoning",
+}
 
 
 def _refuse_unforwarded_tui_flags(args) -> None:
-    flags = [flag for name, flag in _TUI_UNFORWARDED.items() if getattr(args, name, None)]
+    flags = [
+        flag for name, flag in _TUI_UNFORWARDED.items() if getattr(args, name, None)
+    ]
     if flags:
-        print(f"Error: Unsupported --tui options: {', '.join(flags)}. No session was started.\n"
-              f"  Use classic chat for this launch: hermes chat --cli {' '.join(flags)} ...\n"
-              "  Or set model.base_url / agent.reasoning_effort in config.yaml (/reasoning in the TUI).",
-              file=sys.stderr)
+        print(
+            f"Error: Unsupported --tui options: {', '.join(flags)}. No session was started.\n"
+            f"  Use classic chat for this launch: hermes chat --cli {' '.join(flags)} ...\n"
+            "  Or set model.base_url / agent.reasoning_effort in config.yaml (/reasoning in the TUI).",
+            file=sys.stderr,
+        )
         raise SystemExit(2)
 
 
@@ -403,9 +486,13 @@ def _run_tui(argv: list[str], cwd: Path, env: dict, notices: list[str]) -> int:
     again once the TUI exits. A launch that carries its query (``-q``) does not wait."""
     try:
         if notices and not env.get("HERMES_TUI_QUERY") and _someone_at_the_terminal():
-            _wait_for_enter(f"  Press Enter to start it, or wait {_NOTICE_WAIT_S} s (Ctrl+C to cancel). ",
-                            _NOTICE_WAIT_S)
-        code = subprocess.call(argv, cwd=str(cwd), env=env)  # health: allow HX006 -- the interactive TUI runs until the user quits
+            _wait_for_enter(
+                f"  Press Enter to start it, or wait {_NOTICE_WAIT_S} s (Ctrl+C to cancel). ",
+                _NOTICE_WAIT_S,
+            )
+        code = subprocess.call(
+            argv, cwd=str(cwd), env=env
+        )  # health: allow HX006 -- the interactive TUI runs until the user quits
     except (KeyboardInterrupt, EOFError):
         code = 130
     for notice in notices:
@@ -414,20 +501,34 @@ def _run_tui(argv: list[str], cwd: Path, env: dict, notices: list[str]) -> int:
 
 
 def _launch_tui(
-    resume_session_id: Optional[str] = None, tui_dev: bool = False, native_mode: Optional[bool] = None,
+    resume_session_id: Optional[str] = None,
+    tui_dev: bool = False,
+    native_mode: Optional[bool] = None,
     model: Optional[str] = None,
-    provider: Optional[str] = None, toolsets: object = None, skills: object = None,
-    verbose: Optional[bool] = None, quiet: bool = False, query: Optional[str] = None,
-    image: Optional[str] = None, worktree: bool = False, checkpoints: bool = False,
-    pass_session_id: bool = False, max_turns: Optional[int] = None, accept_hooks: bool = False):
+    provider: Optional[str] = None,
+    toolsets: object = None,
+    skills: object = None,
+    verbose: Optional[bool] = None,
+    quiet: bool = False,
+    query: Optional[str] = None,
+    image: Optional[str] = None,
+    worktree: bool = False,
+    checkpoints: bool = False,
+    pass_session_id: bool = False,
+    max_turns: Optional[int] = None,
+    accept_hooks: bool = False,
+):
     """Replace current process with the TUI."""
     from hermes_cli.main import PROJECT_ROOT
+
     tui_dir = PROJECT_ROOT / "ui-tui"
 
     import tempfile
+
     # TUI child is a hermes process: propagate the profile-home contract via
     # the single factory; keep secrets (the TUI/agent needs provider creds).
     from terminal_backends.local import build_subprocess_env
+
     env = build_subprocess_env(scrub_secrets=False, inherit_profile_home=True)
     _require_bypass_model(env, model, resume_session_id)
     # The directory this launch was invoked from is the source of truth. An inherited
@@ -436,6 +537,7 @@ def _launch_tui(
     # and the gateway starts in last session's project. `--worktree` still wins below.
     env["HERMES_CWD"] = _safe_tui_cwd(env)
     from hermes_cli.shared_session_attach import configure_tui_attachment
+
     try:
         configure_tui_attachment(env, resume_session_id)
     except (ValueError, RuntimeError) as exc:
@@ -443,11 +545,15 @@ def _launch_tui(
         raise SystemExit(1) from None
     try:
         from hermes_cli.config import apply_terminal_config_to_env
+
         apply_terminal_config_to_env(env=env)
     except Exception:
-        logger.debug("Failed to apply terminal config bridge for TUI launch", exc_info=True)
+        logger.debug(
+            "Failed to apply terminal config bridge for TUI launch", exc_info=True
+        )
     active_session_fd, active_session_file = tempfile.mkstemp(
-        prefix="hermes-tui-active-session-", suffix=".json")
+        prefix="hermes-tui-active-session-", suffix=".json"
+    )
     os.close(active_session_fd)
     env["HERMES_TUI_ACTIVE_SESSION_FILE"] = active_session_file
     env.setdefault("NODE_ENV", "development" if tui_dev else "production")
@@ -455,8 +561,13 @@ def _launch_tui(
         try:
             from hermes_cli.config import load_config
             from utils import is_truthy_value
+
             display = load_config().get("display", {})
-            native_mode = is_truthy_value(display.get("tui_native", False)) if isinstance(display, dict) else False
+            native_mode = (
+                is_truthy_value(display.get("tui_native", False))
+                if isinstance(display, dict)
+                else False
+            )
         except Exception:
             native_mode = False
     env["HERMES_TUI_NATIVE"] = "1" if native_mode else "0"
@@ -464,6 +575,7 @@ def _launch_tui(
     wt_info = None
     if worktree:
         from hermes_cli.session_worktree import create
+
         wt_info = create()
         if not wt_info:
             sys.exit(1)
@@ -483,23 +595,34 @@ def _launch_tui(
     # the shell before the launcher's own edits (NODE_OPTIONS heap, TUI pins) so the session gets the
     # PATH / venv / HERMES_* values the user exported.
     from hermes_cli.gateway_chat import shell_client_env
+
     env["HERMES_TUI_CLIENT_ENV"] = json.dumps(shell_client_env())
 
     skills_value = ""
     if skills:
         skills_value = (
-            ",".join(_split_comma_items(skills)) if isinstance(skills, (list, tuple)) else str(skills).strip())
+            ",".join(_split_comma_items(skills))
+            if isinstance(skills, (list, tuple))
+            else str(skills).strip()
+        )
     for key, value in (
-        ("HERMES_MODEL", model), ("HERMES_INFERENCE_MODEL", model),
-        ("HERMES_TUI_PROVIDER", provider), ("HERMES_INFERENCE_PROVIDER", provider),
+        ("HERMES_MODEL", model),
+        ("HERMES_INFERENCE_MODEL", model),
+        ("HERMES_TUI_PROVIDER", provider),
+        ("HERMES_INFERENCE_PROVIDER", provider),
         ("HERMES_TUI_TOOLSETS", ",".join(_normalize_tui_toolsets(toolsets))),
         ("HERMES_TUI_SKILLS", skills_value),
-        ("HERMES_TUI_QUERY", query), ("HERMES_TUI_IMAGE", image),
+        ("HERMES_TUI_QUERY", query),
+        ("HERMES_TUI_IMAGE", image),
         ("HERMES_TUI_CHECKPOINTS", "1" if checkpoints else None),
         ("HERMES_TUI_PASS_SESSION_ID", "1" if pass_session_id else None),
         ("HERMES_TUI_MAX_TURNS", str(max_turns) if max_turns is not None else None),
-        ("HERMES_TUI_TOOL_PROGRESS", "verbose" if verbose else "off" if quiet else None),
-        ("HERMES_ACCEPT_HOOKS", "1" if accept_hooks else None)):
+        (
+            "HERMES_TUI_TOOL_PROGRESS",
+            "verbose" if verbose else "off" if quiet else None,
+        ),
+        ("HERMES_ACCEPT_HOOKS", "1" if accept_hooks else None),
+    ):
         if value:
             env[key] = value
     # Generous V8 heap (8GB target; default cap can fatal-OOM on long sessions),
@@ -524,7 +647,11 @@ def _launch_tui(
 
     from hermes_cli.program_resume import bypass_flags, resume_argv_prefix
     from hermes_cli.terminal_notify import osc7577_token
-    tui_flags = (*(("--tui-native",) if native_mode else ()), *(("--dev",) if tui_dev else ()))
+
+    tui_flags = (
+        *(("--tui-native",) if native_mode else ()),
+        *(("--dev",) if tui_dev else ()),
+    )
     # The Node TUI is the one child that reports for the pane, and only with a command to report.
     token = osc7577_token()
     env.pop("OSC7577_TOKEN", None)
@@ -532,7 +659,9 @@ def _launch_tui(
         env["OSC7577_TOKEN"] = token
         env["HERMES_TUI_OWNER_PID"] = str(os.getpid())
         env["HERMES_TUI_RESUME_ARGV"] = json.dumps(list(resume_prefix))
-        if bypass_flags():  # program_resume.resume_argv: a bypass launch has no bare form
+        if (
+            bypass_flags()
+        ):  # program_resume.resume_argv: a bypass launch has no bare form
             env["HERMES_TUI_RESUME_SESSION_ONLY"] = "1"
 
     notices: list[str] = []
@@ -544,17 +673,21 @@ def _launch_tui(
         if code in {0, 130}:
             _print_tui_exit_summary(resume_session_id, active_session_file)
     finally:
-        attached_session = _read_tui_active_session_file(active_session_file) or resume_session_id
+        attached_session = (
+            _read_tui_active_session_file(active_session_file) or resume_session_id
+        )
         with contextlib.suppress(OSError):
             os.unlink(active_session_file)
         if wt_info:
             from hermes_cli.session_worktree import finish
+
             finish(wt_info, attached_session, ask=code in {0, 130})
 
     # Exit code 42 = TUI requested an update. Relaunch as `hermes update`;
     # preserve_inherited=False keeps --tui and other flags out of the subcommand.
     if code == 42:
         from hermes_cli.relaunch import relaunch
+
         print("\n☤ Launching update...\n")
         relaunch(["update"], preserve_inherited=False)
 
@@ -575,6 +708,7 @@ def _pin_kanban_board_env() -> None:
         return
     with contextlib.suppress(Exception):
         from hermes_cli.kanban_db import get_current_board
+
         os.environ["HERMES_KANBAN_BOARD"] = get_current_board()
 
 
@@ -583,6 +717,7 @@ def _sync_bundled_skills_quietly() -> None:
     Failures are swallowed: skills are an enhancement, not a hard dependency."""
     with contextlib.suppress(Exception):
         from tools.skills_sync import sync_skills
+
         sync_skills(quiet=True)
 
 
@@ -607,6 +742,7 @@ def _resolve_use_tui(args) -> bool:
         return True
     try:
         from hermes_cli.config import load_config
+
         iface = (load_config().get("display", {}) or {}).get("interface", "cli")
         return isinstance(iface, str) and iface.strip().lower() == "tui"
     except Exception:

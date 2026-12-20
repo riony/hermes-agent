@@ -10,6 +10,7 @@ matter which consumer (a turn's pump, its stale drain, the idle tick) later read
 The composer paints the text as its dim placeholder; Tab or Right accepts it into an editable draft;
 the first Esc hides it until the next turn's. Nothing is ever sent for the user.
 """
+
 from __future__ import annotations
 
 import threading
@@ -21,8 +22,12 @@ KEY_HINT = "Tab"
 
 @dataclass(frozen=True)
 class PromptSuggestionTrack:
-    dismissed: bool = False  # Esc hid this turn's suggestion; the next turn's shows again
-    turn_id: str | None = None  # the newest ``message.start`` turn id seen (None before any, or when it had none)
+    dismissed: bool = (
+        False  # Esc hid this turn's suggestion; the next turn's shows again
+    )
+    turn_id: str | None = (
+        None  # the newest ``message.start`` turn id seen (None before any, or when it had none)
+    )
     turn_done: bool = False  # that turn's ``message.complete`` arrived
     text: str | None = None  # the suggestion for ``turn_id``, once it arrived
 
@@ -30,30 +35,56 @@ class PromptSuggestionTrack:
 EMPTY_PROMPT_SUGGESTION = PromptSuggestionTrack()
 
 
-def track_prompt_suggestion(track: PromptSuggestionTrack, kind, payload) -> PromptSuggestionTrack:
+def track_prompt_suggestion(
+    track: PromptSuggestionTrack, kind, payload
+) -> PromptSuggestionTrack:
     """The track after one frame of the session's stream (frames of other types leave it unchanged)."""
     payload = payload if isinstance(payload, dict) else {}
     if kind == "message.start":
         turn_id = payload.get("turn_id")
-        return replace(EMPTY_PROMPT_SUGGESTION, turn_id=turn_id if isinstance(turn_id, str) and turn_id else None)
+        return replace(
+            EMPTY_PROMPT_SUGGESTION,
+            turn_id=turn_id if isinstance(turn_id, str) and turn_id else None,
+        )
     if kind == "message.complete":
         return track if track.turn_done else replace(track, turn_done=True)
     if kind == "prompt.suggestion":
         text = payload.get("text")
-        if (not isinstance(text, str) or not text.strip() or track.turn_id is None
-                or payload.get("turn_id") != track.turn_id or not track.turn_done):
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or track.turn_id is None
+            or payload.get("turn_id") != track.turn_id
+            or not track.turn_done
+        ):
             return track
         return replace(track, dismissed=False, text=text.strip())
     return track
 
 
 def dismiss_prompt_suggestion(track: PromptSuggestionTrack) -> PromptSuggestionTrack:
-    return track if track.text is None or track.dismissed else replace(track, dismissed=True)
+    return (
+        track
+        if track.text is None or track.dismissed
+        else replace(track, dismissed=True)
+    )
 
 
-def offered_prompt_suggestion(track: PromptSuggestionTrack, *, has_draft: bool, busy: bool = False,
-                              blocked: bool = False) -> str | None:
-    if track.text is None or track.dismissed or not track.turn_done or has_draft or busy or blocked:
+def offered_prompt_suggestion(
+    track: PromptSuggestionTrack,
+    *,
+    has_draft: bool,
+    busy: bool = False,
+    blocked: bool = False,
+) -> str | None:
+    if (
+        track.text is None
+        or track.dismissed
+        or not track.turn_done
+        or has_draft
+        or busy
+        or blocked
+    ):
         return None
     return track.text
 
@@ -81,46 +112,77 @@ def reset(state) -> bool:
 
 # -- the classic CLI composer -------------------------------------------------------------------------
 
+
 def _session_state(cli):
     from hermes_cli.gateway_tools_notify import gateway_store
+
     store, session_id = gateway_store(cli), getattr(cli, "session_id", None)
     if store is None or not session_id:
         return None
-    return store.connection.states.get(session_id)  # read only: never create a state from a paint
+    return store.connection.states.get(
+        session_id
+    )  # read only: never create a state from a paint
 
 
 def _busy(cli) -> bool:
-    return bool(getattr(cli, "_agent_running", False) or getattr(cli, "_command_running", False))
+    return bool(
+        getattr(cli, "_agent_running", False) or getattr(cli, "_command_running", False)
+    )
 
 
 def _blocked(cli) -> bool:
     """A prompt, picker or other mode owns the composer, or its placeholder already says something else."""
-    if any(getattr(cli, name, None) for name in (
-            "_clarify_state", "_approval_state", "_slash_confirm_state", "_sudo_state", "_secret_state",
-            "_connection_state", "_model_picker_state", "_command_palette_state", "_backtrack_state",
-            "_voice_recording", "_voice_processing", "_voice_mode")):
+    if any(
+        getattr(cli, name, None)
+        for name in (
+            "_clarify_state",
+            "_approval_state",
+            "_slash_confirm_state",
+            "_sudo_state",
+            "_secret_state",
+            "_connection_state",
+            "_model_picker_state",
+            "_command_palette_state",
+            "_backtrack_state",
+            "_voice_recording",
+            "_voice_processing",
+            "_voice_mode",
+        )
+    ):
         return True
     if getattr(cli, "_backtrack_edit", None) is not None:
         return True
     stash = getattr(cli, "_prompt_stash", None)
     try:
-        return bool(stash is not None and (stash.panel_open or stash.placeholder_hint()))
-    except Exception:  # health: allow BLE001 -- a broken stash never hides the composer's own text
+        return bool(
+            stash is not None and (stash.panel_open or stash.placeholder_hint())
+        )
+    except (
+        Exception
+    ):  # health: allow BLE001 -- a broken stash never hides the composer's own text
         return False
 
 
 def painted_suggestion(cli, buffer=None) -> str | None:
     """The suggestion the empty composer shows now, or None. Tab and Right accept only this text."""
     state = _session_state(cli)
-    if state is None or state.prompt_suggestion.text is None or state.prompt_suggestion.dismissed:
+    if (
+        state is None
+        or state.prompt_suggestion.text is None
+        or state.prompt_suggestion.dismissed
+    ):
         return None
     if buffer is None:
         area = getattr(cli, "_input_area", None)
         buffer = getattr(area, "buffer", None)
     text = getattr(buffer, "text", "")
     has_draft = bool(text or getattr(cli, "_attached_images", None))
-    return offered_prompt_suggestion(state.prompt_suggestion, has_draft=has_draft, busy=_busy(cli),
-                                     blocked=_blocked(cli))
+    return offered_prompt_suggestion(
+        state.prompt_suggestion,
+        has_draft=has_draft,
+        busy=_busy(cli),
+        blocked=_blocked(cli),
+    )
 
 
 def placeholder(cli, columns: int | None = None) -> str:
@@ -130,6 +192,7 @@ def placeholder(cli, columns: int | None = None) -> str:
     if not text:
         return ""
     from hermes_cli.cli_render import _cells, _clip_cells
+
     line, tail = " ".join(text.split()), f"  {KEY_HINT}"
     if columns is not None and _cells(line + tail) > columns:
         line = _clip_cells(line, max(columns - _cells(tail), 2))

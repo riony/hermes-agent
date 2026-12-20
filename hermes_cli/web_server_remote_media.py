@@ -31,7 +31,9 @@ def _position(digits: str) -> int:
 
 def _unsatisfiable(size: int) -> HTTPException:
     return HTTPException(
-        status_code=416, detail="Requested range not satisfiable", headers={"Content-Range": f"bytes */{size}"},
+        status_code=416,
+        detail="Requested range not satisfiable",
+        headers={"Content-Range": f"bytes */{size}"},
     )
 
 
@@ -59,7 +61,9 @@ def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
     return first, min(last, size - 1) if last is not None else size - 1
 
 
-def remote_media_response(request: Request, workspace: Any, target: str, size: int, media_type: str) -> Response:
+def remote_media_response(
+    request: Request, workspace: Any, target: str, size: int, media_type: str
+) -> Response:
     """*target* on the SSH *workspace* as inline media: 200 for the whole file, 206 for the range
     the request asks, 416 for one it cannot have. A HEAD reads none of it."""
     span = byte_range(request.headers.get("range"), size)
@@ -78,5 +82,11 @@ def remote_media_response(request: Request, workspace: Any, target: str, size: i
         headers["Content-Range"] = f"bytes {first}-{last}/{size}"
     if request.method == "HEAD" or length == 0:
         return Response(status_code=status, media_type=media_type, headers=headers)
-    body = workspace.stream_file(target, offset=first, length=length) if span else workspace.stream_file(target)
-    return StreamingResponse(body, status_code=status, media_type=media_type, headers=headers)
+    body = (
+        workspace.stream_file(target, offset=first, length=length)
+        if span
+        else workspace.stream_file(target)
+    )
+    return StreamingResponse(
+        body, status_code=status, media_type=media_type, headers=headers
+    )

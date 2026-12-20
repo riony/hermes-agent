@@ -6,6 +6,7 @@ cannot promise a single account (``DashboardAuthProvider.single_account`` unset:
 whose IdP app decides who signs in, and any third-party provider) is named here, so the serve
 startup log, ``hermes doctor`` and Desktop's Web Access pane can say so and point at the docs.
 """
+
 from __future__ import annotations
 
 from hermes_cli.dashboard_auth.registry import list_session_entries
@@ -24,4 +25,5 @@ def multi_account_warning(names: list[str]) -> str:
         f"Dashboard sign-in through {', '.join(names)} can admit more than one account. Hermes has "
         "one owner: everyone who signs in acts as you, with the same chats, memory, agent and "
         "terminal. Give each person their own Hermes profile or instance. "
-        f"See {DOCS_URL}")
+        f"See {DOCS_URL}"
+    )

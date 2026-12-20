@@ -14,9 +14,20 @@ from typing import Callable, Literal, Sequence
 
 logger = logging.getLogger(__name__)
 
-ServerStatus = Literal["connected", "configured", "connecting", "lazy", "auth_required", "parked", "disabled", "failed"]
+ServerStatus = Literal[
+    "connected",
+    "configured",
+    "connecting",
+    "lazy",
+    "auth_required",
+    "parked",
+    "disabled",
+    "failed",
+]
 
-_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+_ANSI_ESCAPE_RE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
+)
 
 
 def sanitize_display_text(text: str, *, max_chars: int | None = None) -> str:
@@ -71,15 +82,26 @@ def server_actions(srv: PickerServer) -> list[tuple[str, str]]:
     if not srv.enabled or srv.status == "disabled":
         return [("enable", "Enable"), ("back", "Back")]
     if srv.status == "auth_required":
-        return [("authenticate", "Authenticate"), ("disable", "Disable"), ("back", "Back")]
+        return [
+            ("authenticate", "Authenticate"),
+            ("disable", "Disable"),
+            ("back", "Back"),
+        ]
     if srv.status in ("parked", "failed"):
-        acts: list[tuple[str, str]] = [("reconnect", "Reconnect"), ("disable", "Disable")]
+        acts: list[tuple[str, str]] = [
+            ("reconnect", "Reconnect"),
+            ("disable", "Disable"),
+        ]
         if srv.auth_mode == "oauth":
             acts.insert(1, ("authenticate", "Authenticate"))
         acts.append(("back", "Back"))
         return acts
 
-    count_label = f" ({srv.tool_count} live)" if srv.status == "connected" and srv.tool_count else ""
+    count_label = (
+        f" ({srv.tool_count} live)"
+        if srv.status == "connected" and srv.tool_count
+        else ""
+    )
     actions: list[tuple[str, str]] = [
         ("tools", f"View tools{count_label}"),
         ("reconnect", "Reconnect"),
@@ -141,12 +163,18 @@ def _status_display(status: ServerStatus) -> tuple[str, str | None]:
 def load_picker_servers() -> tuple[PickerServer, ...]:
     """Snapshot all configured + plugin MCP servers and their live runtime status."""
     from agent.redact import redact_sensitive_text
-    from hermes_cli.mcp_config import _get_mcp_servers, _oauth_tokens_present, server_configs_with_sources
+    from hermes_cli.mcp_config import (
+        _get_mcp_servers,
+        _oauth_tokens_present,
+        server_configs_with_sources,
+    )
     from tools.mcp.manager import get_mcp_status
     from tools.mcp.models import mcp_server_enabled
 
     servers_cfg, plugins = server_configs_with_sources(_get_mcp_servers())
-    runtime_rows = {row["name"]: row for row in get_mcp_status(servers_cfg, include_runtime=True)}
+    runtime_rows = {
+        row["name"]: row for row in get_mcp_status(servers_cfg, include_runtime=True)
+    }
 
     items: list[PickerServer] = []
     for name in sorted(servers_cfg):
@@ -170,7 +198,9 @@ def load_picker_servers() -> tuple[PickerServer, ...]:
         has_tokens = _oauth_tokens_present(name) if auth_mode == "oauth" else False
         enabled = mcp_server_enabled(cfg)
         rt = runtime_rows.get(name)
-        status = _derive_status(enabled, rt, has_tokens=has_tokens, explicit_oauth=explicit_oauth)
+        status = _derive_status(
+            enabled, rt, has_tokens=has_tokens, explicit_oauth=explicit_oauth
+        )
         items.append(
             PickerServer(
                 name=name,
@@ -188,12 +218,17 @@ def load_picker_servers() -> tuple[PickerServer, ...]:
 
 
 def load_server_tools(
-    server_name: str, *, read_tools: Callable[[str, float], dict] | None = None,
+    server_name: str,
+    *,
+    read_tools: Callable[[str, float], dict] | None = None,
 ) -> tuple[tuple[PickerTool, ...], str | None]:
     """Read live-first tools for ``server_name`` overlaid with current include/exclude filters."""
     from hermes_cli.mcp_config import (
-        PROBE_GRACE_SECONDS, _get_mcp_servers, probe_connect_timeout,
-        probe_or_live_mcp_server, server_configs_with_sources,
+        PROBE_GRACE_SECONDS,
+        _get_mcp_servers,
+        probe_connect_timeout,
+        probe_or_live_mcp_server,
+        server_configs_with_sources,
     )
     from tools.mcp.schema import matches_name_filter
 
@@ -203,12 +238,18 @@ def load_server_tools(
         return (), f"Server '{server_name}' not found."
     try:
         if read_tools is not None:
-            res = read_tools(server_name, probe_connect_timeout(cfg) + PROBE_GRACE_SECONDS)
+            res = read_tools(
+                server_name, probe_connect_timeout(cfg) + PROBE_GRACE_SECONDS
+            )
         else:
             res = probe_or_live_mcp_server(server_name, cfg)
     except Exception as exc:
-        logger.debug("MCP picker tool probe failed for '%s'", server_name, exc_info=True)
-        return (), sanitize_display_text(str(exc), max_chars=120) or f"Could not read tools for '{server_name}'."
+        logger.debug(
+            "MCP picker tool probe failed for '%s'", server_name, exc_info=True
+        )
+        return (), sanitize_display_text(
+            str(exc), max_chars=120
+        ) or f"Could not read tools for '{server_name}'."
     if not res.get("ok"):
         return (), sanitize_display_text(
             str(res.get("error") or f"Could not read tools for '{server_name}'."),
@@ -217,7 +258,9 @@ def load_server_tools(
     tools_cfg = cfg.get("tools") if isinstance(cfg.get("tools"), dict) else {}
     include_raw = tools_cfg.get("include")
     exclude_raw = tools_cfg.get("exclude")
-    include_set = {str(p) for p in include_raw} if isinstance(include_raw, list) else None
+    include_set = (
+        {str(p) for p in include_raw} if isinstance(include_raw, list) else None
+    )
     exclude_set = {str(p) for p in exclude_raw or []} or None
 
     rows: list[PickerTool] = []
@@ -231,12 +274,18 @@ def load_server_tools(
             enabled = not matches_name_filter(tname, exclude_set)
         else:
             enabled = True
-        ann = entry.get("annotations") if isinstance(entry.get("annotations"), dict) else {}
+        ann = (
+            entry.get("annotations")
+            if isinstance(entry.get("annotations"), dict)
+            else {}
+        )
         rows.append(
             PickerTool(
                 name=tname,
                 display_name=sanitize_display_text(tname, max_chars=36),
-                description=sanitize_display_text(str(entry.get("description") or ""), max_chars=64),
+                description=sanitize_display_text(
+                    str(entry.get("description") or ""), max_chars=64
+                ),
                 enabled=enabled,
                 destructive=bool(ann.get("destructiveHint")),
             )
@@ -252,17 +301,33 @@ def persist_tool_selection(
     on_reload: Callable[[], None] | None = None,
 ) -> str:
     """Persist checklist selection preserving existing filter mode/globs, then notify live session."""
-    from hermes_cli.mcp_config import _get_mcp_servers, save_mcp_server_tools_filter, server_configs_with_sources
+    from hermes_cli.mcp_config import (
+        _get_mcp_servers,
+        save_mcp_server_tools_filter,
+        server_configs_with_sources,
+    )
     from hermes_cli.tools_config_mcp import _apply_mcp_checklist, _mcp_match_filter
 
     servers_cfg, _plugins = server_configs_with_sources(_get_mcp_servers())
     cfg = servers_cfg.get(server_name) or {}
-    tools_cfg = dict(cfg.get("tools") or {}) if isinstance(cfg.get("tools"), dict) else {}
+    tools_cfg = (
+        dict(cfg.get("tools") or {}) if isinstance(cfg.get("tools"), dict) else {}
+    )
     include_raw, exclude_raw = tools_cfg.get("include"), tools_cfg.get("exclude")
-    include_set = {str(p) for p in include_raw} if isinstance(include_raw, list) else None
+    include_set = (
+        {str(p) for p in include_raw} if isinstance(include_raw, list) else None
+    )
     exclude_set = {str(p) for p in exclude_raw or []} or None
     tool_names = [t.name for t in tools]
-    _apply_mcp_checklist(server_name, tools_cfg, tool_names, chosen, include_set, exclude_set, _mcp_match_filter())
+    _apply_mcp_checklist(
+        server_name,
+        tools_cfg,
+        tool_names,
+        chosen,
+        include_set,
+        exclude_set,
+        _mcp_match_filter(),
+    )
     save_mcp_server_tools_filter(
         server_name,
         include=tools_cfg.get("include"),
@@ -298,7 +363,11 @@ def _act_reconnect(server_name: str, on_reload: Callable[[], None] | None) -> st
         reconnect_mcp_server(server_name)
         on_reload()
         return f"Reconnected '{server_name}'"
-    from hermes_cli.mcp_config import _get_mcp_servers, probe_or_live_mcp_server, server_configs_with_sources
+    from hermes_cli.mcp_config import (
+        _get_mcp_servers,
+        probe_or_live_mcp_server,
+        server_configs_with_sources,
+    )
 
     servers_cfg, _plugins = server_configs_with_sources(_get_mcp_servers())
     cfg = servers_cfg.get(server_name)
@@ -306,18 +375,28 @@ def _act_reconnect(server_name: str, on_reload: Callable[[], None] | None) -> st
         raise KeyError(f"Server '{server_name}' not found")
     res = probe_or_live_mcp_server(server_name, cfg, refresh=True)
     if not res.get("ok"):
-        raise RuntimeError(sanitize_display_text(str(res.get("error") or "Reconnect failed"), max_chars=120))
+        raise RuntimeError(
+            sanitize_display_text(
+                str(res.get("error") or "Reconnect failed"), max_chars=120
+            )
+        )
     return f"Connected to '{server_name}' ({len(res.get('tools') or [])} tools)"
 
 
 def _act_authenticate(server_name: str, on_reload: Callable[[], None] | None) -> str:
-    from hermes_cli.mcp_config import _get_mcp_servers, _reauth_oauth_server, server_configs_with_sources
+    from hermes_cli.mcp_config import (
+        _get_mcp_servers,
+        _reauth_oauth_server,
+        server_configs_with_sources,
+    )
 
     servers_cfg, plugins = server_configs_with_sources(_get_mcp_servers())
     cfg = servers_cfg.get(server_name)
     if not isinstance(cfg, dict):
         raise KeyError(f"Server '{server_name}' not found")
-    if not _reauth_oauth_server(server_name, cfg, persist_config=plugins.get(server_name) is None):
+    if not _reauth_oauth_server(
+        server_name, cfg, persist_config=plugins.get(server_name) is None
+    ):
         raise RuntimeError(f"Authentication did not complete for '{server_name}'")
     if on_reload is not None:
         on_reload()
@@ -355,7 +434,9 @@ def execute_server_action(
     return handler(server_name, on_reload)
 
 
-def build_server_radio_rows(servers: Sequence[PickerServer]) -> tuple[list[list[tuple[str, str | None]]], list[str]]:
+def build_server_radio_rows(
+    servers: Sequence[PickerServer],
+) -> tuple[list[list[tuple[str, str | None]]], list[str]]:
     """Build curses_radiolist rich rows with aligned plain-width columns and search labels."""
     if not servers:
         return [], []
@@ -364,12 +445,18 @@ def build_server_radio_rows(servers: Sequence[PickerServer]) -> tuple[list[list[
     labels: list[str] = []
     for srv in servers:
         st_text, st_style = _status_display(srv.status)
-        tools_suffix = f"  {srv.tool_count} tools" if srv.status == "connected" and srv.tool_count else ""
-        rows.append([
-            (format_padded_column(srv.display_title, name_width) + " ", None),
-            (format_padded_column(st_text, 16), st_style),
-            (tools_suffix, "dim"),
-        ])
+        tools_suffix = (
+            f"  {srv.tool_count} tools"
+            if srv.status == "connected" and srv.tool_count
+            else ""
+        )
+        rows.append(
+            [
+                (format_padded_column(srv.display_title, name_width) + " ", None),
+                (format_padded_column(st_text, 16), st_style),
+                (tools_suffix, "dim"),
+            ]
+        )
         labels.append(f"{srv.display_title} {st_text} {srv.target}")
     return rows, labels
 
@@ -438,15 +525,29 @@ def _run_server_detail(
             )
             if chosen != pre_selected:
                 try:
-                    status_line = save_tools_fn(current.name, loaded_tools, chosen, on_reload=on_reload)
-                except (KeyError, PermissionError, ValueError, RuntimeError, OSError) as exc:
-                    status_line = sanitize_display_text(str(exc), max_chars=120) or "Failed to save tool selection."
+                    status_line = save_tools_fn(
+                        current.name, loaded_tools, chosen, on_reload=on_reload
+                    )
+                except (
+                    KeyError,
+                    PermissionError,
+                    ValueError,
+                    RuntimeError,
+                    OSError,
+                ) as exc:
+                    status_line = (
+                        sanitize_display_text(str(exc), max_chars=120)
+                        or "Failed to save tool selection."
+                    )
             continue
 
         try:
             status_line = run_action_fn(current.name, act_key, on_reload=on_reload)
         except (KeyError, PermissionError, ValueError, RuntimeError, OSError) as exc:
-            status_line = sanitize_display_text(str(exc), max_chars=120) or f"Action '{act_key}' failed."
+            status_line = (
+                sanitize_display_text(str(exc), max_chars=120)
+                or f"Action '{act_key}' failed."
+            )
             continue
         servers = load_servers_fn()
         refreshed = next((s for s in servers if s.name == current.name), None)
@@ -461,7 +562,9 @@ def run_mcp_picker(
     radiolist_fn: Callable[..., int] | None = None,
     checklist_fn: Callable[..., set[int]] | None = None,
     load_servers_fn: Callable[[], tuple[PickerServer, ...]] = load_picker_servers,
-    load_tools_fn: Callable[[str], tuple[tuple[PickerTool, ...], str | None]] = load_server_tools,
+    load_tools_fn: Callable[
+        [str], tuple[tuple[PickerTool, ...], str | None]
+    ] = load_server_tools,
     run_action_fn: Callable[..., str] = execute_server_action,
     save_tools_fn: Callable[..., str] = persist_tool_selection,
 ) -> int:
@@ -486,8 +589,14 @@ def run_mcp_picker(
     status_line = ""
     while True:
         rows, search_labels = build_server_radio_rows(servers)
-        selected_idx = next((i for i, s in enumerate(servers) if s.name == selected_name), 0)
-        desc = f"-> {sanitize_display_text(status_line, max_chars=120)}" if status_line else None
+        selected_idx = next(
+            (i for i, s in enumerate(servers) if s.name == selected_name), 0
+        )
+        desc = (
+            f"-> {sanitize_display_text(status_line, max_chars=120)}"
+            if status_line
+            else None
+        )
         picked = radio(
             "MCP servers (configured & plugin)",
             rows,

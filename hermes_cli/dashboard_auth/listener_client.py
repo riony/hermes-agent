@@ -7,6 +7,7 @@ plugin under a module name of its own, so the plugin and the gateway meet here: 
 its provider swap when discovery loads it (:func:`offer`), and reads :func:`current` whenever it
 builds its provider, a plugin reload included.
 """
+
 from __future__ import annotations
 
 from typing import Callable, Optional

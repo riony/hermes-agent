@@ -66,7 +66,9 @@ def _list_dirs(folder: Path, *, follow_links: bool = False) -> list[str]:
     names = []
     for entry in entries:
         try:
-            if entry.is_dir(follow_symlinks=False) or (follow_links and entry.is_symlink() and entry.is_dir()):
+            if entry.is_dir(follow_symlinks=False) or (
+                follow_links and entry.is_symlink() and entry.is_dir()
+            ):
                 names.append(entry.name)
         except OSError:
             continue
@@ -76,14 +78,22 @@ def _list_dirs(folder: Path, *, follow_links: bool = False) -> list[str]:
 def _package_origin(package_dir: Path) -> dict:
     """Where the package came from (catalog sidecar first, then the git remote), for "Install here"."""
     try:
-        sidecar = json.loads((package_dir / ".hermes-catalog.json").read_text(encoding="utf-8-sig"))
+        sidecar = json.loads(
+            (package_dir / ".hermes-catalog.json").read_text(encoding="utf-8-sig")
+        )
         if sidecar.get("repo"):
-            origin = {"catalogName": sidecar.get("catalog_name"), "repo": sidecar["repo"], "sha": sidecar.get("sha")}
+            origin = {
+                "catalogName": sidecar.get("catalog_name"),
+                "repo": sidecar["repo"],
+                "sha": sidecar.get("sha"),
+            }
             return {key: value for key, value in origin.items() if value is not None}
     except (OSError, ValueError, AttributeError):
         pass
     try:
-        match = _GIT_ORIGIN.search((package_dir / ".git" / "config").read_text(encoding="utf-8-sig"))
+        match = _GIT_ORIGIN.search(
+            (package_dir / ".git" / "config").read_text(encoding="utf-8-sig")
+        )
     except OSError:
         return {}
     return {"repo": match.group(1)} if match else {}
@@ -110,7 +120,9 @@ def read_package_marker(folder: Path) -> dict | None:
         marker = json.loads((folder / PACKAGE_MARKER).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
-    if not (isinstance(marker, dict) and marker.get("package") and marker.get("source")):
+    if not (
+        isinstance(marker, dict) and marker.get("package") and marker.get("source")
+    ):
         return None
     mtime = marker.get("sourceMtimeMs")
     if isinstance(mtime, bool) or not isinstance(mtime, (int, float)):
@@ -121,7 +133,9 @@ def read_package_marker(folder: Path) -> dict | None:
 
 
 def _write_marker(folder: Path, marker: dict) -> None:
-    (folder / PACKAGE_MARKER).write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
+    (folder / PACKAGE_MARKER).write_text(
+        json.dumps(marker, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def write_install_origin(folder: Path, origin: dict | None) -> None:
@@ -157,11 +171,14 @@ def root_layout_ignore(source_dir: Path, package_dir: Path):
     as ``desktop_plugin_install`` drops it (nothing reads it, and Git's read-only objects make a
     folder Windows cannot delete), and the agent half's ``__pycache__``. A ``desktop/`` half is
     copied whole."""
-    return shutil.ignore_patterns(*ROOT_LAYOUT_SKIP) if source_dir == package_dir else None
+    return (
+        shutil.ignore_patterns(*ROOT_LAYOUT_SKIP) if source_dir == package_dir else None
+    )
 
 
-def check_desktop_tree(source: Path, base: Path, *, linked_root: bool = False,
-                       skip: tuple[str, ...] = ()) -> str | None:
+def check_desktop_tree(
+    source: Path, base: Path, *, linked_root: bool = False, skip: tuple[str, ...] = ()
+) -> str | None:
     """Why *source* cannot be published as a desktop plugin, else ``None``. It must be a plain tree:
     a link could publish any folder of the host, and the copy is capped at :data:`TREE_MAX_BYTES`.
     *linked_root* accepts *source* itself being a link (a dev checkout linked into ``plugins/``);
@@ -181,14 +198,21 @@ def check_desktop_tree(source: Path, base: Path, *, linked_root: bool = False,
     return None
 
 
-def publish_desktop_tree(source_dir: Path, target: Path, marker: dict | None, ignore=None,
-                         origin: dict | None = None) -> None:
+def publish_desktop_tree(
+    source_dir: Path,
+    target: Path,
+    marker: dict | None,
+    ignore=None,
+    origin: dict | None = None,
+) -> None:
     """Copy through a staging sibling and rename the finished tree into place, marker included, so a
     failure leaves the old folder or none: never a partial, marker-less one that a later pass would
     take for a hand install. A standalone plugin is published with no marker (``None``): one would
     claim another package's agent half. It carries *origin* (its catalog entry) instead, or none."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f".{target.name}.staging-", dir=target.parent))
+    staging = Path(
+        tempfile.mkdtemp(prefix=f".{target.name}.staging-", dir=target.parent)
+    )
     staged = staging / target.name
     try:
         shutil.copytree(source_dir, staged, symlinks=True, ignore=ignore)
@@ -281,7 +305,9 @@ def _same_bytes(a: Path, b: Path) -> bool:
         return False
 
 
-def _copy_holds(source_dir: Path, target: Path, skip: tuple[str, ...], *, plain: bool) -> bool:
+def _copy_holds(
+    source_dir: Path, target: Path, skip: tuple[str, ...], *, plain: bool
+) -> bool:
     """True when the copy at *target* holds the whole half at *source_dir*: the same files and sizes, then the
     same bytes. No clock is consulted: a network share's clock behind the client, a host clock stepped back or
     a timestamp-preserving rewrite can each make a timestamp lie. A *plain* source (an installed package or a
@@ -292,7 +318,10 @@ def _copy_holds(source_dir: Path, target: Path, skip: tuple[str, ...], *, plain:
         return False
     if plain and any(entry.kind == "link" for entry in listing.values()):
         return False
-    return all(_same_entry(entry.kind, source_dir, target, rel) for rel, entry in listing.items())
+    return all(
+        _same_entry(entry.kind, source_dir, target, rel)
+        for rel, entry in listing.items()
+    )
 
 
 def _same_entry(kind: str, source_dir: Path, target: Path, rel: str) -> bool:
@@ -305,10 +334,13 @@ def _same_entry(kind: str, source_dir: Path, target: Path, rel: str) -> bool:
     if kind == "link" and not _resolves(source) and not _resolves(copy):
         return _same_unresolved_link(source, copy)
     if kind == "link" and (
-        os.path.realpath(source) == os.path.realpath(copy) or _same_link_into_half(source_dir, source, copy)
+        os.path.realpath(source) == os.path.realpath(copy)
+        or _same_link_into_half(source_dir, source, copy)
     ):
         return True
-    return (kind == "file" or (source.is_file() and copy.is_file())) and _same_bytes(source, copy)
+    return (kind == "file" or (source.is_file() and copy.is_file())) and _same_bytes(
+        source, copy
+    )
 
 
 def _resolves(link: Path) -> bool:
@@ -347,7 +379,9 @@ def _same_link_into_half(source_dir: Path, source: Path, copy: Path) -> bool:
         return False
 
 
-def _keep_current_copy(target: Path, existing: dict, marker: dict, skip: tuple[str, ...], *, plain: bool) -> bool:
+def _keep_current_copy(
+    target: Path, existing: dict, marker: dict, skip: tuple[str, ...], *, plain: bool
+) -> bool:
     """Whether the copy at *target* stays: the same source, link mode and version as *marker*, holding the
     whole half. A timestamp alone misses a ``cp -p``, an archive extracted with its own mtimes or a same-tick
     rewrite, and an update that changes only a stylesheet or chunk; a new version is always a new copy, so the
@@ -365,11 +399,17 @@ def _keep_current_copy(target: Path, existing: dict, marker: dict, skip: tuple[s
         try:
             _write_marker(target, marker)
         except OSError as exc:
-            logger.warning("desktop-plugins: cannot repair marker of %s: %s", marker["package"], exc)
+            logger.warning(
+                "desktop-plugins: cannot repair marker of %s: %s",
+                marker["package"],
+                exc,
+            )
     return True
 
 
-def materialize_desktop_half(package_dir: Path, app_root: Path, name: str) -> Path | None:
+def materialize_desktop_half(
+    package_dir: Path, app_root: Path, name: str
+) -> Path | None:
     """Copy *package_dir*'s desktop half to ``<app_root>/<name>/``: its ``desktop/`` folder, or the
     package root (minus :data:`ROOT_LAYOUT_SKIP`) when ``plugin.js`` sits at the root, as the
     installers publish a root-layout repository. Returns the folder when it was copied or adopted, ``None`` when it is
@@ -412,7 +452,9 @@ def materialize_desktop_half(package_dir: Path, app_root: Path, name: str) -> Pa
         if (
             existing is not None
             and not target_is_link
-            and _keep_current_copy(target, existing, marker, skip, plain=ignore is not None or not linked)
+            and _keep_current_copy(
+                target, existing, marker, skip, plain=ignore is not None or not linked
+            )
         ):
             return None
 
@@ -421,7 +463,9 @@ def materialize_desktop_half(package_dir: Path, app_root: Path, name: str) -> Pa
         # agent payload included) are held to the installer's plain-tree rule rather than copy a link to
         # anywhere on the host into the served folder. Only a dev checkout linked into ``plugins/``
         # publishes its ``desktop/`` folder as it stands, as Electron's reconcile does.
-        refused = check_desktop_tree(source_dir, package_dir, linked_root=linked, skip=skip)
+        refused = check_desktop_tree(
+            source_dir, package_dir, linked_root=linked, skip=skip
+        )
         if refused:
             raise OSError(refused)
     publish_desktop_tree(source_dir, target, marker, ignore=ignore)
@@ -436,7 +480,11 @@ def _source_gone(name: str, entry: Path) -> bool:
     except (FileNotFoundError, NotADirectoryError):
         return True
     except OSError as exc:
-        logger.warning("desktop-plugins: keeping desktop half of unreadable package %s: %s", name, exc)
+        logger.warning(
+            "desktop-plugins: keeping desktop half of unreadable package %s: %s",
+            name,
+            exc,
+        )
     return False
 
 
@@ -447,7 +495,13 @@ def _package_profile(hermes_root: Path, package_dir: Path) -> str:
 
 
 def _homes(hermes_root: Path) -> list[Path]:
-    return [hermes_root, *(hermes_root / "profiles" / name for name in _list_dirs(hermes_root / "profiles"))]
+    return [
+        hermes_root,
+        *(
+            hermes_root / "profiles" / name
+            for name in _list_dirs(hermes_root / "profiles")
+        ),
+    ]
 
 
 def _followed_packages(homes: list[Path], app_root: Path) -> list[tuple[str, Path]]:
@@ -462,20 +516,26 @@ def _followed_packages(homes: list[Path], app_root: Path) -> list[tuple[str, Pat
         source = os.path.abspath(marker["source"])
         for home in homes:
             package_dir = home / "plugins" / name
-            if source in (os.path.abspath(package_dir), os.path.abspath(package_dir / "desktop")) and desktop_source(
-                package_dir
-            ):
+            if source in (
+                os.path.abspath(package_dir),
+                os.path.abspath(package_dir / "desktop"),
+            ) and desktop_source(package_dir):
                 followed.append((name, package_dir))
                 break
     return followed
 
 
-def adopt_desktop_half(hermes_root: Path, app_root: Path, profile: str, name: str) -> dict:
+def adopt_desktop_half(
+    hermes_root: Path, app_root: Path, profile: str, name: str
+) -> dict:
     """Make the app's one copy of package *name* the desktop half from *profile*'s installed package: the
     user's explicit "Use vX in the app", through the same copy and marker as :func:`materialize_desktop_half`.
     Raises :class:`ValueError` for a profile or package this host does not have."""
     home = hermes_root if profile == "default" else hermes_root / "profiles" / profile
-    if not all(part and Path(part).name == part and part not in {".", ".."} for part in (name, profile)):
+    if not all(
+        part and Path(part).name == part and part not in {".", ".."}
+        for part in (name, profile)
+    ):
         raise ValueError(f"Not a plugin package: {profile}/{name}")
     if home not in _homes(hermes_root):
         raise ValueError(f"No local agent named {profile}")
@@ -484,7 +544,10 @@ def adopt_desktop_half(hermes_root: Path, app_root: Path, profile: str, name: st
         raise ValueError(f"{profile} has no desktop half of {name}")
     with ROOT_WRITER:
         published = materialize_desktop_half(package_dir, app_root, name)
-    return {"published": [str(published)] if published is not None else [], "refused": []}
+    return {
+        "published": [str(published)] if published is not None else [],
+        "refused": [],
+    }
 
 
 def reconcile_desktop_halves(hermes_root: Path, app_root: Path) -> list[str]:
@@ -508,7 +571,9 @@ def reconcile_desktop_halves_report(hermes_root: Path, app_root: Path) -> dict:
         homes = _homes(hermes_root)
         followed = _followed_packages(homes, app_root)
         candidates = followed + [
-            (name, home / "plugins" / name) for home in homes for name in _list_dirs(home / "plugins", follow_links=True)
+            (name, home / "plugins" / name)
+            for home in homes
+            for name in _list_dirs(home / "plugins", follow_links=True)
         ]
         tried: set[Path] = set()
         for name, package_dir in candidates:
@@ -521,7 +586,13 @@ def reconcile_desktop_halves_report(hermes_root: Path, app_root: Path) -> dict:
             except OSError as exc:
                 # One unreadable or refused package must not stop every other half from loading.
                 logger.warning("desktop-plugins: skipping package %s: %s", name, exc)
-                refused.append({"name": name, "reason": str(exc), "profile": _package_profile(hermes_root, package_dir)})
+                refused.append(
+                    {
+                        "name": name,
+                        "reason": str(exc),
+                        "profile": _package_profile(hermes_root, package_dir),
+                    }
+                )
                 if (name, package_dir) in followed:
                     held.add(name)
                 continue
@@ -541,4 +612,7 @@ def reconcile_desktop_halves_report(hermes_root: Path, app_root: Path) -> dict:
                 else:
                     shutil.rmtree(folder, ignore_errors=True)
                 touched.append(str(folder))
-        return {"touched": touched, "refused": [entry for entry in refused if entry["name"] not in seen]}
+        return {
+            "touched": touched,
+            "refused": [entry for entry in refused if entry["name"] not in seen],
+        }

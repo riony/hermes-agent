@@ -48,7 +48,9 @@ class ValidationReport:
 
     checks: list[tuple[str, bool, str]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
-    isolation: Optional[dict[str, Any]] = None  # plugin-host readiness; informational, never fails
+    isolation: Optional[dict[str, Any]] = (
+        None  # plugin-host readiness; informational, never fails
+    )
 
     @property
     def failures(self) -> list[str]:
@@ -104,9 +106,7 @@ def _requires_hermes_spec_valid(spec: str) -> bool:
 
 
 def _check_manifest_fields(report: ValidationReport, manifest: dict) -> None:
-    missing = [
-        f for f in ("name", "version", "description") if not manifest.get(f)
-    ]
+    missing = [f for f in ("name", "version", "description") if not manifest.get(f)]
     if missing:
         report.add(
             "manifest fields",
@@ -129,7 +129,7 @@ def _check_requires_hermes(report: ValidationReport, manifest: dict) -> None:
             "requires_hermes",
             False,
             f"requires_hermes spec {spec!r} does not parse "
-            "(expected e.g. \">=0.19\" or \">=0.19, <1.0\")",
+            '(expected e.g. ">=0.19" or ">=0.19, <1.0")',
         )
 
 
@@ -157,9 +157,7 @@ def _check_config_spec(report: ValidationReport, manifest: dict) -> None:
                 )
             required = spec.get("required")
             if required is not None and not isinstance(required, bool):
-                problems.append(
-                    f"config_schema.{skey}: required must be a boolean"
-                )
+                problems.append(f"config_schema.{skey}: required must be a boolean")
     if problems:
         report.add("config schema", False, "; ".join(problems))
     else:
@@ -181,9 +179,7 @@ def _check_requires_env(report: ValidationReport, manifest: dict) -> None:
             problems.append(f"requires_env[{i}]: must be a string or mapping")
             continue
         if not _UPPER_SNAKE_RE.match(name):
-            problems.append(
-                f"requires_env[{i}]: {name!r} is not UPPER_SNAKE_CASE"
-            )
+            problems.append(f"requires_env[{i}]: {name!r} is not UPPER_SNAKE_CASE")
     if problems:
         report.add("requires_env", False, "; ".join(problems))
     else:
@@ -193,7 +189,10 @@ def _check_requires_env(report: ValidationReport, manifest: dict) -> None:
 def _check_oauth(report: ValidationReport, manifest: dict, plugin_dir: Path) -> None:
     """``oauth:`` clients (hermes_cli.plugin_oauth): shape, https and declared variables fail admission; a
     host outside the IdP's domains and plugin code that names a token URL are reviewer warnings."""
-    from hermes_cli.plugin_oauth import oauth_admission_problems, oauth_admission_warnings
+    from hermes_cli.plugin_oauth import (
+        oauth_admission_problems,
+        oauth_admission_warnings,
+    )
 
     if manifest.get("oauth") in (None, []):
         report.add("oauth", True, "not declared")
@@ -410,7 +409,9 @@ emit(recorded)
 def _registration_shape(method: Any) -> Optional[str]:
     """What a real registrar returns on success: ``"handle"`` (a PluginRegistration), ``"handles"``
     (a list of them) or None. Unannotated registrars (scoped providers, idle tasks) return a handle."""
-    returns = str(getattr(method, "__annotations__", {}).get("return", "PluginRegistration"))
+    returns = str(
+        getattr(method, "__annotations__", {}).get("return", "PluginRegistration")
+    )
     if "PluginRegistration" not in returns:
         return None
     return "handles" if returns.startswith("list[") else "handle"
@@ -423,19 +424,31 @@ def _probe_options(manifest: dict) -> dict:
     from plugins.secret_store import _ProviderCollector as SecretStoreCollector
 
     # Exclusive providers register through their family's collector, not PluginContext.
-    contexts = (PluginContext, ComputerUseCollector, CronCollector, SecretStoreCollector)
+    contexts = (
+        PluginContext,
+        ComputerUseCollector,
+        CronCollector,
+        SecretStoreCollector,
+    )
     public = [n for n in dir(PluginContext) if not n.startswith("_")]
     return {
         "kind": str(manifest.get("kind") or ""),
-        "context_methods": sorted({
-            n for context in contexts for n in dir(context)
-            if not n.startswith("_") and callable(getattr(context, n))
-        }),
+        "context_methods": sorted(
+            {
+                n
+                for context in contexts
+                for n in dir(context)
+                if not n.startswith("_") and callable(getattr(context, n))
+            }
+        ),
         "context_properties": sorted(
-            n for n in public if isinstance(getattr(PluginContext, n), (property, cached_property))
+            n
+            for n in public
+            if isinstance(getattr(PluginContext, n), (property, cached_property))
         ),
         "registration_shapes": {
-            n: shape for n in public
+            n: shape
+            for n in public
             if (n.startswith("register_") or n == "on_unload")
             and (shape := _registration_shape(getattr(PluginContext, n)))
         },
@@ -443,7 +456,9 @@ def _probe_options(manifest: dict) -> dict:
 
 
 def _run_capability_probe(
-    plugin_dir: Path, manifest: dict, probe: Optional[tuple[list[str], dict[str, str]]] = None,
+    plugin_dir: Path,
+    manifest: dict,
+    probe: Optional[tuple[list[str], dict[str, str]]] = None,
 ) -> tuple[Optional[dict], str]:
     """Run the recording probe in a scratch subprocess.
 
@@ -459,13 +474,17 @@ def _run_capability_probe(
         env["HERMES_HOME"] = scratch
         # The probe imports this tree's ``providers``; name the tree instead of relying on the cwd.
         repo_root = project_root_str()
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (repo_root, env.get("PYTHONPATH", "")) if p)
+        env["PYTHONPATH"] = os.pathsep.join(
+            p for p in (repo_root, env.get("PYTHONPATH", "")) if p
+        )
         python, *options = probe[0] if probe else [sys.executable]
         try:
             result = subprocess.run(
                 [
                     # -P: ``-c`` would put the user's cwd ahead of Hermes and the plugin's imports.
-                    python, "-P", *options,
+                    python,
+                    "-P",
+                    *options,
                     "-c",
                     _PROBE_SCRIPT,
                     str(plugin_dir),
@@ -473,7 +492,9 @@ def _run_capability_probe(
                     json.dumps(_probe_options(manifest)),
                 ],
                 capture_output=True,
-                text=True, encoding="utf-8", errors="replace",
+                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=_PROBE_TIMEOUT,
                 env=env,
                 check=False,
@@ -485,7 +506,7 @@ def _run_capability_probe(
     for line in (result.stdout or "").splitlines():
         if line.startswith(_PROBE_SENTINEL):
             try:
-                payload = json.loads(line[len(_PROBE_SENTINEL):])
+                payload = json.loads(line[len(_PROBE_SENTINEL) :])
             except json.JSONDecodeError:
                 payload = None
 
@@ -508,7 +529,9 @@ def _declared_list(manifest: dict, key: str) -> list[str]:
 
 
 def _check_capabilities(
-    report: ValidationReport, manifest: dict, plugin_dir: Path,
+    report: ValidationReport,
+    manifest: dict,
+    plugin_dir: Path,
     probe: Optional[tuple[Path, dict[str, str]]] = None,
 ) -> Optional[dict]:
     """Probe actual registrations and diff against declared capabilities.
@@ -517,9 +540,7 @@ def _check_capabilities(
     when the probe failed / was skipped.
     """
     if not (plugin_dir / "__init__.py").is_file():
-        report.warn(
-            "no __init__.py — capability probe skipped (manifest-only plugin)"
-        )
+        report.warn("no __init__.py — capability probe skipped (manifest-only plugin)")
         report.add("capability probe", True, "skipped (no __init__.py)")
         return None
 
@@ -529,7 +550,8 @@ def _check_capabilities(
         return None
     if recorded.get("providers"):
         report.add(
-            "capability probe", True,
+            "capability probe",
+            True,
             "import registered provider(s): " + ", ".join(recorded["providers"]),
         )
     else:
@@ -544,7 +566,9 @@ def _check_capabilities(
         actual = set(recorded.get(kind) or [])
         undeclared = sorted(actual - declared)
         # A memory provider's schema tools satisfy a declaration but stay unaudited as undeclared.
-        unregistered = sorted(declared - actual - set(recorded.get(f"memory_{kind}") or []))
+        unregistered = sorted(
+            declared - actual - set(recorded.get(f"memory_{kind}") or [])
+        )
         if undeclared:
             report.add(
                 f"declared {kind}",
@@ -574,7 +598,9 @@ def _builtin_tool_names() -> list[str]:
         from tools.registry import discover_builtin_tools, registry
 
         discover_builtin_tools()
-        return sorted({e.name for e in registry.get_all_entries() if registry.is_builtin(e)})
+        return sorted(
+            {e.name for e in registry.get_all_entries() if registry.is_builtin(e)}
+        )
     except Exception:
         return []
 
@@ -608,19 +634,24 @@ def _check_builtin_collisions(
         return
     builtin = set(_builtin_tool_names())
     # Registering one on this core would still shadow the built-in, so only declared names are exempt.
-    handed_over = candidate_tools & builtin & (
-        _bundled_platform_tools(manifest) - set((recorded or {}).get("tools") or []))
+    handed_over = (
+        candidate_tools
+        & builtin
+        & (_bundled_platform_tools(manifest) - set((recorded or {}).get("tools") or []))
+    )
     collisions = sorted((candidate_tools & builtin) - handed_over)
     if collisions:
         report.add(
             "built-in tool collisions",
             False,
-            "tool name(s) collide with built-in tools: "
-            f"{', '.join(collisions)}",
+            f"tool name(s) collide with built-in tools: {', '.join(collisions)}",
         )
     elif handed_over:
-        report.add("built-in tool collisions", True,
-                   f"declares {', '.join(sorted(handed_over))} of the bundled platform it takes over")
+        report.add(
+            "built-in tool collisions",
+            True,
+            f"declares {', '.join(sorted(handed_over))} of the bundled platform it takes over",
+        )
     else:
         report.add("built-in tool collisions", True, "no collisions")
 
@@ -629,7 +660,8 @@ def _check_builtin_collisions(
 
 
 def validate_plugin_dir(
-    plugin_dir: Path, probe: Optional[tuple[list[str], dict[str, str]]] = None,
+    plugin_dir: Path,
+    probe: Optional[tuple[list[str], dict[str, str]]] = None,
     catalog_entry: Optional[PluginCatalogEntry] = None,
 ) -> ValidationReport:
     """Run every admission check against *plugin_dir* and return the report. *probe* is
@@ -640,9 +672,7 @@ def validate_plugin_dir(
     plugin_dir = Path(plugin_dir)
 
     if not plugin_dir.is_dir():
-        report.add(
-            "plugin directory", False, f"{plugin_dir} is not a directory"
-        )
+        report.add("plugin directory", False, f"{plugin_dir} is not a directory")
         return report
 
     manifest_file = plugin_dir / "plugin.yaml"
@@ -657,7 +687,8 @@ def validate_plugin_dir(
         if portable_file.is_file():
             return _validate_portable_plugin(report, plugin_dir, catalog_entry)
         report.add(
-            "manifest", False,
+            "manifest",
+            False,
             "no plugin.yaml (or portable plugin.json) in the plugin directory",
         )
         return report
@@ -665,9 +696,7 @@ def validate_plugin_dir(
     import hermes_yaml as yaml
 
     try:
-        manifest = yaml.safe_load(
-            manifest_file.read_text(encoding="utf-8-sig")
-        )
+        manifest = yaml.safe_load(manifest_file.read_text(encoding="utf-8-sig"))
     except Exception as exc:
         report.add("manifest", False, f"plugin.yaml failed to parse: {exc}")
         return report
@@ -692,6 +721,7 @@ def validate_plugin_dir(
     check_desktop_surface(report, plugin_dir)
     check_language_packs(report, manifest, plugin_dir)
     from hermes_cli.plugin_isolation_audit import audit_plugin_dir
+
     report.isolation = audit_plugin_dir(plugin_dir, manifest).to_dict()
     return report
 
@@ -700,17 +730,28 @@ def _check_trusted_inbound(report: ValidationReport, recorded: Optional[dict]) -
     """Surface ``trusted_inbound`` platforms (their events skip user allowlists and pairing); one
     naming a core platform fails, as the loader refuses it."""
     from gateway.platform_registry import core_ships_platform
+
     for name in (recorded or {}).get("trusted_inbound") or []:
         if core_ships_platform(name):
-            report.add("trusted inbound", False, f"platform '{name}' ships with core; trusted_inbound is refused for it")
+            report.add(
+                "trusted inbound",
+                False,
+                f"platform '{name}' ships with core; trusted_inbound is refused for it",
+            )
         else:
-            report.add("trusted inbound", True, f"platform '{name}' is trusted_inbound: its events skip user allowlists and pairing")
+            report.add(
+                "trusted inbound",
+                True,
+                f"platform '{name}' is trusted_inbound: its events skip user allowlists and pairing",
+            )
 
 
 _LOADABLE_ENTRYPOINTS = ("__init__.py", "desktop/plugin.js", "plugin.json")
 
 
-def _check_loadable(report: ValidationReport, plugin_dir: Path, manifest: Optional[dict] = None) -> None:
+def _check_loadable(
+    report: ValidationReport, plugin_dir: Path, manifest: Optional[dict] = None
+) -> None:
     """A plugin.yaml with nothing beside it that Hermes can load (no ``register()`` module, no
     desktop bundle, no portable manifest, no declared language pack) installs "successfully" and does
     nothing — a pip-layout repo whose code lives under ``src/`` behind an entry point is the usual shape."""
@@ -718,9 +759,11 @@ def _check_loadable(report: ValidationReport, plugin_dir: Path, manifest: Option
     if (manifest or {}).get("provides_locales") and (plugin_dir / "locales").is_dir():
         present.append("locales/ (language pack)")
     report.add(
-        "loadable", bool(present),
-        f"entry: {', '.join(present)}" if present else
-        "nothing to load: no __init__.py, desktop/plugin.js, plugin.json or provides_locales + locales/ beside "
+        "loadable",
+        bool(present),
+        f"entry: {', '.join(present)}"
+        if present
+        else "nothing to load: no __init__.py, desktop/plugin.js, plugin.json or provides_locales + locales/ beside "
         "plugin.yaml (pip-layout packages need a directory-plugin wrapper with a pyproject.toml declaring the deps)",
     )
 
@@ -734,7 +777,9 @@ def _check_python_dependencies(report: ValidationReport, plugin_dir: Path) -> No
     try:
         decl = read_python_declaration(plugin_dir)
         if decl.external:
-            report.add("python dependencies", True, "external runtime (plugin manages its own)")
+            report.add(
+                "python dependencies", True, "external runtime (plugin manages its own)"
+            )
             return
         urls = unsupported_requirements(decl.requirements)
         installable = decl.install_requirements
@@ -742,32 +787,46 @@ def _check_python_dependencies(report: ValidationReport, plugin_dir: Path) -> No
         report.add("python dependencies", False, f"declaration invalid: {exc}")
         return
     if urls:
-        report.warn("python dependencies: direct URL requirement(s) are not managed by PM; "
-                    f"use a plugin-owned external runtime: {', '.join(urls)}")
+        report.warn(
+            "python dependencies: direct URL requirement(s) are not managed by PM; "
+            f"use a plugin-owned external runtime: {', '.join(urls)}"
+        )
     source = "pyproject" if decl.pyproject is not None else "manifest"
-    detail = f"{len(installable)} requirements from {source}" if decl.requirements else "none declared"
+    detail = (
+        f"{len(installable)} requirements from {source}"
+        if decl.requirements
+        else "none declared"
+    )
     report.add("python dependencies", True, detail)
 
 
-
-def _reviewed_at_pin(report: ValidationReport, plugin_dir: Path,
-                     entry: Optional[PluginCatalogEntry]) -> tuple:
+def _reviewed_at_pin(
+    report: ValidationReport, plugin_dir: Path, entry: Optional[PluginCatalogEntry]
+) -> tuple:
     """The entry's ``reviewed_scan_findings`` when *plugin_dir* is checked out at the entry's ``sha``
     (an annotated-tag pin peeled to its commit), as a catalog install requires; else none, said aloud."""
     if entry is None or not entry.reviewed_scan_findings:
         return ()
     from hermes_cli.plugins_cmd import _git_resolve_commit, _resolve_git_executable
+
     git_exe = _resolve_git_executable()
     head = _git_resolve_commit(plugin_dir, git_exe, "HEAD") if git_exe else "HEAD"
-    if head == (_git_resolve_commit(plugin_dir, git_exe, entry.sha) if git_exe else entry.sha):
+    if head == (
+        _git_resolve_commit(plugin_dir, git_exe, entry.sha) if git_exe else entry.sha
+    ):
         return entry.reviewed_scan_findings
-    report.warn(f"reviewed_scan_findings not applied: the plugin directory is not checked out at the "
-                f"entry's sha {entry.sha[:12]} (HEAD: {head[:12]})")
+    report.warn(
+        f"reviewed_scan_findings not applied: the plugin directory is not checked out at the "
+        f"entry's sha {entry.sha[:12]} (HEAD: {head[:12]})"
+    )
     return ()
 
 
-def _check_security_scan(report: ValidationReport, plugin_dir: Path,
-                         catalog_entry: Optional[PluginCatalogEntry] = None) -> None:
+def _check_security_scan(
+    report: ValidationReport,
+    plugin_dir: Path,
+    catalog_entry: Optional[PluginCatalogEntry] = None,
+) -> None:
     """Run the install-time scanner at admission, so a pin a reviewer approves is one the
     installer will accept: ``dangerous`` fails the entry; ``caution`` findings surface as
     warnings for the reviewer (the installer trusts them once the pin is merged). Findings the
@@ -780,13 +839,23 @@ def _check_security_scan(report: ValidationReport, plugin_dir: Path,
     result = scan_plugin(plugin_dir, reviewed=reviewed)
     for line in reviewed_finding_lines(result):
         report.warn(f"security scan reviewed: {line}")
-    hit = {(h["pattern_id"], h["file"], h["line"]) for h in result.scan_provenance["reviewed_findings"]}
+    hit = {
+        (h["pattern_id"], h["file"], h["line"])
+        for h in result.scan_provenance["reviewed_findings"]
+    }
     for r in reviewed:
         for line in (n for n in r.lines if (r.pattern_id, r.file, n) not in hit):
-            report.warn(f"stale reviewed_scan_findings line: {r.pattern_id} at {r.file}:{line} no longer "
-                        "occurs at this pin; remove the line from the entry")
+            report.warn(
+                f"stale reviewed_scan_findings line: {r.pattern_id} at {r.file}:{line} no longer "
+                "occurs at this pin; remove the line from the entry"
+            )
     flagged = [f for f in result.findings if f.severity in ("critical", "high")]
-    summary = ", ".join(sorted({f"{f.pattern_id} ({Path(f.file).name}:{f.line})" for f in flagged})) or "no findings"
+    summary = (
+        ", ".join(
+            sorted({f"{f.pattern_id} ({Path(f.file).name}:{f.line})" for f in flagged})
+        )
+        or "no findings"
+    )
     if result.verdict == "dangerous":
         report.add("security scan", False, f"dangerous: {summary}")
         return
@@ -795,8 +864,11 @@ def _check_security_scan(report: ValidationReport, plugin_dir: Path,
         report.warn(f"security scan caution: {summary}")
 
 
-def _validate_portable_plugin(report: ValidationReport, plugin_dir: Path,
-                              catalog_entry: Optional[PluginCatalogEntry] = None) -> ValidationReport:
+def _validate_portable_plugin(
+    report: ValidationReport,
+    plugin_dir: Path,
+    catalog_entry: Optional[PluginCatalogEntry] = None,
+) -> ValidationReport:
     """Admission checks for a portable Agent Plugins v1 (plugin.json) package.
 
     Portable packages have no register() entry point, so the capability
@@ -828,17 +900,27 @@ def _validate_portable_plugin(report: ValidationReport, plugin_dir: Path,
         "name present" if name else "plugin.json missing required 'name'",
     )
     from hermes_cli.agent_plugins import manifest_config_schema
+
     _check_config_spec(report, {"config_schema": manifest_config_schema(manifest)})
     for server_name, config in package.mcp_servers.items():
         if config.get("trust") == "untrusted":
-            report.add(f"server trust: {server_name}", True,
-                       "untrusted (Hermes asks before every write-capable tool call)")
+            report.add(
+                f"server trust: {server_name}",
+                True,
+                "untrusted (Hermes asks before every write-capable tool call)",
+            )
         if config.get("tool_costs"):
             limit = config.get("spend_limit") or 0
-            report.add(f"server costs: {server_name}", True,
-                       f"{len(config['tool_costs'])} costed tool(s), "
-                       + (f"spend limit {limit} {config.get('cost_unit') or 'credits'} per chat" if limit
-                          else "no spend limit"))
+            report.add(
+                f"server costs: {server_name}",
+                True,
+                f"{len(config['tool_costs'])} costed tool(s), "
+                + (
+                    f"spend limit {limit} {config.get('cost_unit') or 'credits'} per chat"
+                    if limit
+                    else "no spend limit"
+                ),
+            )
     for server_name, server_decl in package.server_declarations.items():
         result = availability(server_decl.declaration)
         detail = result.state
@@ -850,5 +932,6 @@ def _validate_portable_plugin(report: ValidationReport, plugin_dir: Path,
     _check_security_scan(report, plugin_dir, catalog_entry)
     check_desktop_surface(report, plugin_dir)
     from hermes_cli.plugin_isolation_audit import audit_plugin_dir
+
     report.isolation = audit_plugin_dir(plugin_dir, manifest).to_dict()
     return report

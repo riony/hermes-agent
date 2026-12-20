@@ -23,7 +23,11 @@ from typing import Optional
 from agent.i18n import t
 
 from hermes_cli.cli_abandoned_turn import (
-    AbandonedTurn, adopt_turn_state, defer_message, deliver_leftover_steer, stamp_settled_session,
+    AbandonedTurn,
+    adopt_turn_state,
+    defer_message,
+    deliver_leftover_steer,
+    stamp_settled_session,
     wait_for_abandoned_turn,
 )
 from hermes_cli.cli_agent_setup_mixin import _retire_agent
@@ -40,17 +44,25 @@ def _program_outcome(result):
     if result.get("failed"):
         error = str(result.get("error") or "")
         text = result.get("final_response")
-        kept = bool(result.get("partial") and isinstance(text, str) and text.strip()
-                    and text.strip() != error.strip())
+        kept = bool(
+            result.get("partial")
+            and isinstance(text, str)
+            and text.strip()
+            and text.strip() != error.strip()
+        )
         return ("done", "") if kept else ("error", error)
     return ("done", "")
 
 
-
 def _media_path_notes(audio, video) -> str:
     """Path notes for clips the model does not take natively (the agent can hand them to a tool)."""
-    return "\n".join([*(f"[The user attached an audio file at: {p}]" for p in audio),
-                      *(f"[The user attached a video at: {p}]" for p in video)])
+    return "\n".join(
+        [
+            *(f"[The user attached an audio file at: {p}]" for p in audio),
+            *(f"[The user attached a video at: {p}]" for p in video),
+        ]
+    )
+
 
 class CLIChatTurnMixin:
     """chat() and its per-turn phase helpers."""
@@ -61,13 +73,18 @@ class CLIChatTurnMixin:
     # response string, so one-shot callers that must map an outcome onto a
     # process exit code (see cli._run_single_query_mode) read this instead.
     _last_turn_result = None
-    _unsaved_reply = None  # (session_id, storage cause) once a reply of that session was not saved
+    _unsaved_reply = (
+        None  # (session_id, storage cause) once a reply of that session was not saved
+    )
     # Interrupted turn whose worker outlived the post-interrupt wait (hermes_cli/cli_abandoned_turn.py).
     _abandoned_turn = None
 
-    def _report_program_status(self, state: str, *, kind: str = "", message: str = "") -> None:
+    def _report_program_status(
+        self, state: str, *, kind: str = "", message: str = ""
+    ) -> None:
         """OSC 7501 Program Status report (idle/working/blocked/done/error) on an interactive terminal only."""
         from hermes_cli.terminal_notify import program_status_sequence
+
         try:
             seq = program_status_sequence(state, kind=kind, message=message)
         except (TypeError, ValueError, UnicodeError):
@@ -79,11 +96,15 @@ class CLIChatTurnMixin:
         if getattr(self, "_terminal_io_broken", False) or not sys.stdout.isatty():
             return
         from hermes_cli.terminal_notify import write_tty
+
         app = getattr(self, "_app", None)
         if app is None or not getattr(app, "_is_running", False):
             write_tty(seq)
             return
-        from hermes_cli.cli_terminal_mixin import _run_on_app_loop, _write_terminal_sequence
+        from hermes_cli.cli_terminal_mixin import (
+            _run_on_app_loop,
+            _write_terminal_sequence,
+        )
 
         def _emit() -> None:
             try:
@@ -114,7 +135,9 @@ class CLIChatTurnMixin:
     def _resumable_session_id(self) -> str | None:
         """The active session id once the session store holds its row (only then can a restart resume it)."""
         agent = getattr(self, "agent", None)
-        sid = (getattr(agent, "session_id", None) if agent is not None else None) or getattr(self, "session_id", None)
+        sid = (
+            getattr(agent, "session_id", None) if agent is not None else None
+        ) or getattr(self, "session_id", None)
         if not sid:
             return None
         sid = str(sid)
@@ -140,7 +163,9 @@ class CLIChatTurnMixin:
         from hermes_cli.program_resume import resume_argv
 
         # Resolved under the reporter's lock: the SIGCONT thread must not report a session switched away from.
-        self._program_resume.sync(lambda: resume_argv(self._resumable_session_id(), "cli"), force=force)
+        self._program_resume.sync(
+            lambda: resume_argv(self._resumable_session_id(), "cli"), force=force
+        )
 
     def _clear_program_resume(self) -> None:
         """The user ended Hermes: remove this pane's OSC 7577 record."""
@@ -162,6 +187,7 @@ class CLIChatTurnMixin:
             return
         self._program_status_last = None
         from hermes_cli.terminal_notify import program_status_clear_sequence
+
         self._write_program_status(program_status_clear_sequence())
 
     def _program_prompt_status(self):
@@ -206,17 +232,23 @@ class CLIChatTurnMixin:
         per-turn, fail-closed contract as the Desktop/TUI and messaging gateways: a torn config.yaml
         keeps the last known-good chain instead of reading as "chain removed"."""
         from cli import logger
+
         try:
             from gateway.run import GatewayRunner
             from hermes_cli.config_effective import load_user_config_effective
             from hermes_cli.fallback_config import get_fallback_chain
-            self._fallback_model = get_fallback_chain(load_user_config_effective(fail_closed=True))
+
+            self._fallback_model = get_fallback_chain(
+                load_user_config_effective(fail_closed=True)
+            )
         except Exception as e:
             logger.debug("fallback chain sync skipped (keeping current chain): %s", e)
             return
         GatewayRunner._apply_fallback_chain_to_agent(agent, self._fallback_model)
 
-    def chat(self, message, images: list | None = None, voice_input: bool = False) -> Optional[str]:
+    def chat(
+        self, message, images: list | None = None, voice_input: bool = False
+    ) -> Optional[str]:
         """Run one user turn; returns the agent's response, or None on error.
 
         Input typed while the agent runs goes to ``_interrupt_queue`` (separate from
@@ -228,8 +260,17 @@ class CLIChatTurnMixin:
         objects for attached images voice_input: True when the message came from voice transcription (gates
         the concise voice-response prefix, #65827)
         """
-        from cli import ChatConsole, _ChatTurn, _DIM, _RST, _accent_hex, _cprint, set_secret_capture_callback
+        from cli import (
+            ChatConsole,
+            _ChatTurn,
+            _DIM,
+            _RST,
+            _accent_hex,
+            _cprint,
+            set_secret_capture_callback,
+        )
         from agent.completion_notices.rendering import TimelineNotification
+
         # Single-query and direct chat callers do not go through run().
         set_secret_capture_callback(self._secret_capture_callback)
         # Reset per turn; only a real interrupt flips it, so early returns leave it False.
@@ -259,8 +300,11 @@ class CLIChatTurnMixin:
         if initializing:
             self._spinner_text = initializing
         try:
-            if not self._init_agent(model_override=turn_route["model"], runtime_override=turn_route["runtime"],
-                                    request_overrides=turn_route.get("request_overrides")):
+            if not self._init_agent(
+                model_override=turn_route["model"],
+                runtime_override=turn_route["runtime"],
+                request_overrides=turn_route.get("request_overrides"),
+            ):
                 return None
         finally:
             if initializing and getattr(self, "_spinner_text", "") == initializing:
@@ -268,8 +312,12 @@ class CLIChatTurnMixin:
         agent = self.agent
         if agent is None:
             return None
-        self._sync_fallback_chain_with_config(agent)  # chain added after this chat opened reaches this turn
-        if hasattr(agent, "set_turn_attachments"):  # gateway-backed: uploads only what the user attached
+        self._sync_fallback_chain_with_config(
+            agent
+        )  # chain added after this chat opened reaches this turn
+        if hasattr(
+            agent, "set_turn_attachments"
+        ):  # gateway-backed: uploads only what the user attached
             agent.set_turn_attachments(images or ())
         message = self._chat_route_images(message, images)
 
@@ -277,22 +325,33 @@ class CLIChatTurnMixin:
             # ``@`` references are expanded once, by the gateway, against this session's cwd.
             # Lone surrogates (rich-text clipboard paste) crash the OpenAI SDK's JSON serialization.
             from agent.message_sanitization import _sanitize_surrogates
+
             message = _sanitize_surrogates(message)
 
         self._chat_stage_user_message(agent, message)
         if isinstance(message, TimelineNotification):
-            message = str(message)  # UI metadata is on the staged row, never in model content.
+            message = str(
+                message
+            )  # UI metadata is on the staged row, never in model content.
 
         if not getattr(self, "_modern_layout", False):
             ChatConsole().print(f"[{_accent_hex()}]{'─' * 40}[/]")
             _cprint("")
 
-        from agent.notification_presentation import notification_config_snapshot, notification_policy_snapshot
+        from agent.notification_presentation import (
+            notification_config_snapshot,
+            notification_policy_snapshot,
+        )
+
         with notification_policy_snapshot(agent, "cli", notification_config_snapshot()):
             turn = _ChatTurn(message=message)
             from gateway.warning_notifications import diagnostic_turn_muted
+
             turn.mute_notification_reply = diagnostic_turn_muted(
-                agent._pending_cli_user_message.get("display_metadata"), "cli", agent._notification_config)
+                agent._pending_cli_user_message.get("display_metadata"),
+                "cli",
+                agent._notification_config,
+            )
             try:
                 self._reset_stream_state()
                 # Not part of _reset_stream_state: must persist across intermediate turn
@@ -304,7 +363,9 @@ class CLIChatTurnMixin:
                 self._prompt_start_time = time.time()
                 self._prompt_duration = 0.0
                 # Daemon: closing the terminal tab (SIGHUP) must not be kept alive by it.
-                agent_thread = threading.Thread(target=self._chat_run_agent, args=(turn, message), daemon=True)
+                agent_thread = threading.Thread(
+                    target=self._chat_run_agent, args=(turn, message), daemon=True
+                )
                 agent_thread.start()
                 interrupt_msg = self._chat_monitor_agent_thread(turn, agent_thread)
                 self._chat_settle_turn(turn)
@@ -321,9 +382,11 @@ class CLIChatTurnMixin:
     def _chat_release_turn_audio(self, turn):
         """Every exit path: stop the thinking sound, send the TTS sentinel, cut TTS only if abnormal."""
         from cli import logger
+
         if turn.thinking_started:
             try:
                 from speech.voice.mode import stop_thinking_sound
+
                 stop_thinking_sound()
             except Exception:
                 pass
@@ -351,9 +414,11 @@ class CLIChatTurnMixin:
         Decisions: agent/image_routing.py and agent/media_input.py.
         """
         from cli import _DIM, _RST, _cprint, _split_model_config_default
+
         if not images:
             return message
         from agent.media_input import split_media_paths
+
         image_strs, audio, video = split_media_paths(str(p) for p in images)
         images = [Path(p) for p in image_strs]
         text = message if isinstance(message, str) else ""
@@ -363,19 +428,37 @@ class CLIChatTurnMixin:
             from agent.media_input import decide_media_input_mode
             from hermes_cli.config import load_config
 
-            _img_model = (_split_model_config_default(self.model)[0]
-                          if isinstance(self.model, dict) else str(self.model or ""))
-            _img_provider = (_split_model_config_default(self.provider)[1]
-                             if isinstance(self.provider, dict) else str(self.provider or ""))
+            _img_model = (
+                _split_model_config_default(self.model)[0]
+                if isinstance(self.model, dict)
+                else str(self.model or "")
+            )
+            _img_provider = (
+                _split_model_config_default(self.provider)[1]
+                if isinstance(self.provider, dict)
+                else str(self.provider or "")
+            )
             cfg, requested = load_config(), (self.requested_provider or "").strip()
             modes["image"] = decide_image_input_mode(
-                _img_provider.strip(), _img_model.strip(), cfg, requested_provider=requested)
+                _img_provider.strip(),
+                _img_model.strip(),
+                cfg,
+                requested_provider=requested,
+            )
             api_mode = str(getattr(getattr(self, "agent", None), "api_mode", "") or "")
             for kind in ("audio", "video") if (audio or video) else ():
                 modes[kind] = decide_media_input_mode(
-                    kind, _img_provider.strip(), _img_model.strip(), cfg, requested_provider=requested, api_mode=api_mode)
+                    kind,
+                    _img_provider.strip(),
+                    _img_model.strip(),
+                    cfg,
+                    requested_provider=requested,
+                    api_mode=api_mode,
+                )
         except Exception as _img_exc:
-            logging.debug("image_routing decision failed, defaulting to text: %s", _img_exc)
+            logging.debug(
+                "image_routing decision failed, defaulting to text: %s", _img_exc
+            )
         native_audio = audio if modes["audio"] == "native" else []
         native_video = video if modes["video"] == "native" else []
         note_audio = [a for a in audio if a not in native_audio]
@@ -388,31 +471,56 @@ class CLIChatTurnMixin:
         if native_images or native_audio or native_video:
             try:
                 from agent.media_input import build_native_media_parts
+
                 _parts, _skipped = build_native_media_parts(
-                    text, native_images, audio_paths=native_audio, video_paths=native_video,
-                    video_audio=modes["audio"] == "native")
+                    text,
+                    native_images,
+                    audio_paths=native_audio,
+                    video_paths=native_video,
+                    video_audio=modes["audio"] == "native",
+                )
                 _bad_images = [p for p, _ in _skipped if p in native_images]
                 if _bad_images:
-                    _cprint(f"  {_DIM}{t('cli.chat.skipped_unreadable_images', count=len(_bad_images))}{_RST}")
+                    _cprint(
+                        f"  {_DIM}{t('cli.chat.skipped_unreadable_images', count=len(_bad_images))}{_RST}"
+                    )
                 for _path, _reason in _skipped:
                     if _path in native_audio or _path in native_video:
-                        _cprint(f"  {_DIM}{t('cli.chat.media_sent_as_path', name=Path(_path).name, reason=_reason)}{_RST}")
-                        (note_audio if _path in native_audio else note_video).append(_path)
+                        _cprint(
+                            f"  {_DIM}{t('cli.chat.media_sent_as_path', name=Path(_path).name, reason=_reason)}{_RST}"
+                        )
+                        (note_audio if _path in native_audio else note_video).append(
+                            _path
+                        )
                 if any(p.get("type") != "text" for p in _parts):
-                    _sent = [p for p in (*native_images, *native_audio, *native_video) if p not in dict(_skipped)]
+                    _sent = [
+                        p
+                        for p in (*native_images, *native_audio, *native_video)
+                        if p not in dict(_skipped)
+                    ]
                     _names = ", ".join(Path(p).name for p in _sent)
-                    _key = ("cli.chat.attaching_images_natively" if not (native_audio or native_video)
-                            else "cli.chat.attaching_media_natively")
+                    _key = (
+                        "cli.chat.attaching_images_natively"
+                        if not (native_audio or native_video)
+                        else "cli.chat.attaching_media_natively"
+                    )
                     _cprint(f"  {_DIM}{t(_key, count=len(_sent), names=_names)}{_RST}")
                     if note_audio or note_video:
-                        _parts[0] = {"type": "text", "text": f"{_media_path_notes(note_audio, note_video)}\n\n{_parts[0]['text']}"}
+                        _parts[0] = {
+                            "type": "text",
+                            "text": f"{_media_path_notes(note_audio, note_video)}\n\n{_parts[0]['text']}",
+                        }
                     return _parts
                 # Nothing could be sent natively: fall back to text enrichment / path notes.
             except Exception as _img_exc:
-                logging.warning("native attach failed, falling back to text: %s", _img_exc)
+                logging.warning(
+                    "native attach failed, falling back to text: %s", _img_exc
+                )
             note_audio, note_video = audio, video
         if note_audio or note_video:
-            text = f"{_media_path_notes(note_audio, note_video)}\n\n" + (text or "What's in this attachment?")
+            text = f"{_media_path_notes(note_audio, note_video)}\n\n" + (
+                text or "What's in this attachment?"
+            )
         return self._preprocess_images_with_vision(text, images) if images else text
 
     def _chat_stage_user_message(self, agent, message):
@@ -431,18 +539,27 @@ class CLIChatTurnMixin:
             agent._persist_user_message_idx = None
             agent._persist_user_message_override = None
             agent._persist_user_message_timestamp = None
-            staged_user_message = stamp_message_timestamp({"role": "user", "content": message})
+            staged_user_message = stamp_message_timestamp(
+                {"role": "user", "content": message}
+            )
             from agent.completion_notices.rendering import TimelineNotification
+
             if isinstance(message, TimelineNotification):
-                staged_user_message.update(content=str(message), display_kind=message.display_kind,
-                                           display_metadata={"display_text": message.display_text,
-                                                             "notification_category": message.notification_category})
+                staged_user_message.update(
+                    content=str(message),
+                    display_kind=message.display_kind,
+                    display_metadata={
+                        "display_text": message.display_text,
+                        "notification_category": message.notification_category,
+                    },
+                )
             agent._pending_cli_user_message = staged_user_message
             self.conversation_history.append(staged_user_message)
 
     def _chat_setup_turn_audio(self, turn, message, voice_input):
         """Arm the full-duplex listener and the streaming-TTS pipeline for this turn (voice mode only)."""
         from cli import _ACCENT, _RST, _STREAM_PAD, _cprint, datetime
+
         if getattr(turn, "mute_notification_reply", False):
             return
         # Continuous voice mode: arm the mic NOW (utterance-submit), not at TTS playback —
@@ -450,7 +567,9 @@ class CLIChatTurnMixin:
         # and disarms itself when the turn is done. See _voice_full_duplex_listener.
         if self._voice_mode and self._voice_continuous:
             self._voice_last_tts_text = ""
-            threading.Thread(target=self._voice_full_duplex_listener, daemon=True).start()
+            threading.Thread(
+                target=self._voice_full_duplex_listener, daemon=True
+            ).start()
 
         # Streaming TTS: any working provider speaks sentence-by-sentence as tokens arrive.
         # Availability is check_tts_requirements() ALONE: the speaker side picks its own
@@ -464,6 +583,7 @@ class CLIChatTurnMixin:
             try:
                 from tools.tts_tool import check_tts_requirements
                 from speech.synthesis.speaker import stream_tts_to_speaker
+
                 turn.use_streaming_tts = check_tts_requirements()
             except Exception:
                 logging.debug("streaming TTS arm check failed", exc_info=True)
@@ -477,22 +597,30 @@ class CLIChatTurnMixin:
             def display_callback(sentence: str):
                 if not turn.box_opened and getattr(self, "_modern_layout", False):
                     from hermes_cli.cli_modern_layout import answer_label
+
                     turn.box_opened = True
                     _cprint(answer_label())
                 if not turn.box_opened:
                     turn.box_opened = True
                     label = " ☤ Hermes "
                     if self.show_timestamps:
-                        label = f"{label}{datetime.now().strftime(self.timestamp_format)} "
+                        label = (
+                            f"{label}{datetime.now().strftime(self.timestamp_format)} "
+                        )
                     w = self._scrollback_box_width(getattr(self.console, "width", 80))
                     fill = w - 2 - self._status_bar_display_width(label)
                     _cprint(f"\n{_ACCENT}╭─{label}{'─' * max(fill - 1, 0)}╮{_RST}")
                 _cprint(f"{_STREAM_PAD}{sentence.rstrip()}")
 
             turn.tts_thread = threading.Thread(
-                target=stream_tts_to_speaker, args=(turn.text_queue, turn.stop_event, self._voice_tts_done),
-                kwargs={"display_callback": None if self.streaming_enabled else display_callback,
-                        "error_callback": self._voice_report_tts_failure},  # ty: ignore[missing-attribute]
+                target=stream_tts_to_speaker,
+                args=(turn.text_queue, turn.stop_event, self._voice_tts_done),
+                kwargs={
+                    "display_callback": None
+                    if self.streaming_enabled
+                    else display_callback,
+                    "error_callback": self._voice_report_tts_failure,
+                },  # ty: ignore[missing-attribute]
                 daemon=True,
             )
             turn.tts_thread.start()
@@ -504,6 +632,7 @@ class CLIChatTurnMixin:
                 # Track what is being spoken so a playback-phase barge capture can be
                 # checked against it (echo guard).
                 self._voice_last_tts_text = (self._voice_last_tts_text or "") + delta
+
             turn.stream_callback = stream_callback
 
         # A spoken turn: auxiliary.voice_chat route + the brief-reply note (agent/voice_turn_route.py).
@@ -512,10 +641,17 @@ class CLIChatTurnMixin:
     def _chat_run_agent(self, turn, message):
         """Agent-thread body: bind per-thread callbacks/approval key, prepend one-shot notes, run the turn."""
         from cli import (
-            _prepend_note_to_message, set_approval_callback, set_secret_capture_callback,
+            _prepend_note_to_message,
+            set_approval_callback,
+            set_secret_capture_callback,
             set_sudo_password_callback,
         )
-        from agent.vault_backends.unlock import set_code_prompt_callback, set_save_login_prompt_callback, set_unlock_prompt_callback
+        from agent.vault_backends.unlock import (
+            set_code_prompt_callback,
+            set_save_login_prompt_callback,
+            set_unlock_prompt_callback,
+        )
+
         # terminal_tool callbacks are thread-local: run()'s registration is invisible here.
         set_sudo_password_callback(self._sudo_password_callback)
         set_approval_callback(self._approval_callback)
@@ -526,15 +662,24 @@ class CLIChatTurnMixin:
         # Bind the approval session key so ``is_current_session_yolo_enabled()`` resolves
         # against the same key ``/yolo`` toggles under (``enable_session_yolo(self.session_id)``).
         try:
-            from approval.context import reset_current_session_key, set_current_session_key
-            _approval_session_token = set_current_session_key(self.session_id or "default")
+            from approval.context import (
+                reset_current_session_key,
+                set_current_session_key,
+            )
+
+            _approval_session_token = set_current_session_key(
+                self.session_id or "default"
+            )
         except Exception:
             reset_current_session_key = None  # type: ignore[assignment]
             _approval_session_token = None
         agent_message = message
         self.agent._voice_turn_pending = turn.voice_input
-        self.agent._client_surface_pending = (self._voice_realtime_turn_surface(message)  # ty: ignore[missing-attribute]
-                                              if getattr(self, "_voice_rt_ctrl", None) is not None else None)
+        self.agent._client_surface_pending = (
+            self._voice_realtime_turn_surface(message)  # ty: ignore[missing-attribute]
+            if getattr(self, "_voice_rt_ctrl", None) is not None
+            else None
+        )
         # One-shot /model and /reload skills notes; _prepend_note_to_message also handles
         # multimodal content-part lists (string concat raised TypeError with an image).
         _taken_notes = {}
@@ -545,9 +690,15 @@ class CLIChatTurnMixin:
                 _taken_notes[_note_attr] = _note
                 setattr(self, _note_attr, None)
         # Barged mid-speech (VAD or record key)? Tell the model it was cut off.
-        from speech.synthesis.streaming import SPEECH_INTERRUPTED_NOTE, take_speech_interrupted
+        from speech.synthesis.streaming import (
+            SPEECH_INTERRUPTED_NOTE,
+            take_speech_interrupted,
+        )
+
         if take_speech_interrupted():
-            agent_message = _prepend_note_to_message(agent_message, SPEECH_INTERRUPTED_NOTE)
+            agent_message = _prepend_note_to_message(
+                agent_message, SPEECH_INTERRUPTED_NOTE
+            )
         # Notes are API-local: the staged input stays the durable transcript
         # value so a close-path marker follows the same dict instead of a second user row.
         _persist_clean_user_message = message if agent_message != message else None
@@ -555,17 +706,24 @@ class CLIChatTurnMixin:
         self._pending_one_turn_model_restore = None
         # Set only by a dispatcher-spawned `-q` run; a human turn keeps today's call shape.
         from agent.interrupt_compat import _accepts_keyword
+
         _author = getattr(self, "_single_query_turn_author", None)
-        _author_kwargs = ({"turn_author": _author}
-                          if _author is not None and _accepts_keyword(self.agent.run_conversation, "turn_author") else {})
+        _author_kwargs = (
+            {"turn_author": _author}
+            if _author is not None
+            and _accepts_keyword(self.agent.run_conversation, "turn_author")
+            else {}
+        )
         try:
             from agent.notification_presentation import notification_turn
+
             muted = getattr(turn, "mute_notification_reply", False)
             with notification_turn(self.agent, muted=muted, session_id=self.session_id):
                 turn.result = self.agent.run_conversation(
                     user_message=agent_message,
                     conversation_history=self.conversation_history[:-1],
-                    stream_callback=None if muted else turn.stream_callback, task_id=self.session_id,
+                    stream_callback=None if muted else turn.stream_callback,
+                    task_id=self.session_id,
                     persist_user_message=_persist_clean_user_message,
                     **_author_kwargs,
                 )
@@ -579,21 +737,36 @@ class CLIChatTurnMixin:
                 self._pending_moa_disable_after_turn = False
         except Exception as exc:
             logging.error("run_conversation raised: %s", exc, exc_info=True)
-            _summary = getattr(self.agent, '_summarize_api_error', lambda e: str(e)[:300])(exc)
+            _summary = getattr(
+                self.agent, "_summarize_api_error", lambda e: str(e)[:300]
+            )(exc)
             from hermes_cli.cli_chat_error_copy import chat_error_response
+
             turn.result = {
                 "final_response": chat_error_response(
-                    exc, provider=str(getattr(self.agent, "provider", "") or self.provider or ""),
-                    model=str(getattr(self.agent, "model", "") or self.model or "")),
-                "messages": [], "api_calls": 0,
-                "completed": False, "failed": True, "error": _summary,
+                    exc,
+                    provider=str(
+                        getattr(self.agent, "provider", "") or self.provider or ""
+                    ),
+                    model=str(getattr(self.agent, "model", "") or self.model or ""),
+                ),
+                "messages": [],
+                "api_calls": 0,
+                "completed": False,
+                "failed": True,
+                "error": _summary,
             }
         finally:
             _unadmitted = (turn.result or {}).get("admitted") is False
-            if _unadmitted:  # refused before the submit: the resend still owes the notes
+            if (
+                _unadmitted
+            ):  # refused before the submit: the resend still owes the notes
                 for _note_attr, _note in _taken_notes.items():
                     setattr(self, _note_attr, _note)
-            if _one_turn_model_restore and (_unadmitted or (turn.result or {}).get("failure_reason") == "session_busy"):
+            if _one_turn_model_restore and (
+                _unadmitted
+                or (turn.result or {}).get("failure_reason") == "session_busy"
+            ):
                 # The owner admitted nothing: the resend is still the one turn the pick was for.
                 self._pending_one_turn_model_restore = _one_turn_model_restore
             elif _one_turn_model_restore:
@@ -608,16 +781,26 @@ class CLIChatTurnMixin:
             if (turn.result or {}).get("failure_reason") == "content_policy_blocked":
                 from agent.agent_init_session import agent_interface
                 from agent.turn_failure_copy import CONTENT_REFUSED_NOTICE
-                _store, _refused_sid = agent_interface(self.agent), getattr(self.agent, "session_id", None)
+
+                _store, _refused_sid = (
+                    agent_interface(self.agent),
+                    getattr(self.agent, "session_id", None),
+                )
                 if _store is not None and _refused_sid:
                     try:  # best-effort: a refusal must never crash turn teardown
                         _store.messages.retain_refused_turn_for_display(
-                            _refused_sid, notice=CONTENT_REFUSED_NOTICE,
-                            boundary_row_id=(turn.result or {}).get("refused_turn_boundary_row_id"))
+                            _refused_sid,
+                            notice=CONTENT_REFUSED_NOTICE,
+                            boundary_row_id=(turn.result or {}).get(
+                                "refused_turn_boundary_row_id"
+                            ),
+                        )
                     except Exception:
                         logging.getLogger("hermes").warning(
-                            "content-policy refusal: could not retain the refused turn for %s", _refused_sid,
-                            exc_info=True)
+                            "content-policy refusal: could not retain the refused turn for %s",
+                            _refused_sid,
+                            exc_info=True,
+                        )
             # A reused thread must never hold stale references to a disposed CLI instance.
             try:
                 set_sudo_password_callback(None)
@@ -629,7 +812,10 @@ class CLIChatTurnMixin:
             except Exception:
                 pass
             # Unbind the per-turn key; ``_session_yolo`` state itself persists across turns.
-            if _approval_session_token is not None and reset_current_session_key is not None:
+            if (
+                _approval_session_token is not None
+                and reset_current_session_key is not None
+            ):
                 try:
                     reset_current_session_key(_approval_session_token)
                 except Exception:
@@ -638,14 +824,20 @@ class CLIChatTurnMixin:
     def _chat_monitor_agent_thread(self, turn, agent_thread):
         """Poll the interrupt queue while the agent thread runs; returns the interrupting message (or None)."""
         from cli import _cprint, logger
+
         # Ambient "thinking" blips in voice mode; skipped per-blip while TTS speaks, the mic
         # records or a barge capture is live. voice.thinking_sound gates it (default on).
         if self._voice_mode:
             try:
                 from speech.voice.mode import start_thinking_sound
-                turn.thinking_started = start_thinking_sound(should_play=lambda: (
-                    self._voice_tts_done.is_set() and not self._voice_recording
-                    and not self._voice_barge_capture.is_set()))
+
+                turn.thinking_started = start_thinking_sound(
+                    should_play=lambda: (
+                        self._voice_tts_done.is_set()
+                        and not self._voice_recording
+                        and not self._voice_barge_capture.is_set()
+                    )
+                )
             except Exception:
                 turn.thinking_started = False
 
@@ -697,7 +889,9 @@ class CLIChatTurnMixin:
                     "on exit.",
                     agent_thread.ident,
                 )
-                self._abandoned_turn = AbandonedTurn(turn, agent_thread, interrupted_agent)
+                self._abandoned_turn = AbandonedTurn(
+                    turn, agent_thread, interrupted_agent
+                )
         else:
             agent_thread.join(timeout=30)  # should be done already; guard edge cases
         return interrupt_msg
@@ -713,6 +907,7 @@ class CLIChatTurnMixin:
         # prompt_toolkit's loop from __del__ on GC.
         try:
             from agent.auxiliary_client import cleanup_stale_async_clients
+
             cleanup_stale_async_clients()
         except Exception:
             pass
@@ -737,6 +932,7 @@ class CLIChatTurnMixin:
         from hermes_cli.gateway_chat_view import lost_admission
         from hermes_cli.gateway_client import GatewayClientError
         from hermes_cli.gateway_side import connection_for
+
         admission_id = cmd_original.partition(" ")[2].strip()
         if not admission_id:
             _cprint("  Usage: /discard <admission_id>")
@@ -747,17 +943,26 @@ class CLIChatTurnMixin:
             return
         try:
             lost = lost_admission(connection.reattach(self.session_id), admission_id)
-            connection.call("prompt.resolve_unknown", session_id=self.session_id,
-                            admission_id=lost["admission_id"], execution_generation=lost["execution_generation"])
+            connection.call(
+                "prompt.resolve_unknown",
+                session_id=self.session_id,
+                admission_id=lost["admission_id"],
+                execution_generation=lost["execution_generation"],
+            )
             # The cached pending list the next prompt checks: any other lost turn still refuses it.
             snapshot = connection.reattach(self.session_id)
         except GatewayClientError as exc:
             _cprint(f"  /discard: {exc}")
             return
         left = sum(row["status"] == "unknown" for row in snapshot.get("pending", []))
-        _cprint(f"  Discarded {lost['admission_id']}; it was not re-run. "
-                + (f"{left} more paused turn{'s' if left > 1 else ''} to /discard first." if left
-                   else "You can send messages again."))
+        _cprint(
+            f"  Discarded {lost['admission_id']}; it was not re-run. "
+            + (
+                f"{left} more paused turn{'s' if left > 1 else ''} to /discard first."
+                if left
+                else "You can send messages again."
+            )
+        )
 
     def _chat_render_turn(self, turn, agent_thread, interrupt_msg):
         """Post-turn display: errors, interrupt marker, reasoning/response panels, bell, re-queues.
@@ -765,28 +970,42 @@ class CLIChatTurnMixin:
         Returns the response text.
         """
         from cli import _DIM, _RST, _cprint, _suspend_output_history
+
         response = turn.result.get("final_response", "") if turn.result else ""
         if getattr(turn, "mute_notification_reply", False):
-            pending, _ = self._chat_resolve_interrupt(turn, agent_thread, interrupt_msg, response)
+            pending, _ = self._chat_resolve_interrupt(
+                turn, agent_thread, interrupt_msg, response
+            )
             if pending:
                 self._pending_input.put(pending)
-            deliver_leftover_steer(self, turn)  # muting hides the reply, never the user's /steer
+            deliver_leftover_steer(
+                self, turn
+            )  # muting hides the reply, never the user's /steer
             return None
         # "failed"/"partial" with an empty final_response: no usable answer.
-        if turn.result and (turn.result.get("failed") or turn.result.get("partial")) and not response:
+        if (
+            turn.result
+            and (turn.result.get("failed") or turn.result.get("partial"))
+            and not response
+        ):
             from hermes_cli.cli_chat_error_copy import chat_error_response
+
             response = chat_error_response(
                 str(turn.result.get("error") or t("cli.chat.unknown_error")),
-                provider=str(getattr(self.agent, "provider", "") or self.provider or ""),
+                provider=str(
+                    getattr(self.agent, "provider", "") or self.provider or ""
+                ),
                 model=str(getattr(self.agent, "model", "") or self.model or ""),
-                failure_reason=turn.result.get("failure_reason"))
+                failure_reason=turn.result.get("failure_reason"),
+            )
             # Stop continuous voice on persistent errors (e.g. 429) — else error→record→error loops.
             if self._voice_continuous:
                 self._voice_continuous = False
                 _cprint(f"\n{_DIM}{t('cli.chat.continuous_voice_stopped')}{_RST}")
 
         pending_message, _show_interrupt_marker = self._chat_resolve_interrupt(
-            turn, agent_thread, interrupt_msg, response)
+            turn, agent_thread, interrupt_msg, response
+        )
 
         self._chat_print_reasoning_box(turn)
         self._chat_print_response_panel(turn, response)
@@ -805,23 +1024,38 @@ class CLIChatTurnMixin:
 
         self._program_turn_outcome = _program_outcome(turn.result)
         self._sync_program_status()
-        self._ring_bell(context=t("cli.modal.bell_turn_complete"))  # propagates over SSH
-        if turn.result and not turn.result.get("completed") and not turn.result.get("interrupted"):
+        self._ring_bell(
+            context=t("cli.modal.bell_turn_complete")
+        )  # propagates over SSH
+        if (
+            turn.result
+            and not turn.result.get("completed")
+            and not turn.result.get("interrupted")
+        ):
             _api_calls = turn.result.get("api_calls", 0)
             _max_iter = getattr(self.agent, "max_iterations", 500)
             if _api_calls >= _max_iter:
                 from gateway.warning_notifications import render_notification
+
                 render_notification(
                     lambda: _cprint(
                         f"\n{_DIM}{t('cli.chat.iteration_budget_reached', used=_api_calls, max=_max_iter)}{_RST}"
                     ),
-                    platform="cli", user_config=getattr(self.agent, "_notification_config", None))
+                    platform="cli",
+                    user_config=getattr(self.agent, "_notification_config", None),
+                )
 
         # Batch TTS unless streaming TTS already spoke the response or Grok Voice owns the speaker.
         # No controller (no live call, or a host without the realtime mixin): nothing to take.
-        _voice_owns_reply = (getattr(self, "_voice_rt_ctrl", None) is not None
-                             and self._voice_realtime_take_reply(turn, response))  # ty: ignore[missing-attribute]
-        if self._voice_tts and response and not turn.use_streaming_tts and not _voice_owns_reply:
+        _voice_owns_reply = getattr(
+            self, "_voice_rt_ctrl", None
+        ) is not None and self._voice_realtime_take_reply(turn, response)  # ty: ignore[missing-attribute]
+        if (
+            self._voice_tts
+            and response
+            and not turn.use_streaming_tts
+            and not _voice_owns_reply
+        ):
             self._voice_speak_response_async(response)
 
         # Re-queue the interrupt message (plus any that arrived meanwhile) as the next
@@ -853,12 +1087,16 @@ class CLIChatTurnMixin:
             payload = (combined, image_parts) if image_parts else combined
             preview = combined[:50] + ("..." if len(combined) > 50 else "")
             if len(all_parts) > 1:
-                _cprint(f"\n{t('cli.chat.sending_after_interrupt_multi', count=len(all_parts), preview=preview)}")
+                _cprint(
+                    f"\n{t('cli.chat.sending_after_interrupt_multi', count=len(all_parts), preview=preview)}"
+                )
             else:
                 _cprint(f"\n{t('cli.chat.sending_after_interrupt', preview=preview)}")
             self._pending_input.put(payload)
 
-        deliver_leftover_steer(self, turn)  # a /steer the agent finished before absorbing
+        deliver_leftover_steer(
+            self, turn
+        )  # a /steer the agent finished before absorbing
 
         return response
 
@@ -867,6 +1105,7 @@ class CLIChatTurnMixin:
         summary. Sticky for the session: the next turn reloads history from the store, so a later
         save never brings the lost reply back."""
         from cli import _cprint
+
         result = turn.result or {}
         warning = result.get("storage_warning")
         if result.get("unsaved"):
@@ -902,8 +1141,11 @@ class CLIChatTurnMixin:
             # the thread exited: on an abandoned thread the flag is what eventually unwinds
             # the wedged tool.
             try:
-                if (not agent_thread.is_alive() and self.agent
-                        and getattr(self.agent, "_interrupt_requested", False)):
+                if (
+                    not agent_thread.is_alive()
+                    and self.agent
+                    and getattr(self.agent, "_interrupt_requested", False)
+                ):
                     self.agent.clear_interrupt()
             except Exception:
                 pass
@@ -912,12 +1154,14 @@ class CLIChatTurnMixin:
     def _chat_print_reasoning_box(self, turn):
         """Collapsed reasoning box when show_reasoning is on and streaming did not already show it."""
         from cli import _DIM, _RST, _cprint
+
         # _reasoning_shown_this_turn, not _reasoning_stream_started: the latter resets at
         # intermediate turn boundaries (tool loops) and re-rendered the box after the answer.
         if self.show_reasoning and turn.result and not self._reasoning_shown_this_turn:
             reasoning = turn.result.get("last_reasoning")
             if reasoning and getattr(self, "_modern_layout", False):
                 from hermes_cli.cli_modern_layout import thought_rows
+
                 for line in thought_rows(None, reasoning, self.reasoning_full):
                     _cprint(line)
             elif reasoning:
@@ -936,31 +1180,52 @@ class CLIChatTurnMixin:
 
     def _chat_print_response_panel(self, turn, response):
         """Response box (close TTS-drawn box / post-stream transform / Rich Panel), then billing CTA."""
-        from cli import ChatConsole, _ACCENT, _RST, _cprint, _post_stream_transform_output
-        if response and not (turn.result and turn.result.get("response_previewed", False)):
-            is_error_response = turn.result and (turn.result.get("failed") or turn.result.get("partial"))
+        from cli import (
+            ChatConsole,
+            _ACCENT,
+            _RST,
+            _cprint,
+            _post_stream_transform_output,
+        )
+
+        if response and not (
+            turn.result and turn.result.get("response_previewed", False)
+        ):
+            is_error_response = turn.result and (
+                turn.result.get("failed") or turn.result.get("partial")
+            )
             # An interrupted reply that streamed before a tool-call boundary reset the segment
             # state is already on screen (#65666). Only suppress when the response IS that text:
             # unstreamed interrupt/status messages and completed replies still get their Panel.
             _interrupted_streamed = bool(
-                self._last_turn_interrupted and response.strip()
-                and " ".join(response.split()) in " ".join(self._streamed_text_this_turn.split())
+                self._last_turn_interrupted
+                and response.strip()
+                and " ".join(response.split())
+                in " ".join(self._streamed_text_this_turn.split())
             )
             already_streamed = (
-                (self._stream_started and self._stream_box_opened) or _interrupted_streamed
+                (self._stream_started and self._stream_box_opened)
+                or _interrupted_streamed
             ) and not is_error_response
             modern = getattr(self, "_modern_layout", False)
             # A gateway refusal is Hermes's own copy (quoted user text, a /discard line to copy):
             # markdown stripping or rendering would rewrite the quote and merge the lines.
-            mode = ("raw" if turn.result and turn.result.get("failure_reason") == "gateway_connection"
-                    else self.final_response_markdown)
+            mode = (
+                "raw"
+                if turn.result
+                and turn.result.get("failure_reason") == "gateway_connection"
+                else self.final_response_markdown
+            )
             if turn.use_streaming_tts and turn.box_opened and not is_error_response:
                 # Text already printed sentence-by-sentence; just close the box.
                 if modern:
                     from hermes_cli.cli_modern_layout import closing_separator
+
                     _cprint(closing_separator(True))
                 else:
-                    _cprint(f"\n{_ACCENT}╰{'─' * (self._scrollback_box_width() - 2)}╯{_RST}")
+                    _cprint(
+                        f"\n{_ACCENT}╰{'─' * (self._scrollback_box_width() - 2)}╯{_RST}"
+                    )
             elif already_streamed:
                 # _flush_stream() already closed the streamed box; a post-stream transform
                 # hook shows a suffix for append-only changes, else the full replacement.
@@ -978,15 +1243,27 @@ class CLIChatTurnMixin:
                 # switches on its own; the user picks.
                 try:
                     from agent.plan_limits import limit_next_steps_from_payload
-                    ChatConsole().print(Panel(
-                        limit_next_steps_from_payload(_limit, markup=True),
-                        title="[#CD7F32 bold]⚡ Limit reached[/]", title_align="left", border_style="#CD7F32",
-                        box=rich_box.HORIZONTALS, padding=(1, 4), width=self._scrollback_box_width(),
-                    ))
+
+                    ChatConsole().print(
+                        Panel(
+                            limit_next_steps_from_payload(_limit, markup=True),
+                            title="[#CD7F32 bold]⚡ Limit reached[/]",
+                            title_align="left",
+                            border_style="#CD7F32",
+                            box=rich_box.HORIZONTALS,
+                            padding=(1, 4),
+                            width=self._scrollback_box_width(),
+                        )
+                    )
                 except Exception:
-                    logging.getLogger(__name__).debug("Usage-limit panel rendering failed", exc_info=True)
-            elif (turn.result and turn.result.get("failure_reason") == "billing"
-                  and not turn.result.get("usage_window_message")):
+                    logging.getLogger(__name__).debug(
+                        "Usage-limit panel rendering failed", exc_info=True
+                    )
+            elif (
+                turn.result
+                and turn.result.get("failure_reason") == "billing"
+                and not turn.result.get("usage_window_message")
+            ):
                 # (A window plan's refusal already reads as its own sentence with the way on; an
                 # "Out of credits" box under it would contradict it.)
                 _bb = turn.result.get("billing_block") or {}
@@ -994,16 +1271,27 @@ class CLIChatTurnMixin:
                     _cta_lines = [t("cli.chat.billing_cta_nous")]
                 else:
                     _url = _bb.get("billing_url")
-                    _cta_lines = [t("cli.chat.billing_cta_provider",
-                                    provider=_bb.get("provider_label") or t("cli.chat.your_provider"))
-                                  + (f": [bold]{_url}[/]" if _url else ".")]
+                    _cta_lines = [
+                        t(
+                            "cli.chat.billing_cta_provider",
+                            provider=_bb.get("provider_label")
+                            or t("cli.chat.your_provider"),
+                        )
+                        + (f": [bold]{_url}[/]" if _url else ".")
+                    ]
                 _cta_lines.append(t("cli.chat.billing_cta_switch"))
                 try:
-                    ChatConsole().print(Panel(
-                        "\n".join(_cta_lines), title=f"[#CD7F32 bold]{t('cli.chat.out_of_credits_title')}[/]",
-                        title_align="left", border_style="#CD7F32", box=rich_box.HORIZONTALS,
-                        padding=(1, 4), width=self._scrollback_box_width(),
-                    ))
+                    ChatConsole().print(
+                        Panel(
+                            "\n".join(_cta_lines),
+                            title=f"[#CD7F32 bold]{t('cli.chat.out_of_credits_title')}[/]",
+                            title_align="left",
+                            border_style="#CD7F32",
+                            box=rich_box.HORIZONTALS,
+                            padding=(1, 4),
+                            width=self._scrollback_box_width(),
+                        )
+                    )
                 except Exception:
                     pass
 
@@ -1011,21 +1299,35 @@ class CLIChatTurnMixin:
 def print_reply_box(cli, response, *, mode=None):
     """The settled reply in the active layout's answer box (``☤ Hermes``): a reply this terminal did
     not stream, its own or one another surface's turn produced (``gateway_tools_notify``)."""
-    from cli import ChatConsole, _cprint, _maybe_remap_for_light_mode, _render_final_assistant_content
+    from cli import (
+        ChatConsole,
+        _cprint,
+        _maybe_remap_for_light_mode,
+        _render_final_assistant_content,
+    )
+
     mode = cli.final_response_markdown if mode is None else mode
     try:
         from hermes_cli.skin_engine import get_active_skin
+
         _skin = get_active_skin()
         label = _skin.get_branding("response_label", "☤ Hermes")
-        _resp_color = _maybe_remap_for_light_mode(_skin.get_color("response_border", "#CD7F32"))
-        _resp_text = _maybe_remap_for_light_mode(_skin.get_color("banner_text", "#FFF8DC"))
+        _resp_color = _maybe_remap_for_light_mode(
+            _skin.get_color("response_border", "#CD7F32")
+        )
+        _resp_text = _maybe_remap_for_light_mode(
+            _skin.get_color("banner_text", "#FFF8DC")
+        )
     except Exception:
-        logging.getLogger(__name__).debug("reply box skin unreadable; default colours", exc_info=True)
+        logging.getLogger(__name__).debug(
+            "reply box skin unreadable; default colours", exc_info=True
+        )
         label = "☤ Hermes"
         _resp_color = _maybe_remap_for_light_mode("#CD7F32")
         _resp_text = _maybe_remap_for_light_mode("#FFF8DC")
     if getattr(cli, "_modern_layout", False):
         from hermes_cli.cli_modern_layout import answer_label, closing_separator
+
         _cprint(answer_label())
         # soft_wrap leaves the row to the terminal (clean copy, ragged edge). With
         # display.answer_wrap: word, prose is broken on word boundaries — raw/strip text
@@ -1035,20 +1337,37 @@ def print_reply_box(cli, response, *, mode=None):
         if _word and mode in ("raw", "strip"):
             from cli import _terminal_width_for_streaming, realign_markdown_tables
             from hermes_cli.cli_modern_layout import wrap_answer_rows
+
             _strip = mode == "strip"
-            _text = "\n".join(wrap_answer_rows(response, _terminal_width_for_streaming(), strip=_strip))
+            _text = "\n".join(
+                wrap_answer_rows(
+                    response, _terminal_width_for_streaming(), strip=_strip
+                )
+            )
             if _strip:  # the strip path always re-padded tables; keep that
                 _text = realign_markdown_tables(_text, _terminal_width_for_streaming())
-            ChatConsole().print(_render_final_assistant_content(_text, mode="raw"),
-                                style=_resp_text, soft_wrap=True)
+            ChatConsole().print(
+                _render_final_assistant_content(_text, mode="raw"),
+                style=_resp_text,
+                soft_wrap=True,
+            )
         else:
-            ChatConsole().print(_render_final_assistant_content(response, mode=mode),
-                                style=_resp_text, soft_wrap=not _word)
+            ChatConsole().print(
+                _render_final_assistant_content(response, mode=mode),
+                style=_resp_text,
+                soft_wrap=not _word,
+            )
         _cprint(closing_separator(True))
         return
-    ChatConsole().print(Panel(
-        _render_final_assistant_content(response, mode=mode),
-        title=f"[{_resp_color} bold]{label}[/]", title_align="left", border_style=_resp_color,
-        style=_resp_text, box=rich_box.HORIZONTALS, padding=(1, 0),
-        width=cli._scrollback_box_width(),
-    ))
+    ChatConsole().print(
+        Panel(
+            _render_final_assistant_content(response, mode=mode),
+            title=f"[{_resp_color} bold]{label}[/]",
+            title_align="left",
+            border_style=_resp_color,
+            style=_resp_text,
+            box=rich_box.HORIZONTALS,
+            padding=(1, 0),
+            width=cli._scrollback_box_width(),
+        )
+    )

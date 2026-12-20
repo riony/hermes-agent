@@ -63,9 +63,15 @@ HOST_SKIPPED_CTX_METHODS: dict[str, str] = {
 }
 
 # Live ctx facades the host reaches by method call; each call returns plain data.
-HOST_REMOTE_FACADES: frozenset[str] = frozenset({
-    "state", "llm", "platform_actions", "subagent_lifecycle", "delegation_backends",
-})
+HOST_REMOTE_FACADES: frozenset[str] = frozenset(
+    {
+        "state",
+        "llm",
+        "platform_actions",
+        "subagent_lifecycle",
+        "delegation_backends",
+    }
+)
 
 # Object-taking ctx methods and the ABC the parent checks. The host sends the object's method table
 # and the parent builds a subclass of that ABC whose methods run in the host.
@@ -94,6 +100,7 @@ HOST_DEGRADED_HOOKS: dict[str, str] = {
 def _plugins_config(config: Optional[Mapping[str, Any]] = None) -> Mapping[str, Any]:
     if config is None:
         from hermes_cli.config import load_config_readonly
+
         config = load_config_readonly() or {}
     section = config.get("plugins") if isinstance(config, Mapping) else None
     return section if isinstance(section, Mapping) else {}
@@ -111,24 +118,33 @@ def isolation_mode(config: Optional[Mapping[str, Any]] = None) -> str:
     raw = _plugins_config(config).get("isolation", ISOLATION_IN_PROCESS)
     mode = str(raw or ISOLATION_IN_PROCESS).strip().lower().replace("-", "_")
     if mode not in _ISOLATION_MODES:
-        logger.warning("plugins.isolation=%r is not one of %s; loading plugins in-process",
-                       raw, ", ".join(sorted(_ISOLATION_MODES)))
+        logger.warning(
+            "plugins.isolation=%r is not one of %s; loading plugins in-process",
+            raw,
+            ", ".join(sorted(_ISOLATION_MODES)),
+        )
         return ISOLATION_IN_PROCESS
     return mode
 
 
-def host_launcher(config: Optional[Mapping[str, Any]] = None, *, home: Any = None) -> list[str]:
+def host_launcher(
+    config: Optional[Mapping[str, Any]] = None, *, home: Any = None
+) -> list[str]:
     """``plugins.host.launcher``: argv prefix the host process runs under (a sandbox runner). Read from the
     config (no *config*), a launcher the managed overlay sets wins, even one that expands to nothing, its
     ``${VAR}``s expanded against the process env as ``apply_managed_overlay`` documents, whichever profile's
     secret scope the caller has bound. For a profile a plugin runs elsewhere (*home*, else this process's)
     only that one counts: that backend writes the profile's config.yaml."""
     from hermes_cli.profiles_run_elsewhere import run_elsewhere_refusal
+
     if config is None:
         from hermes_cli.managed_scope import apply_managed_overlay
+
         managed = contextvars.Context().run(apply_managed_overlay, {})  # no scope bound
         host = _plugins_config(managed).get("host")
-        if (isinstance(host, Mapping) and "launcher" in host) or run_elsewhere_refusal(home) is not None:
+        if (isinstance(host, Mapping) and "launcher" in host) or run_elsewhere_refusal(
+            home
+        ) is not None:
             return _launcher_in(managed)
     return _launcher_in(config)
 
@@ -140,6 +156,7 @@ def _launcher_in(config: Optional[Mapping[str, Any]]) -> list[str]:
         return []
     if isinstance(launcher, str):
         import shlex
+
         return shlex.split(launcher)
     return [str(part) for part in launcher]
 
@@ -147,7 +164,8 @@ def _launcher_in(config: Optional[Mapping[str, Any]]) -> list[str]:
 # The launcher a host start in progress chose, lent to a provider extraction that start runs (a cold one, while it
 # builds the child's env, in the host's context, so for the same home) so it does not choose again.
 _START_LAUNCHER: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar(
-    "plugin_host_start_launcher", default=None)
+    "plugin_host_start_launcher", default=None
+)
 
 
 def is_launch_home(home: Path) -> bool:
@@ -156,6 +174,7 @@ def is_launch_home(home: Path) -> bool:
     path leads now. After that link is renamed *home* is the new name and the old one leads to no files; after
     it is repointed at another profile's directory, that profile is still another's."""
     from hermes_constants import get_routing_process_hermes_home, hermes_home_key
+
     return hermes_home_key(home) == hermes_home_key(get_routing_process_hermes_home())
 
 
@@ -164,6 +183,7 @@ def home_moved_refusal(home: Path) -> Optional[str]:
     this process remembered it by (``hermes_home_key``), so ``is_launch_home`` and the launcher it picks would
     apply that directory's settings, and the remembered profile's values, to another directory's files."""
     from hermes_constants import hermes_home_key
+
     if os.path.normcase(os.path.realpath(home)) == hermes_home_key(home):
         return None
     return f"{home} leads to another directory than the one this process opened it as: restart Hermes"
@@ -192,31 +212,49 @@ def launcher_for(home: Path, own: bool) -> tuple[list, Optional[dict[str, str]]]
     ``owner_secret_scope``, asking where the process's own name leads now, would take a renamed launch profile
     for another and hand a profile its link was repointed at the launch env). No terminal policy: the launcher
     is only read here."""
-    from agent.secret_scope import (current_secret_scope, current_secret_scope_home, is_multiplex_active,
-                                    set_multiplex_context)
+    from agent.secret_scope import (
+        current_secret_scope,
+        current_secret_scope_home,
+        is_multiplex_active,
+        set_multiplex_context,
+    )
     from hermes_constants import get_routing_process_hermes_home, hermes_home_key
+
     launch_key = hermes_home_key(get_routing_process_hermes_home())
     stamp = current_secret_scope_home()
-    launch_body = current_secret_scope() is not None and (stamp is None or hermes_home_key(stamp) == launch_key)
+    launch_body = current_secret_scope() is not None and (
+        stamp is None or hermes_home_key(stamp) == launch_key
+    )
     multiplexed = is_multiplex_active()
 
     def choose() -> tuple[list, Optional[dict[str, str]]]:
         from hermes_cli.profiles_run_elsewhere import run_elsewhere_refusal
+
         if launch_body and multiplexed:
             set_multiplex_context(True)  # this context's own copy, dropped with it
-        if run_elsewhere_refusal(home) is not None or (own and not launch_body and not is_multiplex_active()):
+        if run_elsewhere_refusal(home) is not None or (
+            own and not launch_body and not is_multiplex_active()
+        ):
             from hermes_cli.plugins_loader import _plugin_home_scope
+
             with _plugin_home_scope(home):
                 return host_launcher(home=home), None
         from agent.runtime_scope import bind_state, scope_for_profile
         from agent.secret_scope import build_profile_secret_scope
-        from tui_gateway.launch_profile_policy import launch_secret_scope, launch_template_env
+        from tui_gateway.launch_profile_policy import (
+            launch_secret_scope,
+            launch_template_env,
+        )
+
         # The launch profile's scope with its files read through *home*, the name that leads there now; any other
         # profile's from its own files, by ``own`` rather than by where the process's own name leads now (its
         # ``.env`` templates included).
         templates = launch_template_env() if own and is_multiplex_active() else None
-        secrets = (launch_secret_scope(home, template_env=templates, process_home=True) if own
-                   else build_profile_secret_scope(Path(home), process_home=False))
+        secrets = (
+            launch_secret_scope(home, template_env=templates, process_home=True)
+            if own
+            else build_profile_secret_scope(Path(home), process_home=False)
+        )
         with bind_state(scope_for_profile(home), secrets=secrets, terminal=False):
             return host_launcher(home=home), templates
 
@@ -230,6 +268,7 @@ def extraction_launcher(home: Path) -> list:
     marked to run elsewhere since its start chose so takes a marked profile's launcher. Only the launcher: that
     child's env carries no credentials."""
     from hermes_cli.profiles_run_elsewhere import run_elsewhere_refusal
+
     lent = _START_LAUNCHER.get()
     if lent is not None and run_elsewhere_refusal(home) is None:
         return list(lent)
@@ -246,8 +285,9 @@ def lending_launcher(launcher: list) -> Iterator[None]:
         _START_LAUNCHER.reset(token)
 
 
-def in_process_import_refusal(what: str, *, source: str = "user",
-                              config: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+def in_process_import_refusal(
+    what: str, *, source: str = "user", config: Optional[Mapping[str, Any]] = None
+) -> Optional[str]:
     """Reason an in-process import of third-party code must not happen, or ``None`` when allowed.
 
     Every loader that imports a user-supplied module into the Hermes process asks this first;
@@ -255,12 +295,18 @@ def in_process_import_refusal(what: str, *, source: str = "user",
     """
     if source == "bundled" or isolation_mode(config) != ISOLATION_HOST:
         return None
-    return (f"{what} runs only in-process, and plugins.isolation is 'host' (third-party plugin code "
-            f"never runs inside the Hermes process); set plugins.isolation: in_process to load it")
+    return (
+        f"{what} runs only in-process, and plugins.isolation is 'host' (third-party plugin code "
+        f"never runs inside the Hermes process); set plugins.isolation: in_process to load it"
+    )
 
 
-def in_process_provider_refusal(plugin: str, profiles: Mapping[str, str], *,
-                                config: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+def in_process_provider_refusal(
+    plugin: str,
+    profiles: Mapping[str, str],
+    *,
+    config: Optional[Mapping[str, Any]] = None,
+) -> Optional[str]:
     """Why the hosted model-provider plugin *plugin* (its install directory name) must not import
     *profiles* (``{profile name: reason it cannot run in the plugin host}``) in-process, or ``None``
     when in-process imports are allowed (:func:`in_process_import_refusal`).
@@ -269,8 +315,9 @@ def in_process_provider_refusal(plugin: str, profiles: Mapping[str, str], *,
     profiles refused, never loaded here.
     """
     listed = ", ".join(f"{name!r} ({reason})" for name, reason in profiles.items())
-    return in_process_import_refusal(f"provider profile {listed} of model-provider plugin {plugin!r}",
-                                     config=config)
+    return in_process_import_refusal(
+        f"provider profile {listed} of model-provider plugin {plugin!r}", config=config
+    )
 
 
 def import_user_code(path: Any, module_name: str) -> Optional[ModuleType]:
@@ -311,6 +358,7 @@ def requested_plugin_host() -> Any:
     home's name (:func:`refuse_moved_home`)."""
     from hermes_cli.plugins import get_plugin_manager
     from hermes_constants import get_hermes_home
+
     refuse_moved_home(get_hermes_home())
     return get_plugin_manager()._plugin_host()
 
@@ -321,6 +369,7 @@ def refuse_moved_home(home: Path) -> None:
     another name (a renamed profile's) with that profile's environment: plugin paths read through *home*'s name
     are another directory's plugin code."""
     from hermes_cli.plugins_loader import PluginHomeMoved
+
     if (moved := home_moved_refusal(Path(home).absolute())) is not None:
         raise PluginHomeMoved(moved)
 
@@ -343,10 +392,14 @@ def transient_plugin_host() -> Iterator[Any]:
         yield None
         return
     from hermes_constants import get_hermes_home
-    refuse_moved_home(get_hermes_home())  # its manager keys the remembered directory too
+
+    refuse_moved_home(
+        get_hermes_home()
+    )  # its manager keys the remembered directory too
     import uuid
 
     from hermes_cli.plugins import PluginManager
+
     manager = PluginManager()
     # One scope per manager, so two overlapping hook loads never share registry slots; home_path stays
     # the profile's home.

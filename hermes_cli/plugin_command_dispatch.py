@@ -5,12 +5,17 @@ from __future__ import annotations
 import inspect
 from typing import Any, Callable
 
-_KEYWORD_KINDS = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+_KEYWORD_KINDS = (
+    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    inspect.Parameter.KEYWORD_ONLY,
+)
 # Named explicitly, never through ``**kwargs``: issuing it captures the whole conversation.
 SIDE_QUESTION_TOKEN = "side_question_token"
 
 
-def invoke_plugin_command(handler: Callable, raw_args: str, *, session_agent: Any = None, **context: Any) -> Any:
+def invoke_plugin_command(
+    handler: Callable, raw_args: str, *, session_agent: Any = None, **context: Any
+) -> Any:
     """Call *handler* once with *raw_args* plus the *context* keywords it declares.
 
     Every surface passes the same context (``source``, ``session_id``, ``session_key``,
@@ -35,7 +40,10 @@ def invoke_plugin_command(handler: Callable, raw_args: str, *, session_agent: An
     accepted = {p.name for p in parameters if p.kind in _KEYWORD_KINDS}
     if SIDE_QUESTION_TOKEN in accepted:
         from agent.side_question_lease import issue_command_token
-        context[SIDE_QUESTION_TOKEN] = None if session_agent is None else issue_command_token(session_agent)
+
+        context[SIDE_QUESTION_TOKEN] = (
+            None if session_agent is None else issue_command_token(session_agent)
+        )
     if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters):
         return handler(raw_args, **context)
     return handler(raw_args, **{k: v for k, v in context.items() if k in accepted})

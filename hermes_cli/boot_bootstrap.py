@@ -13,6 +13,7 @@ is written by the backend the plugin runs, so no host process maintains it:
 nothing is run and nothing is recorded, and the first start after the marker
 is gone does this revision's maintenance.
 """
+
 from __future__ import annotations
 
 from pm.environments import install_state_dir
@@ -30,10 +31,10 @@ RECORD_SCHEMA_VERSION = 1
 LOCK_STALE_SECONDS = 600
 
 
-
 # ---------------------------------------------------------------------------
 # current identity
 # ---------------------------------------------------------------------------
+
 
 def read_git_head(root: Path) -> str | None:
     """The commit SHA of the checkout at ``root``.
@@ -54,7 +55,9 @@ def read_git_head(root: Path) -> str | None:
         out = subprocess.run(
             [git, "-C", str(root), "rev-parse", "HEAD"],
             capture_output=True,
-            text=True, encoding="utf-8", errors="replace",
+            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=False,
         )
@@ -115,14 +118,19 @@ def current_install_identity(project_root: Path) -> str | None:
 # the per-install state folder: installs/<SHA16>/ under the DEFAULT home
 # ---------------------------------------------------------------------------
 
+
 def _argv_ignores_config(argv: list[str]) -> bool:
     """Whether *argv* carries ``--ignore-user-config`` or ``--safe-mode``: boot maintenance runs before
     the parser applies them. Abbreviations count (argparse takes a unique prefix); words after ``--``
     do not. A false match only defers maintenance to the next start."""
     from hermes_cli.program_resume import _BYPASS_FLAGS
 
-    words = argv[:argv.index("--")] if "--" in argv else argv
-    return any(len(word) > 2 and flag.startswith(word) for word in words for flag in _BYPASS_FLAGS)
+    words = argv[: argv.index("--")] if "--" in argv else argv
+    return any(
+        len(word) > 2 and flag.startswith(word)
+        for word in words
+        for flag in _BYPASS_FLAGS
+    )
 
 
 def record_path(project_root: Path) -> Path:
@@ -177,6 +185,7 @@ def owed_config_migration(known: dict) -> dict | None:
 # single-flight lock
 # ---------------------------------------------------------------------------
 
+
 class _RecordLock:
     """O_CREAT|O_EXCL existence-as-mutex next to a record file.
 
@@ -200,7 +209,12 @@ class _RecordLock:
         except OSError:
             return False
         try:
-            os.write(fd, json.dumps({"pid": os.getpid(), "startedAt": time.time()}).encode("utf-8"))
+            os.write(
+                fd,
+                json.dumps({"pid": os.getpid(), "startedAt": time.time()}).encode(
+                    "utf-8"
+                ),
+            )
         finally:
             os.close(fd)
         return True
@@ -245,6 +259,7 @@ class _RecordLock:
 # the boot entry point
 # ---------------------------------------------------------------------------
 
+
 def _home_runs_elsewhere() -> bool:
     """Whether a plugin runs this process's profile elsewhere, with one log line when it does.
 
@@ -261,10 +276,15 @@ def _home_runs_elsewhere() -> bool:
     if entry.folder_error is not None:
         why = f"{entry.path.parent} cannot be read, so a plugin may run profile '{entry.profile}' elsewhere"
     else:
-        owner = f"the '{entry.plugin}' plugin" if entry.plugin is not None else "a plugin"
+        owner = (
+            f"the '{entry.plugin}' plugin" if entry.plugin is not None else "a plugin"
+        )
         why = f"{owner} runs profile '{entry.profile}' elsewhere"
-    logger.info("home maintenance: %s, so this host leaves its home alone; it is owed until the profile "
-                "runs here", why)
+    logger.info(
+        "home maintenance: %s, so this host leaves its home alone; it is owed until the profile "
+        "runs here",
+        why,
+    )
     return True
 
 
@@ -296,7 +316,9 @@ def run_boot_bootstrap(project_root: Path) -> dict:
         # A previous holder may have finished after our first read.
         if read_last_known(record).get("identity") == identity:
             return {"home": "done-by-other"}
-        logger.info("home maintenance: code changed to %s, running steps", identity[:12])
+        logger.info(
+            "home maintenance: code changed to %s, running steps", identity[:12]
+        )
         results = post_update.run_steps(post_update.BOOT_HOME_STEPS)
         _write_record(record, identity, results)
         return {"home": results}
@@ -314,7 +336,10 @@ def _recheck_default_plugins(post_update) -> None:
         return
     try:
         step()
-    except (Exception, SystemExit):  # health: allow BLE001 -- a recheck never stops a start (ConfigBackendUnavailable is a SystemExit)
+    except (
+        Exception,
+        SystemExit,
+    ):  # health: allow BLE001 -- a recheck never stops a start (ConfigBackendUnavailable is a SystemExit)
         logger.debug("default plugin recheck failed", exc_info=True)
 
 
@@ -322,8 +347,14 @@ def _owed_steps(known: dict) -> list[str]:
     """Steps of this revision still owed: a config migration that stopped at a failing step, and any
     step whose result says ``owed`` (default plugins a failed fetch left uninstalled)."""
     results = known.get("results") or {}
-    owed = [name for name, result in results.items() if isinstance(result, dict) and result.get("owed")]
-    return owed + (["migrate_config"] if owed_config_migration(known) is not None else [])
+    owed = [
+        name
+        for name, result in results.items()
+        if isinstance(result, dict) and result.get("owed")
+    ]
+    return owed + (
+        ["migrate_config"] if owed_config_migration(known) is not None else []
+    )
 
 
 def _retry_owed_migration(record: Path, identity: str, known: dict):
@@ -346,17 +377,33 @@ def _retry_owed_migration(record: Path, identity: str, known: dict):
         if not names or known.get("identity") != identity:
             return "skipped"
         owed = owed_config_migration(known)
-        retried = post_update.run_steps([step for step in post_update.BOOT_HOME_STEPS if step[0] in names])
+        retried = post_update.run_steps(
+            [step for step in post_update.BOOT_HOME_STEPS if step[0] in names]
+        )
         outcome = retried.get("migrate_config") or {}
-        if owed is not None and not outcome.get("ok") and not outcome.get("failed_step"):
+        if (
+            owed is not None
+            and not outcome.get("ok")
+            and not outcome.get("failed_step")
+        ):
             # The retry raised (a full disk, a lock): the step is still owed, so the next start
             # retries it too. Only a retry that succeeded clears it.
-            retried["migrate_config"] = {**outcome, "failed_step": owed["failed_step"],
-                                         "failed_warning": outcome.get("error") or owed.get("failed_warning")}
+            retried["migrate_config"] = {
+                **outcome,
+                "failed_step": owed["failed_step"],
+                "failed_warning": outcome.get("error") or owed.get("failed_warning"),
+            }
         for name in names:
             result = retried.get(name)
-            if name != "migrate_config" and isinstance(result, dict) and not result.get("ok"):
-                retried[name] = {**result, "owed": True}  # a retry that raised keeps the step owed
+            if (
+                name != "migrate_config"
+                and isinstance(result, dict)
+                and not result.get("ok")
+            ):
+                retried[name] = {
+                    **result,
+                    "owed": True,
+                }  # a retry that raised keeps the step owed
         _write_record(record, identity, {**known["results"], **retried})
         return retried
     finally:

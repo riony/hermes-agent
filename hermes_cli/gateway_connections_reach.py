@@ -43,8 +43,9 @@ def _entry(connection_id: str) -> dict:
     return entry
 
 
-def _remote_target(entry: dict, rejected_token: str, background: bool,
-                   actor_token: str = "") -> tuple[str, dict[str, str]]:
+def _remote_target(
+    entry: dict, rejected_token: str, background: bool, actor_token: str = ""
+) -> tuple[str, dict[str, str]]:
     if entry.get("authMode") == "oauth":
         # A Cloud row of an account this gateway holds: a machine pass minted for that account.
         machine_pass = passes.target(entry, rejected_token, background, actor_token)
@@ -53,20 +54,29 @@ def _remote_target(entry: dict, rejected_token: str, background: bool,
         # The token comes back with the address it was issued by and that read's extra headers:
         # one snapshot, never this entry's (possibly older) URL paired with a newer sign-in.
         grant = oauth.ensure_access_token(entry["id"], rejected_token=rejected_token)
-        return grant.base_url, {**grant.headers, "Authorization": f"Bearer {grant.access_token}"}
+        return grant.base_url, {
+            **grant.headers,
+            "Authorization": f"Bearer {grant.access_token}",
+        }
     passes.check_dialable(entry, background)
     snap = store.dial_snapshot(entry["id"])
-    if snap["url"] is None or snap["entry"].get("kind") not in ("remote", "cloud") \
-            or snap["entry"].get("authMode") == "oauth":
-        raise store.ConnectionStoreError(f'"{entry.get("label")}" changed while connecting; try again.')
+    if (
+        snap["url"] is None
+        or snap["entry"].get("kind") not in ("remote", "cloud")
+        or snap["entry"].get("authMode") == "oauth"
+    ):
+        raise store.ConnectionStoreError(
+            f'"{entry.get("label")}" changed while connecting; try again.'
+        )
     headers = dict(snap["headers"])
     if snap["token"]:
         headers[SESSION_TOKEN_HEADER] = snap["token"]
     return snap["url"], headers
 
 
-def _ssh_target(entry: dict, _rejected_token: str, _background: bool,
-                _actor_token: str = "") -> tuple[str, dict[str, str]]:
+def _ssh_target(
+    entry: dict, _rejected_token: str, _background: bool, _actor_token: str = ""
+) -> tuple[str, dict[str, str]]:
     from hermes_cli import gateway_connections_ssh as ssh
 
     tunnel = ssh.ensure_tunnel(entry)
@@ -76,8 +86,13 @@ def _ssh_target(entry: dict, _rejected_token: str, _background: bool,
 _BY_KIND = {"remote": _remote_target, "cloud": _remote_target, "ssh": _ssh_target}
 
 
-def resolve_target(connection_id: str, *, rejected_token: str = "",
-                   background: bool = False, actor_token: str = "") -> tuple[str, dict[str, str]]:
+def resolve_target(
+    connection_id: str,
+    *,
+    rejected_token: str = "",
+    background: bool = False,
+    actor_token: str = "",
+) -> tuple[str, dict[str, str]]:
     """``(base_url, headers)`` to reach *connection_id* as a normal client of that gateway.
     *background*: no user asked for this request (a roster or keeper poll). *actor_token*: the
     viewer a Hermes Cloud machine's pass is minted for (``passes.actor_of``).
@@ -89,14 +104,20 @@ def resolve_target(connection_id: str, *, rejected_token: str = "",
     entry = _entry(connection_id)
     target = _BY_KIND.get(str(entry.get("kind") or ""))
     if target is None:
-        raise store.ConnectionStoreError("The local connection is this gateway itself; it is not relayed.")
+        raise store.ConnectionStoreError(
+            "The local connection is this gateway itself; it is not relayed."
+        )
     if entry.get("kind") != "ssh" and not entry.get("url"):
-        raise store.ConnectionStoreError(f'"{entry.get("label")}" has no gateway address.')
+        raise store.ConnectionStoreError(
+            f'"{entry.get("label")}" has no gateway address.'
+        )
     return target(entry, rejected_token, background, actor_token)
 
 
 def _post_ticket(base_url: str, headers: dict[str, str]) -> httpx.Response:
-    with httpx.Client(timeout=_TICKET_TIMEOUT_S, trust_env=False, follow_redirects=False) as client:
+    with httpx.Client(
+        timeout=_TICKET_TIMEOUT_S, trust_env=False, follow_redirects=False
+    ) as client:
         return client.post(f"{base_url}/api/auth/ws-ticket", headers=headers)
 
 
@@ -109,12 +130,17 @@ def _post_plugin_ticket(
     params = {"socket": "plugin", "plugin": plugin_name}
     if profile:
         params["profile"] = profile
-    with httpx.Client(timeout=_TICKET_TIMEOUT_S, trust_env=False, follow_redirects=False) as client:
-        return client.post(f"{base_url}/api/webapp/socket-ticket", params=params, headers=headers)
+    with httpx.Client(
+        timeout=_TICKET_TIMEOUT_S, trust_env=False, follow_redirects=False
+    ) as client:
+        return client.post(
+            f"{base_url}/api/webapp/socket-ticket", params=params, headers=headers
+        )
 
 
-def mint_ws_ticket(connection_id: str, *, for_base_url: Optional[str] = None,
-                   actor_token: str = "") -> Optional[str]:
+def mint_ws_ticket(
+    connection_id: str, *, for_base_url: Optional[str] = None, actor_token: str = ""
+) -> Optional[str]:
     """The remote's one-use socket ticket for an oauth-mode *connection_id*; ``None`` for the auth
     modes whose socket carries the session token instead. One forced rotation on a 401.
 
@@ -128,10 +154,14 @@ def mint_ws_ticket(connection_id: str, *, for_base_url: Optional[str] = None,
     response = _post_ticket(base_url, headers)
     if response.status_code == 401:
         rejected = headers["Authorization"].removeprefix("Bearer ")
-        base_url, headers = _ticket_target(connection_id, rejected, for_base_url or base_url, actor_token)
+        base_url, headers = _ticket_target(
+            connection_id, rejected, for_base_url or base_url, actor_token
+        )
         response = _post_ticket(base_url, headers)
     if response.status_code != 200:
-        raise oauth.OAuthSignInError(f"{base_url} refused a socket ticket ({response.status_code}).")
+        raise oauth.OAuthSignInError(
+            f"{base_url} refused a socket ticket ({response.status_code})."
+        )
     ticket = (response.json() or {}).get("ticket")
     if not isinstance(ticket, str) or not ticket:
         raise oauth.OAuthSignInError(f"{base_url} did not return a socket ticket.")
@@ -172,25 +202,41 @@ def mint_plugin_ws_ticket(
     check."""
     base_url, headers = _ticket_target(connection_id, "", for_base_url, actor_token)
     response = _post_plugin_ticket(base_url, headers, plugin_name, profile)
-    if response.status_code == 401 and headers.get("Authorization", "").startswith("Bearer "):
+    if response.status_code == 401 and headers.get("Authorization", "").startswith(
+        "Bearer "
+    ):
         rejected = headers["Authorization"].removeprefix("Bearer ")
-        base_url, headers = _ticket_target(connection_id, rejected, for_base_url or base_url, actor_token)
+        base_url, headers = _ticket_target(
+            connection_id, rejected, for_base_url or base_url, actor_token
+        )
         response = _post_plugin_ticket(base_url, headers, plugin_name, profile)
     if _plugin_ticket_unsupported(response):
         return None
     if response.status_code != 200:
-        raise oauth.OAuthSignInError(f"{base_url} refused a plugin socket ticket ({response.status_code}).")
+        raise oauth.OAuthSignInError(
+            f"{base_url} refused a plugin socket ticket ({response.status_code})."
+        )
     ticket = (response.json() or {}).get("ticket")
     if not isinstance(ticket, str) or not ticket:
-        raise oauth.OAuthSignInError(f"{base_url} did not return a plugin socket ticket.")
+        raise oauth.OAuthSignInError(
+            f"{base_url} did not return a plugin socket ticket."
+        )
     return ticket
 
 
-def _ticket_target(connection_id: str, rejected_token: str, for_base_url: Optional[str],
-                   actor_token: str = "") -> tuple[str, dict[str, str]]:
-    base_url, headers = resolve_target(connection_id, rejected_token=rejected_token, actor_token=actor_token)
+def _ticket_target(
+    connection_id: str,
+    rejected_token: str,
+    for_base_url: Optional[str],
+    actor_token: str = "",
+) -> tuple[str, dict[str, str]]:
+    base_url, headers = resolve_target(
+        connection_id, rejected_token=rejected_token, actor_token=actor_token
+    )
     if for_base_url is not None and base_url != for_base_url.rstrip("/"):
-        raise oauth.OAuthSignInError("The connection changed address while connecting; try again.")
+        raise oauth.OAuthSignInError(
+            "The connection changed address while connecting; try again."
+        )
     return base_url, headers
 
 

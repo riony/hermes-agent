@@ -26,7 +26,9 @@ class _ScriptHashes(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "script" and self.script is not None:
-            digest = base64.b64encode(hashlib.sha256(self.script.encode("utf-8")).digest()).decode("ascii")
+            digest = base64.b64encode(
+                hashlib.sha256(self.script.encode("utf-8")).digest()
+            ).decode("ascii")
             self.hashes.append(f"'sha256-{digest}'")
             self.script = None
 
@@ -38,21 +40,27 @@ def page_headers(request: Request, html: str, headers: dict) -> dict:
     hashes = " ".join(_ScriptHashes(html).hashes)
     # Keep fetch and media sources open for voice, catalogs, Radio, update notes,
     # and local servers or sockets behind a Host-rewriting proxy.
-    policy = "; ".join((
-        "default-src 'none'",
-        f"script-src 'self' blob: 'wasm-unsafe-eval' {hashes}",
-        "script-src-attr 'none'",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' data: https://fonts.gstatic.com",
-        "connect-src * ws: wss: data: blob:",
-        "img-src 'self' data: blob: https: http:",
-        "media-src * data: blob:",
-        "worker-src 'self' blob:",
-        "frame-src 'self' blob: data: https: http:",
-        "manifest-src 'self'",
-        "object-src 'none'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "frame-ancestors 'none'",
-    ))
-    return {**headers, "Content-Security-Policy": policy, "X-Content-Type-Options": "nosniff"}
+    policy = "; ".join(
+        (
+            "default-src 'none'",
+            f"script-src 'self' blob: 'wasm-unsafe-eval' {hashes}",
+            "script-src-attr 'none'",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "font-src 'self' data: https://fonts.gstatic.com",
+            "connect-src * ws: wss: data: blob:",
+            "img-src 'self' data: blob: https: http:",
+            "media-src * data: blob:",
+            "worker-src 'self' blob:",
+            "frame-src 'self' blob: data: https: http:",
+            "manifest-src 'self'",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'none'",
+        )
+    )
+    return {
+        **headers,
+        "Content-Security-Policy": policy,
+        "X-Content-Type-Options": "nosniff",
+    }

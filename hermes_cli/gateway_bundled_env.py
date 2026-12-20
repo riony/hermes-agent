@@ -24,7 +24,9 @@ BUNDLED_RESOURCE_ENV_VARS = (
 )
 
 
-def bundled_resource_env_pairs(prior: dict[str, str] | None = None) -> list[tuple[str, str]]:
+def bundled_resource_env_pairs(
+    prior: dict[str, str] | None = None,
+) -> list[tuple[str, str]]:
     """``(name, value)`` per pointer to bake: the live wrapper env wins, else the on-disk unit's value.
 
     ``generate_*`` runs on every ordinary start, not just install, so without the on-disk fallback a
@@ -51,20 +53,35 @@ def systemd_bundled_env_block(unit_path: Path) -> str:
     """Extra ``Environment=`` lines for the systemd unit at ``unit_path`` (``""`` when none apply)."""
     from hermes_cli.gateway import _unit_environment_value
 
-    prior = {name: (_unit_environment_value(unit_path, name) or "") for name in BUNDLED_RESOURCE_ENV_VARS}
-    return "".join(systemd_env_line(name, value) for name, value in bundled_resource_env_pairs(prior))
+    prior = {
+        name: (_unit_environment_value(unit_path, name) or "")
+        for name in BUNDLED_RESOURCE_ENV_VARS
+    }
+    return "".join(
+        systemd_env_line(name, value)
+        for name, value in bundled_resource_env_pairs(prior)
+    )
 
 
 def _prior_launchd_env(plist_path: Path) -> dict[str, str]:
     try:
         data = plistlib.loads(plist_path.read_bytes())
     # ExpatError is not a ValueError: plistlib raises it unwrapped for malformed XML (a raw ``&``).
-    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):  # absent or hand-mangled
+    except (
+        OSError,
+        plistlib.InvalidFileException,
+        ValueError,
+        ExpatError,
+    ):  # absent or hand-mangled
         return {}
     env = data.get("EnvironmentVariables") if isinstance(data, dict) else None
     if not isinstance(env, dict):
         return {}
-    return {name: env[name] for name in BUNDLED_RESOURCE_ENV_VARS if isinstance(env.get(name), str)}
+    return {
+        name: env[name]
+        for name in BUNDLED_RESOURCE_ENV_VARS
+        if isinstance(env.get(name), str)
+    }
 
 
 def launchd_bundled_env_xml(plist_path: Path) -> str:

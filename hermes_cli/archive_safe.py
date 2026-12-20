@@ -43,8 +43,14 @@ def normalize_archive_parts(member_name: str) -> list[str]:
     posix_path = PurePosixPath(normalized_name)
     windows_path = PureWindowsPath(member_name)
     parts = [part for part in posix_path.parts if part not in {"", "."}]
-    if (not normalized_name or posix_path.is_absolute() or windows_path.is_absolute()
-            or windows_path.drive or not parts or ".." in parts):
+    if (
+        not normalized_name
+        or posix_path.is_absolute()
+        or windows_path.is_absolute()
+        or windows_path.drive
+        or not parts
+        or ".." in parts
+    ):
         raise ValueError(f"Unsafe archive member path: {member_name}")
     return parts
 
@@ -64,7 +70,9 @@ def _reject_drive_qualified_parts(parts: list[str], member_name: str) -> None:
         raise ValueError(f"Unsafe archive member path: {member_name}")
 
 
-def make_targz(base: str, root_dir: str, base_dir: str, *, link_source: Optional[Path] = None) -> str:
+def make_targz(
+    base: str, root_dir: str, base_dir: str, *, link_source: Optional[Path] = None
+) -> str:
     """Create ``<base>.tar.gz`` of ``root_dir/base_dir`` in GNU tar format.
 
     Writes to a sibling temp file and renames onto the archive path only after it is fully written
@@ -81,15 +89,23 @@ def make_targz(base: str, root_dir: str, base_dir: str, *, link_source: Optional
         if source is not None and info.issym() and os.path.isabs(info.linkname):
             real = os.path.realpath(info.linkname)
             if real == source or real.startswith(source + os.sep):
-                inside = posixpath.join(base_dir, *Path(os.path.relpath(real, source)).parts)
+                inside = posixpath.join(
+                    base_dir, *Path(os.path.relpath(real, source)).parts
+                )
                 info.linkname = posixpath.relpath(inside, posixpath.dirname(info.name))
         return info
 
-    fd, tmp_path = tempfile.mkstemp(dir=dest_dir, prefix=".archive_", suffix=".tar.gz.tmp")
+    fd, tmp_path = tempfile.mkstemp(
+        dir=dest_dir, prefix=".archive_", suffix=".tar.gz.tmp"
+    )
     try:
         with os.fdopen(fd, "wb") as f:
             with tarfile.open(fileobj=f, mode="w:gz", format=tarfile.GNU_FORMAT) as tf:
-                tf.add(str(Path(root_dir) / base_dir), arcname=base_dir, filter=_relative_links)
+                tf.add(
+                    str(Path(root_dir) / base_dir),
+                    arcname=base_dir,
+                    filter=_relative_links,
+                )
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp_path, archive_path)
@@ -112,6 +128,7 @@ def _create_archive_symlinks(links: list[tuple[tarfile.TarInfo, Path, Path]]) ->
     link that leaves ``root`` and walks back in by its archive name (``../<root>/x``) would then
     point at another profile.
     """
+
     def _inside(root: Path, path: Path) -> bool:
         real_root, resolved = os.path.realpath(root), os.path.realpath(path)
         return resolved == real_root or resolved.startswith(real_root + os.sep)
@@ -121,13 +138,19 @@ def _create_archive_symlinks(links: list[tuple[tarfile.TarInfo, Path, Path]]) ->
         # Every parent must be a real directory, so no link is created through another link
         # (in either archive order: a later link over an implied parent collides below).
         parents = target.relative_to(root).parents
-        if PurePosixPath(member.linkname.replace("\\", "/")).is_absolute() \
-                or PureWindowsPath(member.linkname).drive \
-                or any((root / parent).is_symlink() for parent in parents):
+        if (
+            PurePosixPath(member.linkname.replace("\\", "/")).is_absolute()
+            or PureWindowsPath(member.linkname).drive
+            or any((root / parent).is_symlink() for parent in parents)
+        ):
             raise ValueError(f"Archive symlink escapes the destination: {member.name}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists() or target.is_symlink():  # must not replace a member already extracted
-            raise ValueError(f"Archive symlink collides with another member: {member.name}")
+        if (
+            target.exists() or target.is_symlink()
+        ):  # must not replace a member already extracted
+            raise ValueError(
+                f"Archive symlink collides with another member: {member.name}"
+            )
         made[target] = _symlink(member, target)
     # Windows fixes a link's file/dir type at creation, and a link through another link created
     # later saw no directory yet: recreate mismatched ones until every type matches its target.
@@ -144,7 +167,9 @@ def _create_archive_symlinks(links: list[tuple[tarfile.TarInfo, Path, Path]]) ->
         try:
             for member, target, _r in [entry for entry in links if entry[2] == root]:
                 if not _inside(moved, moved / target.relative_to(root)):
-                    raise ValueError(f"Archive symlink escapes the destination: {member.name}")
+                    raise ValueError(
+                        f"Archive symlink escapes the destination: {member.name}"
+                    )
         finally:
             moved.rename(root)
 
@@ -156,11 +181,15 @@ def _symlink(member: tarfile.TarInfo, target: Path) -> bool:
     try:
         os.symlink(link_text, target, target_is_directory=is_dir)
     except OSError as exc:  # Windows without the symlink privilege (Developer Mode off)
-        raise ValueError(f"Cannot create the archive symlink {member.name} on this system: {exc}") from exc
+        raise ValueError(
+            f"Cannot create the archive symlink {member.name} on this system: {exc}"
+        ) from exc
     return is_dir
 
 
-def safe_extract_targz(archive: Path, destination: Path, *, allow_symlinks: bool = False) -> None:
+def safe_extract_targz(
+    archive: Path, destination: Path, *, allow_symlinks: bool = False
+) -> None:
     """Extract ``archive`` into ``destination`` without path escapes.
 
     Directories and regular files are extracted as-is. With ``allow_symlinks`` a symlink is
@@ -203,9 +232,12 @@ def archive_root_dirs(archive: Path) -> set[str]:
     archive) without first mutating a live tree.
     """
     with tarfile.open(archive, "r:gz") as tf:
-        return {parts[0] for member in tf.getmembers()
-                for parts in [normalize_archive_parts(member.name)]
-                if len(parts) > 1 or member.isdir()}
+        return {
+            parts[0]
+            for member in tf.getmembers()
+            for parts in [normalize_archive_parts(member.name)]
+            if len(parts) > 1 or member.isdir()
+        }
 
 
 def copy_regular_files(src: Path, dst: Path) -> int:
@@ -241,7 +273,9 @@ def write_staged_archive_file(staged: Path, rel: str, content: str) -> Path:
     for part in parts[:-1]:
         cur = cur / part
         if cur.is_symlink():
-            raise ValueError(f"Refusing to write through symlinked parent directory: {rel!r}")
+            raise ValueError(
+                f"Refusing to write through symlinked parent directory: {rel!r}"
+            )
         if cur.exists() and not cur.is_dir():
             raise ValueError(f"Parent path is not a directory: {rel!r}")
         cur.mkdir(exist_ok=True)

@@ -42,7 +42,11 @@ def normalize_main_model_assignment(provider: str, model: str) -> tuple[str, str
        ``normalize_model_for_provider`` (custom/user providers keep the model verbatim).
     """
     from hermes_cli.config import get_compatible_custom_providers, load_config
-    from hermes_cli.models import _AGGREGATOR_PROVIDERS, _KNOWN_PROVIDER_NAMES, normalize_provider
+    from hermes_cli.models import (
+        _AGGREGATOR_PROVIDERS,
+        _KNOWN_PROVIDER_NAMES,
+        normalize_provider,
+    )
     from hermes_cli.model_normalize import normalize_model_for_provider
     from hermes_cli.providers import resolve_custom_provider, resolve_user_provider
 
@@ -53,7 +57,12 @@ def normalize_main_model_assignment(provider: str, model: str) -> tuple[str, str
     try:
         cfg = load_config()
     except Exception:  # an unreadable config normalizes against no declared providers
-        logger.debug("config unreadable while normalizing %s/%s", prov_in, model_in, exc_info=True)
+        logger.debug(
+            "config unreadable while normalizing %s/%s",
+            prov_in,
+            model_in,
+            exc_info=True,
+        )
         cfg = {}
     if not isinstance(cfg, dict):
         cfg = {}
@@ -65,9 +74,17 @@ def normalize_main_model_assignment(provider: str, model: str) -> tuple[str, str
         return declared.id, model_in
 
     is_custom_provider_slug = canonical == "custom" or canonical.startswith("custom:")
-    if canonical not in _KNOWN_PROVIDER_NAMES and not is_custom_provider_slug and "/" in model_in:
+    if (
+        canonical not in _KNOWN_PROVIDER_NAMES
+        and not is_custom_provider_slug
+        and "/" in model_in
+    ):
         cur_cfg = cfg.get("model", {})
-        cur_provider = str(cur_cfg.get("provider", "") or "").strip().lower() if isinstance(cur_cfg, dict) else ""
+        cur_provider = (
+            str(cur_cfg.get("provider", "") or "").strip().lower()
+            if isinstance(cur_cfg, dict)
+            else ""
+        )
         if cur_provider and normalize_provider(cur_provider) in _AGGREGATOR_PROVIDERS:
             canonical = normalize_provider(cur_provider)
             prov_in = cur_provider
@@ -83,7 +100,9 @@ def normalize_main_model_assignment(provider: str, model: str) -> tuple[str, str
         try:
             model_in = normalize_model_for_provider(model_in, canonical) or model_in
         except Exception:
-            logger.debug("model normalization failed for %s/%s", prov_in, model_in, exc_info=True)
+            logger.debug(
+                "model normalization failed for %s/%s", prov_in, model_in, exc_info=True
+            )
 
     return prov_in, model_in
 
@@ -93,23 +112,34 @@ BARE_CUSTOM_SELECTORS = frozenset({"custom", "local"})
 
 def _same_endpoint(a: Any, b: Any) -> bool:
     """Trailing-slash and case insensitive URL equality (``_save_custom_provider`` dedups the same way)."""
-    return str(a or "").strip().rstrip("/").lower() == str(b or "").strip().rstrip("/").lower()
+    return (
+        str(a or "").strip().rstrip("/").lower()
+        == str(b or "").strip().rstrip("/").lower()
+    )
 
 
 def entry_points_elsewhere(entry: Any, base_url: str) -> bool:
     """A configured provider block that names a DIFFERENT host than the submitted endpoint. Its
     credentials belong to that host; a block for the same host (e.g. its ``key_env``) still applies."""
-    return isinstance(entry, dict) and not _same_endpoint(entry.get("base_url"), base_url)
+    return isinstance(entry, dict) and not _same_endpoint(
+        entry.get("base_url"), base_url
+    )
 
 
 def is_explicit_custom_endpoint(provider: str, base_url: str) -> bool:
     """A bare ``custom`` / ``local`` pick that carries its own endpoint URL defines a route; it is
     never a reference to an already-configured provider."""
-    return provider.strip().lower() in BARE_CUSTOM_SELECTORS and bool((base_url or "").strip())
+    return provider.strip().lower() in BARE_CUSTOM_SELECTORS and bool(
+        (base_url or "").strip()
+    )
 
 
 def validated_main_model_selection(
-    cfg: dict, provider: str, model: str, base_url: str = "", api_key: str = "",
+    cfg: dict,
+    provider: str,
+    model: str,
+    base_url: str = "",
+    api_key: str = "",
     explicit_endpoint: Optional[bool] = None,
 ) -> ModelSwitchResult:
     """Route a main-slot pick through ``switch_model`` (catalog/alias/credential
@@ -129,22 +159,38 @@ def validated_main_model_selection(
     # passes whether the URL was SUBMITTED; a URL it filled from that block is a selection, not a route.
     if explicit_endpoint is None:
         explicit_endpoint = is_explicit_custom_endpoint(provider, base_url)
-    user_providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+    user_providers = (
+        cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+    )
     if explicit_endpoint:
-        user_providers = {k: v for k, v in user_providers.items()
-                          if not (str(k).strip().lower() in BARE_CUSTOM_SELECTORS
-                                  and entry_points_elsewhere(v, base_url))}
+        user_providers = {
+            k: v
+            for k, v in user_providers.items()
+            if not (
+                str(k).strip().lower() in BARE_CUSTOM_SELECTORS
+                and entry_points_elsewhere(v, base_url)
+            )
+        }
     # The submitted endpoint is seeded as a current bare-``custom`` route so the credential step
     # keeps it: arriving from another provider it re-resolves ``custom`` from config and would
     # validate the saved ``model.base_url`` (and its key) instead of the endpoint being saved.
     result = switch_model(
-        raw_input=model, explicit_provider=provider, is_global=True,
-        current_provider="custom" if explicit_endpoint else str(model_cfg.get("provider") or ""),
+        raw_input=model,
+        explicit_provider=provider,
+        is_global=True,
+        current_provider="custom"
+        if explicit_endpoint
+        else str(model_cfg.get("provider") or ""),
         current_model=str(model_cfg.get("default") or ""),
-        current_base_url=base_url if is_bare_custom else str(model_cfg.get("base_url") or ""),
+        current_base_url=base_url
+        if is_bare_custom
+        else str(model_cfg.get("base_url") or ""),
         current_api_key=api_key if is_bare_custom else "",
         user_providers=user_providers,
-        custom_providers=[] if explicit_endpoint else get_compatible_custom_providers(cfg))
+        custom_providers=[]
+        if explicit_endpoint
+        else get_compatible_custom_providers(cfg),
+    )
     if not result.success:
         raise ModelAssignmentRejected(result.error_message or "model switch rejected")
     if is_bare_custom and base_url.strip():
@@ -155,13 +201,19 @@ def validated_main_model_selection(
         # together, so a mode derived from the displaced host would route the submitted endpoint
         # over the wrong wire.
         from hermes_cli.providers import determine_api_mode
+
         url = base_url.strip()
-        result = replace(result, base_url=url,
-                         api_mode=determine_api_mode(result.target_provider, url))
+        result = replace(
+            result,
+            base_url=url,
+            api_mode=determine_api_mode(result.target_provider, url),
+        )
     return result
 
 
-def apply_main_model_assignment(model_cfg: Any, result: ModelSwitchResult, api_key: str = "") -> dict:
+def apply_main_model_assignment(
+    model_cfg: Any, result: ModelSwitchResult, api_key: str = ""
+) -> dict:
     """Apply a main-slot selection to a ``model`` config dict via the canonical /model shape
     (``hermes_cli.model_switch.apply_model_selection``). An explicit key for a custom endpoint is
     the one inline credential the runtime reads (``model.api_key``); the legacy ``api`` alias is
@@ -169,12 +221,17 @@ def apply_main_model_assignment(model_cfg: Any, result: ModelSwitchResult, api_k
 
     Returns a new dict."""
     from hermes_cli.config_backend import supports_file_tooling
-    from hermes_cli.model_switch import apply_model_selection, remote_model_selection_guard
+    from hermes_cli.model_switch import (
+        apply_model_selection,
+        remote_model_selection_guard,
+    )
 
     before = model_cfg
     # Remote Config: the caller saves the effective block as a whole document, so a cleared
     # inherited key must be masked (null), and a locked route key refuses the whole assignment.
-    model_cfg = apply_model_selection(model_cfg, result, mask_cleared=not supports_file_tooling())
+    model_cfg = apply_model_selection(
+        model_cfg, result, mask_cleared=not supports_file_tooling()
+    )
     if api_key.strip():
         model_cfg["api_key"] = api_key.strip()
         drop_model_key(model_cfg, "api")
@@ -193,15 +250,25 @@ def apply_inherited_model_assignment(model_cfg: Any, inherited: dict) -> dict:
     Returns a new dict."""
     from hermes_cli.config import _expand_env_vars
     from hermes_cli.config_backend import supports_file_tooling
-    from hermes_cli.model_switch import apply_model_selection, remote_model_selection_guard
-    from hermes_cli.route_identity import ENDPOINT_CREDENTIAL_KEYS, ENDPOINT_KEY_POINTER_KEYS
+    from hermes_cli.model_switch import (
+        apply_model_selection,
+        remote_model_selection_guard,
+    )
+    from hermes_cli.route_identity import (
+        ENDPOINT_CREDENTIAL_KEYS,
+        ENDPOINT_KEY_POINTER_KEYS,
+    )
 
     current = dict(model_cfg) if isinstance(model_cfg, dict) else {}
     here = str(_expand_env_vars(current.get("base_url") or ""))
     there = str(_expand_env_vars(inherited.get("base_url") or ""))
     result = ModelSwitchResult(
-        success=True, target_provider=inherited["provider"], new_model=inherited["default"],
-        base_url=there, api_mode=inherited.get("api_mode") or "")
+        success=True,
+        target_provider=inherited["provider"],
+        new_model=inherited["default"],
+        base_url=there,
+        api_mode=inherited.get("api_mode") or "",
+    )
     mask = not supports_file_tooling()
     compared = {**current, "base_url": here} if "base_url" in current else current
     selected = apply_model_selection(compared, result, mask_cleared=mask)
@@ -227,6 +294,7 @@ def drop_model_key(model_cfg: dict, key: str) -> None:
     :func:`hermes_cli.model_switch.apply_model_selection` applies. A key the block lacks stays
     absent. File backend: a plain removal."""
     from hermes_cli.config_backend import supports_file_tooling
+
     if key not in model_cfg:
         return
     if supports_file_tooling():

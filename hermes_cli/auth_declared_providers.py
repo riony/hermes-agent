@@ -21,7 +21,14 @@ def default_api_key_base_url(api_key: str, default: str, env_url: str) -> str:
     return env_url.rstrip("/") if env_url else default
 
 
-def resolve_provider_base_url(provider_id: str, api_key: str, default: str, env_url: str, *, bundled_only: bool = False) -> str:
+def resolve_provider_base_url(
+    provider_id: str,
+    api_key: str,
+    default: str,
+    env_url: str,
+    *,
+    bundled_only: bool = False,
+) -> str:
     from hermes_cli.auth import _credential_profile
     from providers import bundled_profile
 
@@ -30,7 +37,9 @@ def resolve_provider_base_url(provider_id: str, api_key: str, default: str, env_
     for candidate in (profile, bundled if bundled is not profile else None):
         if candidate is None:
             continue
-        result = candidate.runtime_base_url(api_key=api_key, default=default, env_url=env_url)
+        result = candidate.runtime_base_url(
+            api_key=api_key, default=default, env_url=env_url
+        )
         if result is not None:
             return result
     return default_api_key_base_url(api_key, default, env_url)
@@ -42,7 +51,10 @@ def provider_env_base_url(pconfig: Any) -> str:
         from hermes_cli.providers import normalize_provider
 
         model = read_raw_config().get("model")
-        if isinstance(model, dict) and normalize_provider(str(model.get("provider") or "")) == "actual":
+        if (
+            isinstance(model, dict)
+            and normalize_provider(str(model.get("provider") or "")) == "actual"
+        ):
             configured_url = str(model.get("base_url") or "").strip()
             if configured_url:
                 return configured_url
@@ -52,6 +64,7 @@ def provider_env_base_url(pconfig: Any) -> str:
     # profile's .env or secret scope never reaches os.environ, so os.getenv paired the right key
     # with the registry default endpoint (#18757).
     from hermes_cli.config import get_env_value_prefer_dotenv
+
     return (get_env_value_prefer_dotenv(pconfig.base_url_env_var) or "").strip()
 
 
@@ -72,27 +85,47 @@ def resolve_declared_api_key_provider(provider_id: str) -> dict[str, Any]:
     try:
         config = load_config() or {}
     except (OSError, RuntimeError):
-        logger.debug("Declared provider %r: config load failed", provider_id, exc_info=True)
+        logger.debug(
+            "Declared provider %r: config load failed", provider_id, exc_info=True
+        )
         config = {}
-    _stored_key, entry = find_provider_entry(config.get("providers"), provider_id)  # load_config() expanded ${VAR} refs
+    _stored_key, entry = find_provider_entry(
+        config.get("providers"), provider_id
+    )  # load_config() expanded ${VAR} refs
     if not isinstance(entry, dict) or not is_provider_enabled(entry):
         raise AuthError(
             f"Provider '{provider_id}' is not an API-key provider.",
-            provider=provider_id, code="invalid_provider")
-    base_url = str(entry.get("base_url") or entry.get("api") or entry.get("url") or "").strip().rstrip("/")
+            provider=provider_id,
+            code="invalid_provider",
+        )
+    base_url = (
+        str(entry.get("base_url") or entry.get("api") or entry.get("url") or "")
+        .strip()
+        .rstrip("/")
+    )
     if not base_url:
         raise AuthError(
             f"Provider '{provider_id}' is not an API-key provider.",
-            provider=provider_id, code="invalid_provider")
+            provider=provider_id,
+            code="invalid_provider",
+        )
 
     api_key: Any = ""
     source = "config"
     key_cmd = str(entry.get("key_cmd") or "").strip()
     if key_cmd:
-        from agent.command_token_source import build_command_token_provider, materialize_probe_api_key
+        from agent.command_token_source import (
+            build_command_token_provider,
+            materialize_probe_api_key,
+        )
         from hermes_constants import hermes_home_key
+
         token_source = _KEY_CMD_SOURCES.setdefault(
-            (hermes_home_key(), key_cmd), build_command_token_provider(key_cmd, str(entry.get("name") or provider_id)))
+            (hermes_home_key(), key_cmd),
+            build_command_token_provider(
+                key_cmd, str(entry.get("name") or provider_id)
+            ),
+        )
         api_key = materialize_probe_api_key(token_source)
         source = "key_cmd" if api_key else source
     if not api_key:
@@ -103,11 +136,16 @@ def resolve_declared_api_key_provider(provider_id: str) -> dict[str, Any]:
         api_key = (get_env_value_prefer_dotenv(key_env) or "").strip()
         source = key_env if api_key else source
     return {
-        "provider": provider_id, "api_key": api_key, "base_url": base_url,
-        "source": source}
+        "provider": provider_id,
+        "api_key": api_key,
+        "base_url": base_url,
+        "source": source,
+    }
 
 
-def relay_probe_api_key(provider_id: str, relay: str, api_key: str, cred_base_url: str) -> str:
+def relay_probe_api_key(
+    provider_id: str, relay: str, api_key: str, cred_base_url: str
+) -> str:
     """*api_key* when it may ride a catalog probe of *relay*, else ``""`` (probe keyless).
 
     A registry provider's key is meant for the relay: inference sends it there too (#121387). A
@@ -123,7 +161,9 @@ def relay_probe_api_key(provider_id: str, relay: str, api_key: str, cred_base_ur
     return api_key if origin[1] and origin == base_url_origin(cred_base_url) else ""
 
 
-def custom_catalog_probe_api_key(model_cfg: dict[str, Any], base_url: str, *, minted: bool = True) -> Any:
+def custom_catalog_probe_api_key(
+    model_cfg: dict[str, Any], base_url: str, *, minted: bool = True
+) -> Any:
     """Key for a bare ``custom`` catalog probe of *base_url*, else ``""`` (keyless).
 
     The runtime resolver's order (#145452): the key the runtime authenticates ``model.base_url``
@@ -137,7 +177,10 @@ def custom_catalog_probe_api_key(model_cfg: dict[str, Any], base_url: str, *, mi
     from agent.command_token_source import materialize_probe_api_key
     from agent.secret_scope import get_secret_str
     from hermes_cli import runtime_provider as rp
-    from hermes_cli.runtime_provider_custom import _owning_entry_credential, main_endpoint_probe_selection
+    from hermes_cli.runtime_provider_custom import (
+        _owning_entry_credential,
+        main_endpoint_probe_selection,
+    )
 
     own = main_endpoint_probe_selection(model_cfg, base_url)
     if own is not None:
@@ -145,5 +188,8 @@ def custom_catalog_probe_api_key(model_cfg: dict[str, Any], base_url: str, *, mi
     declared, entry_key = _owning_entry_credential(rp, base_url)
     if declared:
         return materialize_probe_api_key(entry_key) if minted else entry_key
-    candidates = [get_secret_str("CUSTOM_API_KEY", "").strip(), *rp._host_gated_env_key_candidates(base_url, ollama=True)]
+    candidates = [
+        get_secret_str("CUSTOM_API_KEY", "").strip(),
+        *rp._host_gated_env_key_candidates(base_url, ollama=True),
+    ]
     return next((c for c in candidates if rp.has_usable_secret(c)), "")

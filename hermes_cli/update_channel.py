@@ -48,8 +48,12 @@ CHANNEL_MAIN = "main"
 CHANNEL_STABLE = "stable"
 CHANNEL_CANARY = "canary"
 
-_DESKTOP_CANARY_DOWNLOADS_URL = "https://hermes-assets.nousresearch.com/releases/canary/index.html"
-_DESKTOP_STORE_CANARY_DOCS_URL = "https://hermesagent.com/docs/getting-started/updating#canary-nightly-builds"
+_DESKTOP_CANARY_DOWNLOADS_URL = (
+    "https://hermes-assets.nousresearch.com/releases/canary/index.html"
+)
+_DESKTOP_STORE_CANARY_DOCS_URL = (
+    "https://hermesagent.com/docs/getting-started/updating#canary-nightly-builds"
+)
 _DESKTOP_STABLE_DOWNLOADS_URL = "https://hermesagent.com/"
 # Tuple (not set) so malformed non-hashable JSON stamp fields return False instead of TypeError.
 _DESKTOP_PACKAGE_MECHANISMS = ("electron-updater", "app-installer", "microsoft-store")
@@ -69,15 +73,21 @@ _STABLE_DESKTOP_IDENTITY_MARKERS = (
 # SemVer: ``<stable>+canary.<stamp>`` (release_version). THIS is the single authority; producers and
 # consumers import it rather than re-typing the shape.
 _VERSION_CORE = r"(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
-_CANARY_TAG_RE = re.compile(rf"^canary\.(?P<stamp>20\d{{6}}T\d{{6}}Z)-v(?P<core>{_VERSION_CORE})$")
+_CANARY_TAG_RE = re.compile(
+    rf"^canary\.(?P<stamp>20\d{{6}}T\d{{6}}Z)-v(?P<core>{_VERSION_CORE})$"
+)
 # A commit build's claim tag: the same shape with the ``commit`` kind --
 # ``commit.<YYYYMMDDTHHMMSSZ>-v<pyproject version at the commit>``. The tag points at the built
 # commit (any pushed commit, not only main's), and its version is ``<core>+commit.<stamp>``. Commit
 # builds publish to no channel, feed or release and their installs refuse updates (install stamp
 # ``source: commit-build``).
-_COMMIT_TAG_RE = re.compile(rf"^commit\.(?P<stamp>20\d{{6}}T\d{{6}}Z)-v(?P<core>{_VERSION_CORE})$")
+_COMMIT_TAG_RE = re.compile(
+    rf"^commit\.(?P<stamp>20\d{{6}}T\d{{6}}Z)-v(?P<core>{_VERSION_CORE})$"
+)
 # Every prefix-kind claim tag that is its own release identity: kind, stamp, core.
-_KIND_TAG_RE = re.compile(rf"^(?P<kind>canary|commit)\.(?P<stamp>20\d{{6}}T\d{{6}}Z)-v(?P<core>{_VERSION_CORE})$")
+_KIND_TAG_RE = re.compile(
+    rf"^(?P<kind>canary|commit)\.(?P<stamp>20\d{{6}}T\d{{6}}Z)-v(?P<core>{_VERSION_CORE})$"
+)
 
 # A stable release tag: v<major>.<minor>.<patch>, no suffix. The major is
 # capped at three digits so the historical CalVer tags (v2026.7.20) can never
@@ -90,21 +100,29 @@ STABLE_TAG_RE = re.compile(rf"^v{_VERSION_CORE}$")
 # The retired canary shape, ``v<stable>+canary.<stamp>``. Nothing produces it; release tooling reads
 # it only in records published before the prefix shape (a channel head's previous manifest, a live
 # macOS feed), so the first prefix-shaped canary can order itself after them and replace them.
-_LEGACY_CANARY_TAG_RE = re.compile(rf"^v(?P<core>{_VERSION_CORE})\+canary\.(?P<stamp>20\d{{6}}T\d{{6}}Z)$")
+_LEGACY_CANARY_TAG_RE = re.compile(
+    rf"^v(?P<core>{_VERSION_CORE})\+canary\.(?P<stamp>20\d{{6}}T\d{{6}}Z)$"
+)
 
 
 def published_canary_timestamp(tag: Any) -> str | None:
     """The build stamp of a published canary tag of either shape (ordering against old records)."""
     if not isinstance(tag, str):
         return None
-    match = _CANARY_TAG_RE.fullmatch(tag.strip()) or _LEGACY_CANARY_TAG_RE.fullmatch(tag.strip())
+    match = _CANARY_TAG_RE.fullmatch(tag.strip()) or _LEGACY_CANARY_TAG_RE.fullmatch(
+        tag.strip()
+    )
     return match["stamp"] if match else None
 
 
 def published_release_version(tag: Any) -> str | None:
     """release_version, also reading the retired canary shape of already-published records."""
     version = release_version(tag)
-    if version is None and isinstance(tag, str) and _LEGACY_CANARY_TAG_RE.fullmatch(tag.strip()):
+    if (
+        version is None
+        and isinstance(tag, str)
+        and _LEGACY_CANARY_TAG_RE.fullmatch(tag.strip())
+    ):
         version = tag.strip()[1:]
     return version
 
@@ -269,7 +287,11 @@ def _package_channel(stamp: dict) -> bool:
 def _is_packaged_desktop(stamp: dict) -> bool:
     """True when *stamp* identifies a bundled Desktop install rather than Light or an unrelated/malformed steward."""
     distribution = stamp.get("distribution")
-    if distribution is not None and distribution != "" and distribution != _STEWARD_DESKTOP:
+    if (
+        distribution is not None
+        and distribution != ""
+        and distribution != _STEWARD_DESKTOP
+    ):
         return False
     payload = stamp.get("payload")
     mechanism = stamp.get("updateMechanism")
@@ -309,7 +331,9 @@ def _channel_build_branding(stamp: dict) -> str:
     identity = request.get("identity") if isinstance(request, dict) else None
     if not isinstance(identity, dict):
         return "unknown"
-    if any(identity.get(key) == value for key, value in _STABLE_DESKTOP_IDENTITY_MARKERS):
+    if any(
+        identity.get(key) == value for key, value in _STABLE_DESKTOP_IDENTITY_MARKERS
+    ):
         return "stable"
     if all(
         isinstance(identity.get(key), str) and identity.get(key)
@@ -411,7 +435,11 @@ def _tracks_official_origin(root: Path) -> bool:
 
     common = _git_common_dir(root)
     try:
-        lines = (common / "config").read_text(encoding="utf-8-sig").splitlines() if common else []
+        lines = (
+            (common / "config").read_text(encoding="utf-8-sig").splitlines()
+            if common
+            else []
+        )
     except OSError:
         return False
     in_origin = False
@@ -425,7 +453,9 @@ def _tracks_official_origin(root: Path) -> bool:
     return False
 
 
-def rides_default_channel(record: dict, channel: str, project_root: Optional[Path] = None) -> bool:
+def rides_default_channel(
+    record: dict, channel: str, project_root: Optional[Path] = None
+) -> bool:
     """True when no channel was ever persisted (``record``) and ``channel`` is the default.
 
     Such an install never consented to a release switch, so it only moves forward: a
@@ -494,9 +524,13 @@ def handle_metadata_args(args, project_root: Path) -> bool:
         raise SystemExit(2) from exc
     print(f"Update channel for {key}: {channel}")
     if channel == CHANNEL_CANARY:
-        print("Canary builds can write forward-incompatible state. Back up your data before switching.")
+        print(
+            "Canary builds can write forward-incompatible state. Back up your data before switching."
+        )
     elif channel == CHANNEL_STABLE:
-        print("Switching to an older stable release may not read state written by canary. Back up your data first.")
+        print(
+            "Switching to an older stable release may not read state written by canary. Back up your data first."
+        )
     return True
 
 
@@ -509,12 +543,14 @@ def _channel_write_lock(config_path: Path):
     with _CONFIG_LOCK, config_path.with_suffix(".channels.lock").open("a+b") as lock:
         if os.name == "nt":
             import msvcrt
+
             lock.write(b"\0")
             lock.flush()
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
         else:
             import fcntl
+
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         try:
             yield
@@ -532,20 +568,30 @@ def adopt_retired_channel(request: dict) -> bool:
     if retirement is None:
         return False
     return _write_channel_record(
-        install_id(Path(request["source"])), request["source"],
+        install_id(Path(request["source"])),
+        request["source"],
         validate_name(retirement["destination"]),
-        expected=retirement["original"], config_path=channel_config_path(Path(request["home"])))
+        expected=retirement["original"],
+        config_path=channel_config_path(Path(request["home"])),
+    )
 
 
-def _write_channel_record(sha16: str, path: str, channel: str, *,
-                          expected: dict | None = None, config_path: Path | None = None) -> bool:
+def _write_channel_record(
+    sha16: str,
+    path: str,
+    channel: str,
+    *,
+    expected: dict | None = None,
+    config_path: Path | None = None,
+) -> bool:
     config_path = config_path if config_path is not None else channel_config_path()
     with _channel_write_lock(config_path):
         return _write_channel_record_locked(sha16, path, channel, expected, config_path)
 
 
-def _write_channel_record_locked(sha16: str, path: str, channel: str,
-                                 expected: dict | None, config_path: Path) -> bool:
+def _write_channel_record_locked(
+    sha16: str, path: str, channel: str, expected: dict | None, config_path: Path
+) -> bool:
     """Write ``update.installs.<sha16>`` into config.yaml, preserving the rest.
 
     Persists through the shared comment-preserving atomic writer
@@ -559,6 +605,7 @@ def _write_channel_record_locked(sha16: str, path: str, channel: str,
     from hermes_cli.config_backend import write_config_key
 
     from hermes_cli.config import require_readable_config_before_write
+
     existing = require_readable_config_before_write(config_path)
     update_cfg = existing.get("update")
     if update_cfg is not None and not isinstance(update_cfg, dict):

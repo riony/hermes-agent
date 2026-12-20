@@ -7,6 +7,7 @@ cookie Path, SPA asset URLs). An operator-declared ``HERMES_DASHBOARD_PUBLIC_URL
 (relief valve for unreliable proxy header chains). Single source of truth so
 the gate, routes, cookies and SPA mount agree on validation.
 """
+
 from __future__ import annotations
 
 import logging
@@ -40,22 +41,32 @@ def _warn_if_malformed(source: str, raw: str) -> None:
     silently falling back to header reconstruction can yield the wrong scheme behind a proxy)."""
     cleaned = raw.strip() if raw else ""
     _warn_once(
-        _warned_malformed_public_urls, (source, cleaned), cleaned,
+        _warned_malformed_public_urls,
+        (source, cleaned),
+        cleaned,
         "%s is set to %r but was ignored because it is not a valid "
         "absolute URL — it must include an http:// or https:// scheme "
         "(e.g. https://%s). Falling back to reconstructing the OAuth "
         "redirect URI from request headers, which may produce the wrong "
         "scheme behind a reverse proxy.",
-        source, cleaned, cleaned.split("://")[-1] or "hermes.example.com")
+        source,
+        cleaned,
+        cleaned.split("://")[-1] or "hermes.example.com",
+    )
 
 
 def _warn_if_malformed_prefix(raw: Optional[str], reason: str) -> None:
     """Warn once when a non-empty X-Forwarded-Prefix value is rejected."""
     cleaned = raw.strip() if raw else ""
     _warn_once(
-        _warned_malformed_prefixes, (cleaned, reason), cleaned,
+        _warned_malformed_prefixes,
+        (cleaned, reason),
+        cleaned,
         "X-Forwarded-Prefix header %r was ignored because %s. "
-        "Dashboard URLs will be generated without a reverse-proxy path prefix.", cleaned, reason)
+        "Dashboard URLs will be generated without a reverse-proxy path prefix.",
+        cleaned,
+        reason,
+    )
 
 
 def normalise_prefix(raw: Optional[str]) -> str:
@@ -68,10 +79,14 @@ def normalise_prefix(raw: Optional[str]) -> str:
         p = "/" + p
     p = p.rstrip("/")
     if "//" in p or ".." in p or any(c in p for c in _REJECT_CHARS):
-        _warn_if_malformed_prefix(raw, "it contains a disallowed character or path sequence")
+        _warn_if_malformed_prefix(
+            raw, "it contains a disallowed character or path sequence"
+        )
         return ""
     if len(p) > _MAX_PREFIX_LENGTH:
-        _warn_if_malformed_prefix(raw, f"it is longer than {_MAX_PREFIX_LENGTH} characters")
+        _warn_if_malformed_prefix(
+            raw, f"it is longer than {_MAX_PREFIX_LENGTH} characters"
+        )
         return ""
     return p
 
@@ -82,6 +97,7 @@ def prefix_from_request(request) -> str:
 
 
 # --- HERMES_DASHBOARD_PUBLIC_URL / dashboard.public_url --------------------
+
 
 def _normalise_public_url(raw: Optional[str]) -> str:
     """Cleaned ``scheme://netloc[/path]`` (trailing slash stripped) or ``""`` when
@@ -107,8 +123,11 @@ def _load_dashboard_section() -> dict:
     try:
         cfg = load_config()
     except Exception as exc:
-        _log.debug("dashboard-auth.prefix: load_config() raised %s; "
-                   "falling back to env-only configuration", exc)
+        _log.debug(
+            "dashboard-auth.prefix: load_config() raised %s; "
+            "falling back to env-only configuration",
+            exc,
+        )
         return {}
     section = cfg.get("dashboard") if isinstance(cfg, dict) else None
     return section if isinstance(section, dict) else {}

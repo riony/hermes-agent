@@ -9,6 +9,7 @@ checkout, a PM generation's staged workspace or a package-manager tree can all l
 committed. Every writer's last gate (``gateway_service_owner.refuse_service_write``) asks before it
 publishes a launcher, and keeps the installed definition instead of writing one that cannot boot.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -43,7 +44,11 @@ def launcher_activation_failure(root: Path) -> str | None:
     """
     from hermes_cli._launchers import publishes_service_launcher
     from pm.environments import (
-        named_install_state_dir, own_install_state_dir, own_state_committed_venv, site_packages)
+        named_install_state_dir,
+        own_install_state_dir,
+        own_state_committed_venv,
+        site_packages,
+    )
 
     # An externally owned interpreter (Nix, developer venv) or a macOS app's own launcher keeps its
     # own packages.
@@ -53,10 +58,18 @@ def launcher_activation_failure(root: Path) -> str | None:
         # The definition never carries a caller's HERMES_INSTALL_STATE_DIR: read the state the
         # service's launcher will select from, not the folder this process was named.
         environment = own_state_committed_venv(root)
-    except RuntimeError as exc:  # an unreadable or foreign record fails the launcher the same way
-        if named_install_state_dir() is not None and isinstance(exc.__cause__, PermissionError):
-            return None  # a sandboxed caller may not read installs/<key>; the service can
-        return str(exc)  # a record that is not a readable file (a directory, bad JSON) fails it too
+    except (
+        RuntimeError
+    ) as exc:  # an unreadable or foreign record fails the launcher the same way
+        if named_install_state_dir() is not None and isinstance(
+            exc.__cause__, PermissionError
+        ):
+            return (
+                None  # a sandboxed caller may not read installs/<key>; the service can
+            )
+        return str(
+            exc
+        )  # a record that is not a readable file (a directory, bad JSON) fails it too
     if environment is None:
         return "no dependency environment is committed for this install"
     # activate_dependencies refuses a recorded generation without site-packages; only a sealed
@@ -67,8 +80,9 @@ def launcher_activation_failure(root: Path) -> str | None:
     return None
 
 
-def definition_launcher_failure(definition: str, *, system: bool = False,
-                                run_as_user: str | None = None) -> tuple[Path, str] | None:
+def definition_launcher_failure(
+    definition: str, *, system: bool = False, run_as_user: str | None = None
+) -> tuple[Path, str] | None:
     """``(root, reason)`` when the store launcher *definition* runs could not start, else ``None``."""
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
@@ -84,16 +98,23 @@ def definition_launcher_failure(definition: str, *, system: bool = False,
     return None if reason is None else (root, reason)
 
 
-def refuse_unbootable_launcher_write(definition: str, kind: str, *, system: bool = False,
-                                     run_as_user: str | None = None) -> bool:
+def refuse_unbootable_launcher_write(
+    definition: str, kind: str, *, system: bool = False, run_as_user: str | None = None
+) -> bool:
     """Refuse (with guidance) to write *definition* when the store launcher it runs cannot start."""
-    failure = definition_launcher_failure(definition, system=system, run_as_user=run_as_user)
+    failure = definition_launcher_failure(
+        definition, system=system, run_as_user=run_as_user
+    )
     if failure is None:
         return False
     root, reason = failure
-    print(f"✗ Not writing the gateway {kind}: its launcher {root / '.hermes' / 'bin' / 'hermes'} "
-          f"would exit at start ({reason}).")
+    print(
+        f"✗ Not writing the gateway {kind}: its launcher {root / '.hermes' / 'bin' / 'hermes'} "
+        f"would exit at start ({reason})."
+    )
     print("  The installed service definition, if any, is left unchanged.")
-    print("  Run `hermes pm repair` for this install, or rerun this command with the install's own "
-          "`hermes` (the one your service already runs), then retry.")
+    print(
+        "  Run `hermes pm repair` for this install, or rerun this command with the install's own "
+        "`hermes` (the one your service already runs), then retry."
+    )
     return True

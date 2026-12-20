@@ -1,4 +1,5 @@
 """Read-only verification at the Windows Desktop handoff receipt boundary."""
+
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -23,17 +24,28 @@ def _verify_packaged_entry(resources: Path) -> None:
     archive = resources / "app.asar"
     try:
         with archive.open("rb") as stream:
-            size, header_size, payload_size, json_size = struct.unpack("<4I", stream.read(16))
-            if (size != 4 or header_size != payload_size + 4
-                    or payload_size != 4 + ((json_size + 3) // 4) * 4
-                    or not 0 < json_size <= 64 * 1024 * 1024
-                    or 8 + header_size > archive.stat().st_size):
+            size, header_size, payload_size, json_size = struct.unpack(
+                "<4I", stream.read(16)
+            )
+            if (
+                size != 4
+                or header_size != payload_size + 4
+                or payload_size != 4 + ((json_size + 3) // 4) * 4
+                or not 0 < json_size <= 64 * 1024 * 1024
+                or 8 + header_size > archive.stat().st_size
+            ):
                 raise ValueError("invalid ASAR header")
             header = json.loads(stream.read(json_size))
 
             def read_member(name: str) -> bytes:
                 path = PurePosixPath(name)
-                if not name or path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name:
+                if (
+                    not name
+                    or path.is_absolute()
+                    or ".." in path.parts
+                    or "\\" in name
+                    or ":" in name
+                ):
                     raise ValueError("invalid ASAR entry path")
                 node = header
                 for part in path.parts:
@@ -45,7 +57,10 @@ def _verify_packaged_entry(resources: Path) -> None:
                     data = (resources / "app.asar.unpacked" / path).read_bytes()
                 else:
                     offset = int(node["offset"])
-                    if offset < 0 or 8 + header_size + offset + length > archive.stat().st_size:
+                    if (
+                        offset < 0
+                        or 8 + header_size + offset + length > archive.stat().st_size
+                    ):
                         raise ValueError(f"truncated ASAR entry: {name}")
                     stream.seek(8 + header_size + offset)
                     data = stream.read(length)
@@ -56,18 +71,24 @@ def _verify_packaged_entry(resources: Path) -> None:
             package = json.loads(read_member("package.json"))
             read_member(package["main"]).decode("utf-8")
     except (OSError, ValueError, KeyError, TypeError, struct.error) as exc:
-        raise RuntimeError(f"The updated Desktop archive or main entry is invalid: {exc}") from exc
+        raise RuntimeError(
+            f"The updated Desktop archive or main entry is invalid: {exc}"
+        ) from exc
 
     index = resources / "app.asar.unpacked" / "dist" / "index.html"
     try:
         html = index.read_text(encoding="utf-8-sig")
-        if not any(_MODULE_TAG.search(match.group(0))
-                   and match.group(0).lower().startswith("<script")
-                   and not re.match(r"^[a-z]+:|^//", match.group(1), re.IGNORECASE)
-                   for match in _HTML_TAG_WITH_URL.finditer(html)):
+        if not any(
+            _MODULE_TAG.search(match.group(0))
+            and match.group(0).lower().startswith("<script")
+            and not re.match(r"^[a-z]+:|^//", match.group(1), re.IGNORECASE)
+            for match in _HTML_TAG_WITH_URL.finditer(html)
+        ):
             raise ValueError("renderer has no local module entry")
     except (OSError, ValueError) as exc:
-        raise RuntimeError(f"The updated Desktop renderer entry is invalid: {exc}") from exc
+        raise RuntimeError(
+            f"The updated Desktop renderer entry is invalid: {exc}"
+        ) from exc
 
 
 def checkout_root() -> Path:
@@ -112,7 +133,9 @@ def verify_windows_desktop_update(project_root: Path | None = None) -> None:
         raise RuntimeError(f"The updated Desktop executable is invalid: {error}")
     _verify_packaged_entry(executable.parent / "resources")
     if _desktop_build_needed(desktop, project_root, source_mode=False):
-        raise RuntimeError("The updated Desktop build is stale, unstamped, or incomplete")
+        raise RuntimeError(
+            "The updated Desktop build is stale, unstamped, or incomplete"
+        )
 
 
 if __name__ == "__main__":

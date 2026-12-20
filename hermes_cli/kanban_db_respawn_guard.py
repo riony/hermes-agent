@@ -46,7 +46,10 @@ _RESPAWN_GUARD_PR_URL_RE = re.compile(
 
 
 def check_respawn_guard(
-    conn: sqlite3.Connection, task_id: str, *, lane: str = "ready",
+    conn: sqlite3.Connection,
+    task_id: str,
+    *,
+    lane: str = "ready",
 ) -> Optional[str]:
     """Return a guard reason if ``task_id`` should NOT be re-spawned, else None.
 
@@ -90,8 +93,11 @@ def check_respawn_guard(
         "ORDER BY ended_at DESC, id DESC LIMIT 1",  # runs end on whole seconds: the later insert wins a tie
         (task_id,),
     ).fetchone()
-    infrastructure = (latest_run is not None and latest_run["outcome"] == "spawn_failed"
-                      and bool(_kb._json_dict(latest_run["metadata"]).get("infrastructure")))
+    infrastructure = (
+        latest_run is not None
+        and latest_run["outcome"] == "spawn_failed"
+        and bool(_kb._json_dict(latest_run["metadata"]).get("infrastructure"))
+    )
     ended_at = _kb._to_epoch(latest_run["ended_at"]) if infrastructure else None
     if rl_cooldown > 0 and ended_at is not None and (now - ended_at) < rl_cooldown:
         return "infrastructure_cooldown"
@@ -124,7 +130,12 @@ def check_respawn_guard(
     #    as ``claude auth status`` (#117097).
     err = _blocker_evidence(row["last_failure_error"], latest_run)
     latest_outcome = latest_run["outcome"] if latest_run is not None else None
-    if err and latest_outcome != "crashed" and not infrastructure and _RESPAWN_BLOCKER_RE.search(err):
+    if (
+        err
+        and latest_outcome != "crashed"
+        and not infrastructure
+        and _RESPAWN_BLOCKER_RE.search(err)
+    ):
         return "blocker_auth"
 
     # Review-lane spawns stop here: a recent completed run and a fresh PR URL
@@ -136,10 +147,28 @@ def check_respawn_guard(
     #    AFTER that success (done→ready drag, re-promotion, unblock, reclaim) is
     #    a deliberate "run it again" — otherwise a manual done→ready would sit
     #    silently held until the window elapses.
-    success = max((t for t, _ in _rows_since(
-        conn, "task_runs", task_id, now - _RESPAWN_GUARD_SUCCESS_WINDOW, "AND outcome = 'completed'")), default=None)
-    if success is not None and not any(_rows_since(
-            conn, "task_events", task_id, success, "AND kind IN ('status', 'promoted', 'unblocked', 'reclaimed')")):
+    success = max(
+        (
+            t
+            for t, _ in _rows_since(
+                conn,
+                "task_runs",
+                task_id,
+                now - _RESPAWN_GUARD_SUCCESS_WINDOW,
+                "AND outcome = 'completed'",
+            )
+        ),
+        default=None,
+    )
+    if success is not None and not any(
+        _rows_since(
+            conn,
+            "task_events",
+            task_id,
+            success,
+            "AND kind IN ('status', 'promoted', 'unblocked', 'reclaimed')",
+        )
+    ):
         return "recent_success"
 
     # 4. GitHub PR URL in a recent comment — prior worker already opened a PR.
@@ -148,21 +177,43 @@ def check_respawn_guard(
     #    now work on THAT PR — a closer or the implementer finishing it, not a
     #    duplicate implementation (#111910). A crash/reclaim is not a handoff,
     #    so the worker that opened the PR is still not re-spawned against it.
-    pr_times = [t for t, c in _rows_since(conn, "task_comments", task_id, now - _RESPAWN_GUARD_PR_WINDOW,
-                                          cols=", body", unreadable=now)  # duplicate-PR risk: fail closed
-                if _RESPAWN_GUARD_PR_URL_RE.search(_kb._lossy_text(c["body"]) or "")]
+    pr_times = [
+        t
+        for t, c in _rows_since(
+            conn,
+            "task_comments",
+            task_id,
+            now - _RESPAWN_GUARD_PR_WINDOW,
+            cols=", body",
+            unreadable=now,
+        )  # duplicate-PR risk: fail closed
+        if _RESPAWN_GUARD_PR_URL_RE.search(_kb._lossy_text(c["body"]) or "")
+    ]
     if pr_times:
         # Strictly after: a same-second tie stays guarded (fail closed).
-        if any(_is_handoff_event(e["kind"], e["payload"]) for _, e in _rows_since(
-                conn, "task_events", task_id, max(pr_times),
-                "AND kind IN ('assigned', 'changes_requested', 'review_reopened')", cols=", kind, payload", strict=True)):
+        if any(
+            _is_handoff_event(e["kind"], e["payload"])
+            for _, e in _rows_since(
+                conn,
+                "task_events",
+                task_id,
+                max(pr_times),
+                "AND kind IN ('assigned', 'changes_requested', 'review_reopened')",
+                cols=", kind, payload",
+                strict=True,
+            )
+        ):
             return None
         return "active_pr"
 
     return None
 
 
-_GUARD_TIME_COLS = {"task_runs": "ended_at", "task_events": "created_at", "task_comments": "created_at"}
+_GUARD_TIME_COLS = {
+    "task_runs": "ended_at",
+    "task_events": "created_at",
+    "task_comments": "created_at",
+}
 
 # Failing outcomes whose ``_record_task_failure`` path stamps ``last_failure_error`` together
 # with closing the run: when such a run carries no text of its own, the stamp stands in for it.
@@ -181,11 +232,22 @@ def _blocker_evidence(stamp: Any, latest_run: Optional[sqlite3.Row]) -> Optional
         return _kb._lossy_text(stamp)
     if latest_run["error"] is not None:
         return _kb._lossy_text(latest_run["error"])
-    return _kb._lossy_text(stamp) if latest_run["outcome"] in _STAMPING_OUTCOMES else None
+    return (
+        _kb._lossy_text(stamp) if latest_run["outcome"] in _STAMPING_OUTCOMES else None
+    )
 
 
-def _rows_since(conn: sqlite3.Connection, table: str, task_id: str, since: int, where: str = "", *,
-                cols: str = "", strict: bool = False, unreadable: Optional[int] = None) -> Iterator[tuple[int, Any]]:
+def _rows_since(
+    conn: sqlite3.Connection,
+    table: str,
+    task_id: str,
+    since: int,
+    where: str = "",
+    *,
+    cols: str = "",
+    strict: bool = False,
+    unreadable: Optional[int] = None,
+) -> Iterator[tuple[int, Any]]:
     """``(epoch, row)`` for ``task_id``'s ``table`` rows timed at/after ``since`` (after, if ``strict``).
     SQLite sorts TEXT above every INTEGER, so the indexed range also returns every text stamp (written
     outside the mutators, #97455); those are decided on their parsed epoch. An unreadable time is

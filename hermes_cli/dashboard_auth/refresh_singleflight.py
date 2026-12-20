@@ -10,6 +10,7 @@ native bearer route (``routes.auth_native_refresh``) share this one flight table
 A provider hint only orders discovery: it must neither split one rotating credential's lock
 nor let an unrelated provider reuse its result. Raw refresh tokens are never keys.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -19,8 +20,15 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from hermes_cli.dashboard_auth.base import DashboardAuthProvider, RefreshExpiredError, Session
-from hermes_cli.dashboard_auth.request_utils import keyed_identity, scan_session_providers
+from hermes_cli.dashboard_auth.base import (
+    DashboardAuthProvider,
+    RefreshExpiredError,
+    Session,
+)
+from hermes_cli.dashboard_auth.request_utils import (
+    keyed_identity,
+    scan_session_providers,
+)
 
 # The success TTL covers the window between the winning response and the siblings' arrival
 # (a laptop waking from sleep can deliver its burst over many seconds); the failure TTL only
@@ -41,7 +49,9 @@ class _Flight:
 
 # Hold the provider itself while caching: replacement (including same-name scoped
 # registrations) invalidates identity, and Python cannot recycle its id under a live entry.
-_cache: dict[tuple[int, bytes], tuple[float, DashboardAuthProvider, Session | None]] = {}
+_cache: dict[
+    tuple[int, bytes], tuple[float, DashboardAuthProvider, Session | None]
+] = {}
 _flights: dict[tuple[int, bytes], _Flight] = {}
 
 
@@ -60,7 +70,11 @@ def forget(refresh_token: str) -> None:
         while changed:
             changed = False
             for key, (_, _, session) in list(_cache.items()):
-                issued = _digest(session.refresh_token) if session and session.refresh_token else None
+                issued = (
+                    _digest(session.refresh_token)
+                    if session and session.refresh_token
+                    else None
+                )
                 if key[1] in linked or issued in linked:
                     del _cache[key]
                     linked.update(d for d in (key[1], issued) if d)
@@ -101,8 +115,14 @@ def _refresh_provider(provider: DashboardAuthProvider, token: str) -> Session | 
             # ProviderError and unexpected execution failures are deliberately not cached.
             with _guard:
                 now = time.monotonic()
-                if generation == flight.generation and (session is None or provider.refresh_reuse_detection):
-                    _cache[key] = (now + (_SUCCESS_TTL if session is not None else _FAILURE_TTL), provider, session)
+                if generation == flight.generation and (
+                    session is None or provider.refresh_reuse_detection
+                ):
+                    _cache[key] = (
+                        now + (_SUCCESS_TTL if session is not None else _FAILURE_TTL),
+                        provider,
+                        session,
+                    )
                 _prune(now)
             return session
     finally:
@@ -113,7 +133,11 @@ def _refresh_provider(provider: DashboardAuthProvider, token: str) -> Session | 
 
 
 def refresh_session_coalesced(
-    token: str, provider_hint: str, *, phase: str, log: logging.Logger,
+    token: str,
+    provider_hint: str,
+    *,
+    phase: str,
+    log: logging.Logger,
     on_rejected: Optional[Callable[[str], None]] = None,
     on_unreachable: Optional[Callable[[str], None]] = None,
 ) -> Optional[tuple[Session, str]]:
@@ -125,6 +149,7 @@ def refresh_session_coalesced(
     (``scan_session_providers`` semantics, so callers keep their 503-not-relogin handling).
     Synchronous and network-bound: async callers run it in a threadpool.
     """
+
     def _call(entry):
         session = _refresh_provider(entry.provider, token)
         if session is None:
@@ -135,4 +160,5 @@ def refresh_session_coalesced(
         return keyed_identity(session, entry.name), entry.name
 
     return scan_session_providers(
-        provider_hint, _call, phase=phase, log=log, on_unreachable=on_unreachable)
+        provider_hint, _call, phase=phase, log=log, on_unreachable=on_unreachable
+    )

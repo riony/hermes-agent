@@ -14,6 +14,7 @@ An explicit timeout is hard. That covers ``hermes gateway ensure/attach --timeou
 under its own outer timer) and the Ink TUI bootstrap; the adaptive wait serves the in-process clients
 (``hermes -z``, ``chat -q``, cron, kanban workers, ACP).
 """
+
 from __future__ import annotations
 
 import math
@@ -40,8 +41,11 @@ def _starting_owner_pid(homes, child) -> int | None:
     gateway of that home), else the child this call spawned. Never a bare lock record, which a
     backup or restore holding the home also writes."""
     from gateway.status import get_running_pid
+
     for home in dict.fromkeys(homes):
-        if (pid := get_running_pid(Path(home) / "gateway.pid", cleanup_stale=False)) is not None:
+        if (
+            pid := get_running_pid(Path(home) / "gateway.pid", cleanup_stale=False)
+        ) is not None:
             return pid
     return getattr(child, "pid", None)
 
@@ -51,7 +55,10 @@ def _cpu_seconds(pid: int) -> float | None:
 
     try:
         times = psutil.Process(pid).cpu_times()
-    except (psutil.Error, OSError):  # gone, or another user's (AccessDenied): no progress evidence
+    except (
+        psutil.Error,
+        OSError,
+    ):  # gone, or another user's (AccessDenied): no progress evidence
         return None
     return times.user + times.system
 
@@ -68,7 +75,9 @@ class StartRunway:
         now = time.monotonic()
         self.deadline = now + timeout
         self._cap = now + max(timeout, MAX_ADAPTIVE_TIMEOUT)
-        self._window: tuple[int, float, float] | None = None  # (owner pid, when, cpu) at window start
+        self._window: tuple[int, float, float] | None = (
+            None  # (owner pid, when, cpu) at window start
+        )
         self._sampled = 0.0
 
     def extend(self, homes, child) -> float:
@@ -85,7 +94,9 @@ class StartRunway:
         cpu = _cpu_seconds(pid) if pid is not None else None
         if pid is None or cpu is None or self._window is None or self._window[0] != pid:
             # No reading, or a new owner: open a fresh window and claim nothing yet.
-            self._window = (pid, now, cpu) if pid is not None and cpu is not None else None
+            self._window = (
+                (pid, now, cpu) if pid is not None and cpu is not None else None
+            )
         elif now - self._window[1] >= PROGRESS_WINDOW_S:
             if cpu - self._window[2] >= _MIN_CPU_PER_WINDOW_S:
                 self.deadline = min(self._cap, max(self.deadline, now + _LEAD_S))

@@ -7,8 +7,13 @@ flow calls instead of re-implementing core's config rules.
 from __future__ import annotations
 
 
-def persist_model_selection(model: str, provider: str, *, base_url: str | None = None,
-                            api_mode: str | None = None) -> dict:
+def persist_model_selection(
+    model: str,
+    provider: str,
+    *,
+    base_url: str | None = None,
+    api_mode: str | None = None,
+) -> dict:
     """Save *model* on *provider* as the default: writes the ``model:`` section (``provider``, then
     ``base_url`` and ``api_mode`` when given), scrubs inline endpoint credentials from it, saves
     config.yaml and deactivates the previously active OAuth provider. Returns the saved section."""

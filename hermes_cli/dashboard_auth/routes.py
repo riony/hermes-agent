@@ -17,6 +17,7 @@ allowlists the public ones.
                                 token-validated synthetic loopback identity)
   POST /api/auth/ws-ticket     single-use WS upgrade ticket (auth-required)
 """
+
 from __future__ import annotations
 
 import logging
@@ -33,22 +34,52 @@ from starlette.concurrency import run_in_threadpool
 
 from hermes_cli import webapp_sign_in
 from hermes_cli.dashboard_auth import (
-    completed_callbacks, get_provider, list_session_providers, native_flow)
+    completed_callbacks,
+    get_provider,
+    list_session_providers,
+    native_flow,
+)
 from hermes_cli.dashboard_auth import prefix as _prefix_mod
 from hermes_cli.dashboard_auth.audit import AuditEvent, audit_log
 from hermes_cli.dashboard_auth.base import (
-    InvalidCodeError, InvalidCredentialsError, ProviderError, Session)
+    InvalidCodeError,
+    InvalidCredentialsError,
+    ProviderError,
+    Session,
+)
 from hermes_cli.dashboard_auth.cookies import (
-    clear_pkce_cookie, clear_session_cookies, clear_sso_attempt_cookie, detect_https,
-    parse_pkce_payload, read_pkce_cookie, read_session_cookies, set_pkce_cookie,
-    set_session_cookies)
+    clear_pkce_cookie,
+    clear_session_cookies,
+    clear_sso_attempt_cookie,
+    detect_https,
+    parse_pkce_payload,
+    read_pkce_cookie,
+    read_session_cookies,
+    set_pkce_cookie,
+    set_session_cookies,
+)
 from hermes_cli.dashboard_auth.login_page import (
-    render_login_html, render_native_provider_choice_html, render_native_sign_in_done_html,
-    render_private_launch_html)
-from hermes_cli.dashboard_auth.refresh_singleflight import forget as forget_refresh, refresh_session_coalesced
-from hermes_cli.dashboard_auth.registry import ProviderEntry, list_interactive_entries, list_provider_entries
+    render_login_html,
+    render_native_provider_choice_html,
+    render_native_sign_in_done_html,
+    render_private_launch_html,
+)
+from hermes_cli.dashboard_auth.refresh_singleflight import (
+    forget as forget_refresh,
+    refresh_session_coalesced,
+)
+from hermes_cli.dashboard_auth.registry import (
+    ProviderEntry,
+    list_interactive_entries,
+    list_provider_entries,
+)
 from hermes_cli.dashboard_auth.request_utils import (
-    access_token_max_age, client_ip as _client_ip, is_safe_next_path, is_same_origin_path, keyed_identity)
+    access_token_max_age,
+    client_ip as _client_ip,
+    is_safe_next_path,
+    is_same_origin_path,
+    keyed_identity,
+)
 from hermes_cli.web_server_surface import private_launch, surface
 
 _log = logging.getLogger(__name__)
@@ -76,7 +107,9 @@ def _has_active_native_broker(request: Request) -> bool:
     return True
 
 
-def _refuse_private_launch_browser_login(request: Request, *, allow_native: bool = False) -> None:
+def _refuse_private_launch_browser_login(
+    request: Request, *, allow_native: bool = False
+) -> None:
     """Refuse browser cookie sign-in on a loopback Webapp: launch links are the only way in.
 
     Cookies on ``127.0.0.1`` are shared across ports (RFC 6265 §8.5), so a loopback Webapp never
@@ -129,7 +162,9 @@ def _browser_hostname(request: Request) -> str:
     Host, like the agent router in front of Azure, keeps the browser's there), else ``Host``."""
     forwarded = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
     try:
-        return urlsplit(f"//{forwarded or request.headers.get('host', '')}").hostname or ""
+        return (
+            urlsplit(f"//{forwarded or request.headers.get('host', '')}").hostname or ""
+        )
     except ValueError:
         return ""
 
@@ -147,7 +182,9 @@ def _public_host_redirect(request: Request) -> RedirectResponse | None:
     if urlsplit(public_url).hostname == _browser_hostname(request):
         return None
     query = urlencode([*request.query_params.multi_items(), (_PUBLIC_HOST_HOP, "1")])
-    return RedirectResponse(url=f"{public_url}{request.url.path}?{query}", status_code=302)
+    return RedirectResponse(
+        url=f"{public_url}{request.url.path}?{query}", status_code=302
+    )
 
 
 def _provider_pkce_segments(cookie_payload: dict[str, str]) -> dict[str, str]:
@@ -165,47 +202,76 @@ def _validate_post_login_target(raw: str) -> str:
 
 
 def _set_pkce(resp, request: Request, payload: dict[str, str]) -> None:
-    set_pkce_cookie(resp, payload=payload, use_https=detect_https(request), prefix=_prefix(request),
-                    gateway=webapp_sign_in.cookie_gateway(request))
+    set_pkce_cookie(
+        resp,
+        payload=payload,
+        use_https=detect_https(request),
+        prefix=_prefix(request),
+        gateway=webapp_sign_in.cookie_gateway(request),
+    )
 
 
 def _clear_pkce(resp, request: Request) -> None:
-    clear_pkce_cookie(resp, use_https=detect_https(request), prefix=_prefix(request),
-                      gateway=webapp_sign_in.cookie_gateway(request))
+    clear_pkce_cookie(
+        resp,
+        use_https=detect_https(request),
+        prefix=_prefix(request),
+        gateway=webapp_sign_in.cookie_gateway(request),
+    )
 
 
 def _set_session(resp, request: Request, session: Session) -> None:
     if private_launch(request.app.state):
         raise _http(403, _PRIVATE_LAUNCH_LOGIN_DETAIL)
     set_session_cookies(
-        resp, access_token=session.access_token, refresh_token=session.refresh_token,
-        access_token_expires_in=access_token_max_age(session), use_https=detect_https(request),
-        prefix=_prefix(request), provider=session.provider, gateway=webapp_sign_in.cookie_gateway(request))
+        resp,
+        access_token=session.access_token,
+        refresh_token=session.refresh_token,
+        access_token_expires_in=access_token_max_age(session),
+        use_https=detect_https(request),
+        prefix=_prefix(request),
+        provider=session.provider,
+        gateway=webapp_sign_in.cookie_gateway(request),
+    )
     webapp_sign_in.bind(resp, request)
 
 
 def _bearer_payload(session: Session) -> dict[str, Any]:
     """JSON body for the native token/refresh endpoints (tokens in body, no cookie)."""
     return {
-        "access_token": session.access_token, "refresh_token": session.refresh_token,
-        "token_type": "Bearer", "expires_at": session.expires_at,
-        "provider": session.provider, "user_id": session.user_id}
+        "access_token": session.access_token,
+        "refresh_token": session.refresh_token,
+        "token_type": "Bearer",
+        "expires_at": session.expires_at,
+        "provider": session.provider,
+        "user_id": session.user_id,
+    }
 
 
 def _finish_native_login(
-    request: Request, *, broker_state: str, session: Session, provider: str) -> str:
+    request: Request, *, broker_state: str, session: Session, provider: str
+) -> str:
     """Mint the one-time loopback code and return the desktop's ``redirect_uri?code=…&state=…``.
     No session cookies on the native path — the desktop redeems at ``/auth/native/token``."""
     try:
         pending = native_flow.get_pending(broker_state)
         gw_code = native_flow.complete_pending(broker_state, session=session)
     except native_flow.NativeFlowError:
-        _audit(request, AuditEvent.NATIVE_TOKEN_FAILURE, provider=provider,
-               reason="pending_not_found")
+        _audit(
+            request,
+            AuditEvent.NATIVE_TOKEN_FAILURE,
+            provider=provider,
+            reason="pending_not_found",
+        )
         raise _http(400, _NATIVE_EXPIRED_DETAIL)
     sep = "&" if "?" in pending.redirect_uri else "?"
-    query = urlencode({'code': gw_code, 'state': pending.client_state})
-    _audit(request, AuditEvent.NATIVE_CODE_ISSUED, provider=provider, user_id=session.user_id)
+    query = urlencode({"code": gw_code, "state": pending.client_state})
+    _audit(
+        request,
+        AuditEvent.NATIVE_CODE_ISSUED,
+        provider=provider,
+        user_id=session.user_id,
+    )
     return f"{pending.redirect_uri}{sep}{query}"
 
 
@@ -214,8 +280,14 @@ def _login_failure(request: Request, provider: str, reason: str, **extra) -> Non
 
 
 def _login_success(request: Request, session: Session, provider: str) -> None:
-    _audit(request, AuditEvent.LOGIN_SUCCESS, provider=provider, user_id=session.user_id,
-           email=session.email, org_id=session.org_id)
+    _audit(
+        request,
+        AuditEvent.LOGIN_SUCCESS,
+        provider=provider,
+        user_id=session.user_id,
+        email=session.email,
+        org_id=session.org_id,
+    )
 
 
 def _externalize_post_login_target(target: str, prefix: str) -> str:
@@ -237,15 +309,22 @@ def _externalize_post_login_target(target: str, prefix: str) -> str:
     return composed if is_same_origin_path(composed) else target
 
 
-def _complete_login(request: Request, provider: str, session: Session, *, broker_state: str,
-                    next_raw: str) -> tuple:
+def _complete_login(
+    request: Request,
+    provider: str,
+    session: Session,
+    *,
+    broker_state: str,
+    next_raw: str,
+) -> tuple:
     """Shared tail of the callback + password routes after credentials verified: audit success,
     then either the native loopback redirect (no cookies) or the landing path. Returns
     ``(target_url, native)``."""
     _login_success(request, session, provider)
     if broker_state:
         return _finish_native_login(
-            request, broker_state=broker_state, session=session, provider=provider), True
+            request, broker_state=broker_state, session=session, provider=provider
+        ), True
     landing = _validate_post_login_target(next_raw) or "/"
     return _externalize_post_login_target(landing, _prefix(request)), False
 
@@ -256,7 +335,9 @@ def _complete_login(request: Request, provider: str, session: Session, *, broker
 _HERMES_PKCE_FIELDS = frozenset({"provider", "next", "broker"})
 
 
-def _start_upstream_login(request: Request, name: str, p, *, audit_failure: bool, extra_pkce: dict[str, str]):
+def _start_upstream_login(
+    request: Request, name: str, p, *, audit_failure: bool, extra_pkce: dict[str, str]
+):
     """Run ``start_login`` and 302 to the IDP with the PKCE cookie set. That cookie is the only
     server-controlled channel surviving the round trip (IDPs echo back only code+state), so it
     carries the provider's registry key *name* plus ``extra_pkce``, over whatever the provider's
@@ -268,8 +349,11 @@ def _start_upstream_login(request: Request, name: str, p, *, audit_failure: bool
             _login_failure(request, name, "provider_unreachable")
         raise _http(503, f"Provider unreachable: {e}")
     resp = RedirectResponse(url=ls.redirect_url, status_code=302)
-    pkce = {key: value for key, value in _provider_pkce_segments(ls.cookie_payload).items()
-            if key not in _HERMES_PKCE_FIELDS}
+    pkce = {
+        key: value
+        for key, value in _provider_pkce_segments(ls.cookie_payload).items()
+        if key not in _HERMES_PKCE_FIELDS
+    }
     pkce["provider"] = name
     pkce.update(extra_pkce)
     _set_pkce(resp, request, pkce)
@@ -278,14 +362,19 @@ def _start_upstream_login(request: Request, name: str, p, *, audit_failure: bool
 
 # --- Public: login page + provider list ------------------------------------
 
+
 @router.get("/login", name="login_page")
 async def login_page(request: Request) -> HTMLResponse:
     if private_launch(request.app.state) and not _has_active_native_broker(request):
-        return HTMLResponse(render_private_launch_html(surface(request.app.state)), headers=_NO_STORE)
+        return HTMLResponse(
+            render_private_launch_html(surface(request.app.state)), headers=_NO_STORE
+        )
     # ``next=`` is set by the gate's redirect but /login is reachable directly.
     next_path = _validate_post_login_target(request.query_params.get("next", ""))
     return HTMLResponse(
-        render_login_html(next_path=next_path, prefix=_prefix(request)), headers=_NO_STORE)
+        render_login_html(next_path=next_path, prefix=_prefix(request)),
+        headers=_NO_STORE,
+    )
 
 
 @router.get("/api/auth/providers", name="auth_providers")
@@ -300,13 +389,20 @@ async def api_auth_providers(request: Request = None) -> Any:  # type: ignore[as
     if not list_session_providers():
         return JSONResponse({"detail": "no auth providers registered"}, status_code=503)
     # Named by registry key: a provider's ``name`` read now may differ from the one it registered under.
-    return {"providers": [
-        {"name": name, "display_name": p.display_name,
-         "supports_password": bool(getattr(p, "supports_password", False))}
-        for name, p in list_interactive_entries()]}
+    return {
+        "providers": [
+            {
+                "name": name,
+                "display_name": p.display_name,
+                "supports_password": bool(getattr(p, "supports_password", False)),
+            }
+            for name, p in list_interactive_entries()
+        ]
+    }
 
 
 # --- Public: OAuth round trip ----------------------------------------------
+
 
 @router.get("/auth/login", name="auth_login")
 async def auth_login(request: Request, provider: str, next: str = ""):
@@ -329,7 +425,12 @@ async def auth_login(request: Request, provider: str, next: str = ""):
             login_url = f"{login_url}?next={quote(safe_next, safe='')}"
         return RedirectResponse(url=login_url, status_code=302)
     resp = _start_upstream_login(
-        request, provider, p, audit_failure=True, extra_pkce={"next": safe_next} if safe_next else {})
+        request,
+        provider,
+        p,
+        audit_failure=True,
+        extra_pkce={"next": safe_next} if safe_next else {},
+    )
     _audit(request, AuditEvent.LOGIN_START, provider=provider)
     return resp
 
@@ -362,14 +463,19 @@ def _validate_loopback_redirect_uri(raw: str) -> str:
     except ValueError:
         raise _http(400, "native redirect_uri must use a canonical loopback URL")
     if parsed.scheme != "http":
-        raise _http(400, "native redirect_uri must be http:// on the loopback interface")
+        raise _http(
+            400, "native redirect_uri must be http:// on the loopback interface"
+        )
     if "#" in raw:
         raise _http(400, "native redirect_uri must not contain a fragment")
     if parsed.username is not None or parsed.password is not None:
         raise _http(400, "native redirect_uri must not contain userinfo")
     canonical_host = _LOOPBACK_NETLOC_HOSTS.get(hostname)
     if canonical_host is None:
-        raise _http(400, "native redirect_uri host must be a loopback IP literal (127.0.0.1 / ::1)")
+        raise _http(
+            400,
+            "native redirect_uri host must be a loopback IP literal (127.0.0.1 / ::1)",
+        )
     canonical_netloc = canonical_host + (f":{port}" if port is not None else "")
     if parsed.netloc != canonical_netloc:
         raise _http(400, "native redirect_uri must use a canonical loopback authority")
@@ -390,8 +496,13 @@ def _select_native_provider(provider: str) -> Optional[ProviderEntry]:
 
 @router.get("/auth/native/authorize", name="auth_native_authorize")
 async def auth_native_authorize(
-    request: Request, provider: str = "", code_challenge: str = "",
-    code_challenge_method: str = "", redirect_uri: str = "", state: str = ""):
+    request: Request,
+    provider: str = "",
+    code_challenge: str = "",
+    code_challenge_method: str = "",
+    redirect_uri: str = "",
+    state: str = "",
+):
     """Begin an RFC 8252 native-app login: stash a pending broker authorization keyed by an
     opaque ``broker_state`` riding in the gateway's own PKCE cookie (the desktop's
     challenge/state never touch it), then run the normal upstream round trip. Password providers
@@ -415,20 +526,28 @@ async def auth_native_authorize(
                     authorize_path=f"{_prefix(request)}/auth/native/authorize",
                     code_challenge=code_challenge,
                     code_challenge_method=code_challenge_method,
-                    redirect_uri=redirect_uri, state=state,
-                    prefix=_prefix(request)),
-                headers=_NO_STORE)
+                    redirect_uri=redirect_uri,
+                    state=state,
+                    prefix=_prefix(request),
+                ),
+                headers=_NO_STORE,
+            )
     if selected is None:
         raise _http(404, f"Unknown provider: {provider!r}")
     name, p = selected
-    if not getattr(p, "supports_session", True) or not getattr(p, "interactive_login", True):
+    if not getattr(p, "supports_session", True) or not getattr(
+        p, "interactive_login", True
+    ):
         # Checked BEFORE register_pending: a provisioned-credential provider (session-token)
         # has only a start_login stub, so it must never reach the upstream round trip.
         raise _http(400, f"Provider does not support native login: {name!r}")
     try:
         broker_state = native_flow.register_pending(
-            code_challenge=code_challenge, redirect_uri=redirect_uri, client_state=state,
-            client_ip=_client_ip(request))
+            code_challenge=code_challenge,
+            redirect_uri=redirect_uri,
+            client_state=state,
+            client_ip=_client_ip(request),
+        )
     except native_flow.NativeFlowError as e:
         raise _http(503, str(e))
     if getattr(p, "supports_password", False):
@@ -437,7 +556,8 @@ async def auth_native_authorize(
         _set_pkce(resp, request, {"provider": name, "broker": broker_state})
         return resp
     resp = _start_upstream_login(
-        request, name, p, audit_failure=False, extra_pkce={"broker": broker_state})
+        request, name, p, audit_failure=False, extra_pkce={"broker": broker_state}
+    )
     _audit(request, AuditEvent.NATIVE_AUTHORIZE_START, provider=name)
     return resp
 
@@ -452,7 +572,9 @@ def _repeated_callback(request: Request, state: str):
     done = completed_callbacks.completed(state) if state else None
     if done is None:
         return None
-    _log.info("dashboard-auth: repeated /auth/callback for a completed sign-in; not redeemed again")
+    _log.info(
+        "dashboard-auth: repeated /auth/callback for a completed sign-in; not redeemed again"
+    )
     if done.native:
         resp = HTMLResponse(render_native_sign_in_done_html(), headers=_NO_STORE)
     else:
@@ -466,8 +588,12 @@ def _repeated_callback(request: Request, state: str):
 
 @router.get("/auth/callback", name="auth_callback")
 async def auth_callback(
-    request: Request, code: str = "", state: str = "", error: str = "",
-    error_description: str = ""):
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    error_description: str = "",
+):
     if (repeat := _repeated_callback(request, state)) is not None:
         return repeat
     _refuse_private_launch_browser_login(request, allow_native=True)
@@ -489,9 +615,15 @@ async def auth_callback(
         _login_failure(request, provider_name, "state_mismatch")
         raise _http(400, "OAuth state mismatch (CSRF check failed)")
     try:
-        session = keyed_identity(p.complete_login(
-            code=code, state=state, code_verifier=parts.get("verifier", ""),
-            redirect_uri=_redirect_uri(request)), provider_name)
+        session = keyed_identity(
+            p.complete_login(
+                code=code,
+                state=state,
+                code_verifier=parts.get("verifier", ""),
+                redirect_uri=_redirect_uri(request),
+            ),
+            provider_name,
+        )
     except InvalidCodeError as e:
         _login_failure(request, provider_name, "invalid_code")
         raise _http(400, f"Invalid code: {e}")
@@ -499,15 +631,26 @@ async def auth_callback(
         _login_failure(request, provider_name, "provider_unreachable")
         raise _http(503, f"Provider unreachable: {e}")
     target, native = _complete_login(
-        request, provider_name, session, broker_state=parts.get("broker", ""),
-        next_raw=parts.get("next", ""))
+        request,
+        provider_name,
+        session,
+        broker_state=parts.get("broker", ""),
+        next_raw=parts.get("next", ""),
+    )
     resp = RedirectResponse(url=target, status_code=302)
     if not native:
         _set_session(resp, request, session)
     _clear_pkce(resp, request)
     # Clear the one-shot auto-SSO loop-guard so it never suppresses a future silent attempt.
-    clear_sso_attempt_cookie(resp, prefix=_prefix(request), gateway=webapp_sign_in.cookie_gateway(request))
-    completed_callbacks.record(state, completed_callbacks.CompletedSignIn(native=native, landing="" if native else target))
+    clear_sso_attempt_cookie(
+        resp, prefix=_prefix(request), gateway=webapp_sign_in.cookie_gateway(request)
+    )
+    completed_callbacks.record(
+        state,
+        completed_callbacks.CompletedSignIn(
+            native=native, landing="" if native else target
+        ),
+    )
     return resp
 
 
@@ -601,13 +744,22 @@ async def auth_password_login(request: Request, body: _PasswordLoginBody):
     pkce_parts = parse_pkce_payload(pkce_raw) if pkce_raw else {}
     broker_state = pkce_parts.get("broker", "")
     if broker_state and pkce_parts.get("provider", "") != body.provider:
-        _audit(request, AuditEvent.NATIVE_TOKEN_FAILURE, provider=body.provider,
-               reason="provider_mismatch")
-        raise _http(400, "This native sign-in was started for a different provider; "
-                         "use that provider's form or restart sign-in.")
+        _audit(
+            request,
+            AuditEvent.NATIVE_TOKEN_FAILURE,
+            provider=body.provider,
+            reason="provider_mismatch",
+        )
+        raise _http(
+            400,
+            "This native sign-in was started for a different provider; "
+            "use that provider's form or restart sign-in.",
+        )
     try:
         session = keyed_identity(
-            p.complete_password_login(username=body.username, password=body.password), body.provider)
+            p.complete_password_login(username=body.username, password=body.password),
+            body.provider,
+        )
     except InvalidCredentialsError:
         _login_failure(request, body.provider, "invalid_credentials")
         raise _http(401, "Invalid credentials")
@@ -618,7 +770,8 @@ async def auth_password_login(request: Request, body: _PasswordLoginBody):
         _login_failure(request, body.provider, "provider_unreachable")
         raise _http(503, f"Provider unreachable: {e}")
     target, native = _complete_login(
-        request, body.provider, session, broker_state=broker_state, next_raw=body.next)
+        request, body.provider, session, broker_state=broker_state, next_raw=body.next
+    )
     resp = JSONResponse({"ok": True, "next": target})
     if native:
         _clear_pkce(resp, request)
@@ -645,16 +798,23 @@ async def auth_logout(request: Request):
         # in flight is barred from caching, and a cached rotation of this login is dropped.
         forget_refresh(rt)
     sess = getattr(request.state, "session", None)
-    _audit(request, AuditEvent.LOGOUT, provider=(sess.provider if sess else "unknown"),
-           user_id=(sess.user_id if sess else ""))
+    _audit(
+        request,
+        AuditEvent.LOGOUT,
+        provider=(sess.provider if sess else "unknown"),
+        user_id=(sess.user_id if sess else ""),
+    )
     prefix = _prefix(request)
     resp = RedirectResponse(url=f"{prefix}/login", status_code=302)
-    clear_session_cookies(resp, prefix=prefix, gateway=webapp_sign_in.cookie_gateway(request))
+    clear_session_cookies(
+        resp, prefix=prefix, gateway=webapp_sign_in.cookie_gateway(request)
+    )
     _clear_pkce(resp, request)
     return resp
 
 
 # --- Auth-required: identity probe + WS ticket for the SPA -----------------
+
 
 def _require_session(request: Request):
     sess = getattr(request.state, "session", None)
@@ -691,8 +851,13 @@ async def api_auth_me(request: Request):
             "expires_at": 0,
         }
     return {
-        "user_id": sess.user_id, "email": sess.email, "display_name": sess.display_name,
-        "org_id": sess.org_id, "provider": sess.provider, "expires_at": sess.expires_at}
+        "user_id": sess.user_id,
+        "email": sess.email,
+        "display_name": sess.display_name,
+        "org_id": sess.org_id,
+        "provider": sess.provider,
+        "expires_at": sess.expires_at,
+    }
 
 
 @router.post("/api/auth/ws-ticket", name="auth_ws_ticket")
@@ -701,16 +866,27 @@ async def api_auth_ws_ticket(request: Request):
     ``Authorization`` on the upgrade); one ticket per WS."""
     sess = _require_session(request)
     from hermes_cli.dashboard_auth.ws_tickets import TTL_SECONDS, mint_ticket
+
     # On the gateway's Webapp the ticket carries the login's sign-in binding, so the socket it opens
     # closes at sign-out (``hermes_cli.webapp_sign_in``).
     signed_in = webapp_sign_in.sign_in_of(request)
-    ticket = mint_ticket(user_id=sess.user_id, provider=sess.provider, issuer=sess.issuer,
-                         extra={"sign_in": signed_in} if signed_in else None)
-    _audit(request, AuditEvent.WS_TICKET_MINTED, provider=sess.provider, user_id=sess.user_id)
+    ticket = mint_ticket(
+        user_id=sess.user_id,
+        provider=sess.provider,
+        issuer=sess.issuer,
+        extra={"sign_in": signed_in} if signed_in else None,
+    )
+    _audit(
+        request,
+        AuditEvent.WS_TICKET_MINTED,
+        provider=sess.provider,
+        user_id=sess.user_id,
+    )
     return {"ticket": ticket, "ttl_seconds": TTL_SECONDS}
 
 
 # --- Public: RFC 8252 native-app token exchange + refresh ------------------
+
 
 class _NativeTokenBody(BaseModel):
     code: str
@@ -723,13 +899,19 @@ async def auth_native_token(request: Request, body: _NativeTokenBody):
     on every path (no verifier oracle, no replay); any failure is a generic 400. Tokens go in
     the JSON body; no cookie is set."""
     try:
-        session = native_flow.redeem_code(code=body.code, code_verifier=body.code_verifier)
+        session = native_flow.redeem_code(
+            code=body.code, code_verifier=body.code_verifier
+        )
     except native_flow.CodeInvalid:
         _audit(request, AuditEvent.NATIVE_TOKEN_FAILURE, reason="invalid_code_or_pkce")
         raise _http(400, "Invalid or expired authorization code.")
     webapp_sign_in.gave_native_app(request, session)
-    _audit(request, AuditEvent.NATIVE_TOKEN_SUCCESS, provider=session.provider,
-           user_id=session.user_id)
+    _audit(
+        request,
+        AuditEvent.NATIVE_TOKEN_SUCCESS,
+        provider=session.provider,
+        user_id=session.user_id,
+    )
     return _bearer_payload(session)
 
 
@@ -749,29 +931,51 @@ async def auth_native_refresh(request: Request, body: _NativeRefreshBody):
     if not webapp_sign_in.token_works_alone(request, body.refresh_token):
         _audit(request, AuditEvent.REFRESH_FAILURE, reason="not_a_native_sign_in")
         return JSONResponse(
-            {"error": "session_expired",
-             "detail": "Refresh token expired or invalid; start a new sign-in."}, status_code=401)
+            {
+                "error": "session_expired",
+                "detail": "Refresh token expired or invalid; start a new sign-in.",
+            },
+            status_code=401,
+        )
 
     def _audit_unreachable(name: str) -> None:
         # Same audit record the cookie gate writes (``middleware._attempt_refresh``): without it
         # an IdP outage on this route reached only agent.log and the audit trail showed nothing.
-        _audit(request, AuditEvent.REFRESH_FAILURE, provider=name, reason="provider_unreachable")
+        _audit(
+            request,
+            AuditEvent.REFRESH_FAILURE,
+            provider=name,
+            reason="provider_unreachable",
+        )
 
     try:
         # Off the event loop: the provider call is synchronous network I/O and a slow IdP
         # otherwise wedges every public endpoint (/api/status) behind it.
         refreshed = await run_in_threadpool(
-            refresh_session_coalesced, body.refresh_token, body.provider,
-            phase="native refresh", log=_log, on_unreachable=_audit_unreachable)
+            refresh_session_coalesced,
+            body.refresh_token,
+            body.provider,
+            phase="native refresh",
+            log=_log,
+            on_unreachable=_audit_unreachable,
+        )
     except ProviderError as e:
         raise _http(503, f"Auth provider {str(e)!r} unreachable")
     if refreshed is not None:
         session = refreshed[0]
         webapp_sign_in.gave_native_app(request, session)
-        _audit(request, AuditEvent.REFRESH_SUCCESS, provider=session.provider,
-               user_id=session.user_id)
+        _audit(
+            request,
+            AuditEvent.REFRESH_SUCCESS,
+            provider=session.provider,
+            user_id=session.user_id,
+        )
         return _bearer_payload(session)
     _audit(request, AuditEvent.REFRESH_FAILURE, reason="all_providers_rejected_rt")
     return JSONResponse(
-        {"error": "session_expired",
-         "detail": "Refresh token expired or invalid; start a new sign-in."}, status_code=401)
+        {
+            "error": "session_expired",
+            "detail": "Refresh token expired or invalid; start a new sign-in.",
+        },
+        status_code=401,
+    )

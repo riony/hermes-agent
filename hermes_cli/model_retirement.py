@@ -4,6 +4,7 @@ Static on purpose: the guidance has to work when the configured model can no lon
 Nothing here edits config or picks a replacement for the user; a replacement is only suggested,
 because availability depends on the account's plan and client.
 """
+
 from __future__ import annotations
 
 import sys
@@ -34,14 +35,24 @@ class RetiredModelIssue:
 
 
 def _codex(model: str, retired_on: date, replacement: str) -> ModelRetirement:
-    return ModelRetirement("openai-codex", model, retired_on, replacement, _CODEX_SCOPE, CODEX_MODELS_DOC_URL)
+    return ModelRetirement(
+        "openai-codex",
+        model,
+        retired_on,
+        replacement,
+        _CODEX_SCOPE,
+        CODEX_MODELS_DOC_URL,
+    )
 
 
 # The ChatGPT Codex backend answers HTTP 400 "not supported when using Codex with a ChatGPT
 # account" for these; dates and replacements are OpenAI's "Deprecated Codex models" notice.
 _RETIREMENTS: dict[tuple[str, str], ModelRetirement] = {
-    (r.provider, r.model): r for r in (
-        _codex("gpt-5.5", date(2026, 10, 14), "gpt-6.1-sol, or gpt-6-luna on Free/Go plans"),
+    (r.provider, r.model): r
+    for r in (
+        _codex(
+            "gpt-5.5", date(2026, 10, 14), "gpt-6.1-sol, or gpt-6-luna on Free/Go plans"
+        ),
         _codex("gpt-5.3-codex-spark", date(2026, 9, 14), ""),
         _codex("gpt-5.4", date(2026, 8, 31), "gpt-6-sol"),
         _codex("gpt-5.4-mini", date(2026, 8, 31), "gpt-6-luna"),
@@ -69,7 +80,11 @@ def find_retired_primary_model(config: object) -> RetiredModelIssue | None:
     key = "default" if model_cfg.get("default") else "model"
     configured = str(model_cfg.get(key) or "").strip()
     retirement = model_retirement(str(model_cfg.get("provider") or ""), configured)
-    return RetiredModelIssue(f"model.{key}", configured, retirement) if retirement else None
+    return (
+        RetiredModelIssue(f"model.{key}", configured, retirement)
+        if retirement
+        else None
+    )
 
 
 def format_retirement_notice(issue: RetiredModelIssue) -> str:
@@ -94,7 +109,9 @@ def warn_retired_models_at_startup(config: dict) -> None:
 
     retired_xai_refs = find_retired_xai_refs(config)
     if retired_xai_refs:
-        sys.stderr.write(f"\033[33m⚠ xAI retires {len(retired_xai_refs)} model(s) in your config on {RETIREMENT_DATE}:\033[0m\n")
+        sys.stderr.write(
+            f"\033[33m⚠ xAI retires {len(retired_xai_refs)} model(s) in your config on {RETIREMENT_DATE}:\033[0m\n"
+        )
         for ref in retired_xai_refs:
             sys.stderr.write(f"  \033[33m⚠\033[0m {format_issue(ref)}\n")
         sys.stderr.write(f"  \033[2mMigration guide: {MIGRATION_GUIDE_URL}\033[0m\n")

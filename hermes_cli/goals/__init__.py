@@ -5,6 +5,7 @@
 - ``kanban_loop``: the kanban worker goal loop (a goal-mode worker driven turn by turn until it
   finishes its card), judged by ``manager``'s judge.
 """
+
 from hermes_cli.goals.kanban_loop import (
     KANBAN_GOAL_CONTINUATION_TEMPLATE,
     KANBAN_GOAL_FINALIZE_TEMPLATE,

@@ -5,13 +5,24 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictInt, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StrictBool,
+    StrictInt,
+    field_validator,
+)
 
 
 #: Blocks whose named entries ``PUT /api/config`` may remove (``unset``): the user-defined
 #: personalities. Advertised on ``/api/status`` as ``config_unset`` so a client offers a removal only
 #: where the backend performs it. Widen deliberately: every other key is a setting, cleared by value.
-UNSETTABLE_CONFIG_BLOCKS: tuple[tuple[str, ...], ...] = (("personalities",), ("agent", "personalities"))
+UNSETTABLE_CONFIG_BLOCKS: tuple[tuple[str, ...], ...] = (
+    ("personalities",),
+    ("agent", "personalities"),
+)
 
 
 class ConfigUpdate(BaseModel):
@@ -27,10 +38,17 @@ class ConfigUpdate(BaseModel):
         """One named entry of an allowed block per path; anything else (a whole section, a setting)
         refuses the request before anything is written."""
         for path in paths:
-            if not path or tuple(path[:-1]) not in UNSETTABLE_CONFIG_BLOCKS or not path[-1].strip():
-                raise ValueError(f"cannot unset {'.'.join(path) or '(empty path)'}: only an entry of "
-                                 + ", ".join(".".join(block) for block in UNSETTABLE_CONFIG_BLOCKS))
+            if (
+                not path
+                or tuple(path[:-1]) not in UNSETTABLE_CONFIG_BLOCKS
+                or not path[-1].strip()
+            ):
+                raise ValueError(
+                    f"cannot unset {'.'.join(path) or '(empty path)'}: only an entry of "
+                    + ", ".join(".".join(block) for block in UNSETTABLE_CONFIG_BLOCKS)
+                )
         return paths
+
 
 class EnvVarUpdate(BaseModel):
     key: str
@@ -43,25 +61,32 @@ class EnvVarUpdate(BaseModel):
     # xAI...) then still counts as a provider setup in shared metrics.
     provider_setup: bool = False
 
+
 class EnvVarDelete(BaseModel):
     key: str
     profile: Optional[str] = None
 
+
 class EnvVarReveal(EnvVarDelete):
     pass
+
 
 class MemoryProviderConfigUpdate(BaseModel):
     values: dict[str, Any] = {}
 
+
 class MemoryProviderSetupRequest(BaseModel):
     values: dict[str, Any] = {}
+
 
 class CustomEndpointModelDetail(BaseModel):
     """One ``/v1/models`` row with the routing metadata a gateway may advertise on a
     reasoning alias (``gpt-5.6-sol-high`` → ``gpt-5.6-sol`` @ ``high``). See #93622."""
+
     id: str
     canonical_model: Optional[str] = None
     reasoning_effort: Optional[str] = None
+
 
 class CustomEndpointUpdate(BaseModel):
     id: str = ""
@@ -71,12 +96,15 @@ class CustomEndpointUpdate(BaseModel):
     api_key: Optional[str] = None
     # Same choices as the CLI's custom-provider setup; "" = auto-detect at runtime.
     # None (older UI payload) leaves a hand-written api_mode alone.
-    api_mode: Optional[Literal["", "chat_completions", "codex_responses", "anthropic_messages"]] = None
+    api_mode: Optional[
+        Literal["", "chat_completions", "codex_responses", "anthropic_messages"]
+    ] = None
     context_length: Optional[int] = None
     discover_models: bool = True
     make_default: bool = False
     models: Optional[list[str]] = None
     model_details: Optional[list[CustomEndpointModelDetail]] = None
+
 
 class MessagingPlatformUpdate(BaseModel):
     enabled: Optional[bool] = None
@@ -85,15 +113,19 @@ class MessagingPlatformUpdate(BaseModel):
     # Explicit body profile beats the switcher's query param (same as other scoped writes).
     profile: Optional[str] = None
 
+
 class MessagingCatalogInstall(BaseModel):
     profile: Optional[str] = None
+
 
 class TelegramOnboardingStart(BaseModel):
     bot_name: Optional[str] = None
 
+
 class TelegramOnboardingApply(BaseModel):
     allowed_user_ids: list[str]
     profile: Optional[str] = None
+
 
 class WhatsAppOnboardingStart(BaseModel):
     mode: Optional[str] = "bot"
@@ -101,37 +133,46 @@ class WhatsAppOnboardingStart(BaseModel):
     profile: Optional[str] = None
     reset_session: bool = False
 
+
 class WhatsAppOnboardingApply(BaseModel):
     mode: Optional[str] = None
     allowed_users: Optional[str] = None
     profile: Optional[str] = None
 
+
 class AudioTranscriptionRequest(BaseModel):
     data_url: str
     mime_type: Optional[str] = None
+
 
 class ManagedFileUpload(BaseModel):
     path: str
     data_url: str
     overwrite: bool = True
 
+
 class ChatImageUpload(BaseModel):
     data_url: str
     filename: Optional[str] = None
 
+
 class ManagedDirectoryCreate(BaseModel):
     path: str
+
 
 class ManagedFileDelete(BaseModel):
     path: str
     recursive: bool = False
 
+
 class FileTicketRequest(BaseModel):
     """POST /api/files/ticket — the exact query the ticketed download/stream URL carries."""
+
     route: Literal["download", "stream"]
     path: str
     profile: Optional[str] = None
     session_id: Optional[str] = None
+
 
 class ModelAssignment(BaseModel):
     """POST /api/model/set — assign a provider/model to a slot.
@@ -139,6 +180,7 @@ class ModelAssignment(BaseModel):
     scope="main" → model.provider + model.default; scope="auxiliary" → auxiliary.<task>.*
     (task="" = every auxiliary slot, task="__reset__" = reset every slot to provider="auto").
     """
+
     scope: str
     provider: str
     model: str
@@ -153,12 +195,14 @@ class ModelAssignment(BaseModel):
     confirm_expensive_model: bool = False
     profile: Optional[str] = None
 
+
 class MoaModelSlot(BaseModel):
     provider: str = ""
     model: str = ""
     # Declared so a GET round-trip doesn't strip and wipe it.
     reasoning_effort: Optional[str] = None
     enabled: bool = True
+
 
 class _MoaReferenceControls(BaseModel):
     # None = no per-preset override; inherits auxiliary.moa_reference.timeout (900s default).
@@ -174,10 +218,13 @@ class _MoaReferenceControls(BaseModel):
         try:
             timeout = float(value) if not isinstance(value, bool) else math.nan
         except (TypeError, ValueError) as exc:
-            raise ValueError("reference_timeout must be a finite positive number") from exc
+            raise ValueError(
+                "reference_timeout must be a finite positive number"
+            ) from exc
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("reference_timeout must be a finite positive number")
         return timeout
+
 
 class MoaPresetPayload(_MoaReferenceControls):
     reference_models: list[MoaModelSlot] = []
@@ -189,6 +236,7 @@ class MoaPresetPayload(_MoaReferenceControls):
     # declared so GET round-trips don't erase them.
     fanout: Optional[str] = None
     enabled: bool = True
+
 
 class MoaConfigPayload(_MoaReferenceControls):
     default_preset: str = "default"
@@ -204,6 +252,7 @@ class MoaConfigPayload(_MoaReferenceControls):
     enabled: bool = True
     profile: Optional[str] = None
 
+
 class FsWriteText(BaseModel):
     path: str
     content: str
@@ -213,6 +262,7 @@ class FsWriteText(BaseModel):
 
 class ReportExportBody(BaseModel):
     """A previewed Markdown report to export: *content* is the exact text the user approved."""
+
     path: str
     content: str
     formats: list[str] = ["md", "docx", "pdf"]
@@ -223,12 +273,15 @@ class FsRename(BaseModel):
     path: str
     name: str
 
+
 class GitPathBody(BaseModel):
     path: str
+
 
 class GitFileBody(BaseModel):
     path: str
     file: Optional[str] = None
+
 
 class GitPrListBody(BaseModel):
     path: str
@@ -236,13 +289,16 @@ class GitPrListBody(BaseModel):
     # PRs a session recovered from its transcript — known by number, not branch.
     numbers: list[int] = []
 
+
 class SessionPrScanBody(BaseModel):
     ids: list[str] = []
+
 
 class GitCommitBody(BaseModel):
     path: str
     message: str
     push: bool = False
+
 
 class GitWorktreeAddBody(BaseModel):
     path: str
@@ -250,28 +306,36 @@ class GitWorktreeAddBody(BaseModel):
     branch: Optional[str] = None
     base: Optional[str] = None
     existingBranch: Optional[str] = None
-    ignoreDiskSpace: bool = False  # create it even when the disk is below worktree_min_free_gb
+    ignoreDiskSpace: bool = (
+        False  # create it even when the disk is below worktree_min_free_gb
+    )
+
 
 class GitWorktreeRemoveBody(BaseModel):
     path: str
     worktreePath: str
     force: bool = False
 
+
 class GitBranchSwitchBody(BaseModel):
     path: str
     branch: str
 
+
 class CuratorPause(BaseModel):
     paused: bool
+
 
 class LearningNodeRef(BaseModel):
     id: str
     profile: Optional[str] = None
 
+
 class LearningNodeEdit(BaseModel):
     id: str
     content: str
     profile: Optional[str] = None
+
 
 class DebugShareRequest(BaseModel):
     # Set by the client only after the user confirmed the Nous-private notice (full logs go to
@@ -281,8 +345,10 @@ class DebugShareRequest(BaseModel):
     nous_consent: bool = False
     lines: int = 200  # log lines per file in the report section of the bundle
 
+
 class TTSSpeakRequest(BaseModel):
     text: str
+
 
 class VoiceLiveSessionRequest(BaseModel):
     """POST /api/audio/voice-live/session: open a session on one live voice engine.
@@ -291,6 +357,7 @@ class VoiceLiveSessionRequest(BaseModel):
     absent: the original GPT-Live-only body). GPT-Live needs the renderer's WebRTC ``sdp`` offer;
     the WebSocket engines mint a token instead. ``history`` seeds the voice model with prior text
     turns; ``model``/``voice``/``resume_handle``/``no_search`` are Gemini Live's reconnect knobs."""
+
     engine: str = "gpt-live"
     sdp: str = ""
     history: Optional[list[Any]] = None
@@ -299,37 +366,47 @@ class VoiceLiveSessionRequest(BaseModel):
     resume_handle: str = ""
     no_search: bool = False
 
+
 class VoiceLiveReleaseRequest(BaseModel):
     """POST /api/audio/voice-live/release: the call on ``engine`` hung up; end the session the
     backend opened for it (``release_id`` from the session answer: GPT-Live on Nous credits)."""
+
     engine: str = "gpt-live"
     release_id: str = ""
+
 
 class TTSLeaseRequest(BaseModel):
     """POST /api/audio/tts-lease: ``lease`` names the toggle/surface holding the lease
     (``desktop:read-aloud``, ``desktop:conversation``); ``active`` True acquires + warms, False releases."""
+
     lease: str
     active: bool = True
+
 
 class STTLeaseRequest(BaseModel):
     """POST /api/audio/stt-lease: ``lease`` names the voice-input session
     (``desktop:voice-input:<renderer>``); ``active`` True pre-loads the local STT model,
     False is a no-op. Unlike TTS, nothing unloads (shared engine)."""
+
     lease: str
     active: bool = True
+
 
 class OAuthSubmitBody(BaseModel):
     session_id: str
     code: str
+
 
 class OAuthStartBody(BaseModel):
     # An external CLI's sign-in only: "primary" (the profile's own login, the default), "new" (another
     # account joining the pool) or a pool row id (sign that account in again).
     account: Optional[str] = None
 
+
 class BulkDeleteSessions(BaseModel):
     ids: list[str]
     profile: Optional[str] = None
+
 
 class SessionImport(BaseModel):
     request_id: Optional[str] = None
@@ -337,11 +414,14 @@ class SessionImport(BaseModel):
     sessions: list[dict[str, Any]]
     profile: Optional[str] = None
 
+
 class ProjectMembershipEdit(BaseModel):
     """Explicit tri-state project membership update on ``PATCH /api/sessions/{id}``."""
+
     model_config = ConfigDict(extra="forbid")
     state: Literal["assigned", "detached", "auto"]
     project_id: Optional[str] = None
+
 
 class SessionRename(BaseModel):
     request_id: Optional[str] = None
@@ -350,17 +430,24 @@ class SessionRename(BaseModel):
     title: Optional[str] = None
     archived: Optional[StrictBool] = None
     hidden: Optional[StrictBool] = None  # also used by cross-profile reconciliation
-    pinned: Optional[StrictBool] = None  # durable "keep" (Desktop pins); exempt from auto_archive
+    pinned: Optional[StrictBool] = (
+        None  # durable "keep" (Desktop pins); exempt from auto_archive
+    )
     # Read-state watermark (sessions.last_read_at): True = unread, False = read now, None = leave.
     unread: Optional[StrictBool] = None
     project_membership: Optional[ProjectMembershipEdit] = None
-    profile: Optional[str] = None  # session owned by another profile (opens its state.db)
+    profile: Optional[str] = (
+        None  # session owned by another profile (opens its state.db)
+    )
+
 
 class SessionOwnerBackfill(BaseModel):
     """POST /api/sessions/owner-backfill (legacy migration). ``profile`` scopes WHICH state.db is
     stamped; the stamped value is always that store's own serving-profile identity — the caller
     cannot inject an arbitrary owner."""
+
     profile: Optional[str] = None
+
 
 class SessionPrune(BaseModel):
     older_than_days: Optional[float] = 90
@@ -388,6 +475,7 @@ class SessionPrune(BaseModel):
     max_tool_calls: Optional[int] = None
     include_archived: bool = False
     dry_run: bool = False
+
 
 class CronJobCreate(BaseModel):
     paused: StrictBool = False
@@ -418,12 +506,15 @@ class CronJobCreate(BaseModel):
     # Header/footer wrapping: None inherits cron.wrap_response; a bool overrides it per job.
     wrap_response: Optional[StrictBool] = None
 
+
 class CronJobUpdate(BaseModel):
     updates: dict
+
 
 class AutomationBlueprintInstantiate(BaseModel):
     blueprint: str  # blueprint key, e.g. "morning-brief"
     values: dict[str, Any] = {}  # filled slot values from the form
+
 
 class MCPServerCreate(BaseModel):
     name: str
@@ -436,19 +527,23 @@ class MCPServerCreate(BaseModel):
     bearer_token: Optional[SecretStr] = None
     profile: Optional[str] = None
 
+
 class MCPServersReplace(BaseModel):
     # Whole-map replace (name → raw config) for the GUI mcp.json editor.
     servers: dict[str, dict[str, Any]] = {}
     profile: Optional[str] = None
 
+
 class MCPEnabledToggle(BaseModel):
     enabled: bool
     profile: Optional[str] = None
+
 
 class MCPServerToolsUpdate(BaseModel):
     include: Optional[list[str]] = None
     exclude: Optional[list[str]] = None
     profile: Optional[str] = None
+
 
 class PairingApprove(BaseModel):
     platform: str
@@ -456,10 +551,12 @@ class PairingApprove(BaseModel):
     request_id: str = ""
     profile: Optional[str] = None
 
+
 class PairingRevoke(BaseModel):
     platform: str
     user_id: str
     profile: Optional[str] = None
+
 
 class WebhookCreate(BaseModel):
     name: str
@@ -475,24 +572,30 @@ class WebhookCreate(BaseModel):
     # Omitted: new routes are pinned to generic, an edit keeps the stored pin.
     signature: Optional[Literal["generic", "github", "gitlab", "linear"]] = None
 
+
 class WebhookEnabledToggle(BaseModel):
     enabled: bool
+
 
 class CredentialPoolAdd(BaseModel):
     provider: str
     api_key: str  # OAuth pooling stays CLI-only (needs an interactive browser flow)
     label: Optional[str] = None
 
+
 class MemoryProviderSelect(BaseModel):
     provider: str  # "" or "built-in" disables the external provider
 
+
 class MemoryReset(BaseModel):
     target: str = "all"  # "all" | "memory" | "user"
+
 
 class BackupRequest(BaseModel):
     output: Optional[str] = None  # defaults to a timestamped zip in the home dir
     # `hermes backup --routines-paused`: the archive's jobs arrive paused on any receiver (a transfer).
     routines_paused: bool = False
+
 
 class ImportRequest(BaseModel):
     archive: str
@@ -504,6 +607,7 @@ class ImportRequest(BaseModel):
     # The same key again answers with the import it started (web_routers/import_ops.py).
     request_key: Optional[str] = None
 
+
 class HookCreate(BaseModel):
     event: str
     command: str
@@ -512,26 +616,33 @@ class HookCreate(BaseModel):
     # Also write the consent allowlist entry; without it the hook won't fire until approved.
     approve: bool = True
 
+
 class HookDelete(BaseModel):
     event: str
     command: str
+
 
 class SkillInstallRequest(BaseModel):
     identifier: str
     profile: Optional[str] = None
 
+
 class SkillUninstallRequest(BaseModel):
     name: str
     profile: Optional[str] = None
 
+
 class SkillsUpdateRequest(BaseModel):
     profile: Optional[str] = None
+
 
 class ProfileCreate(BaseModel):
     name: str
     soul: Optional[str] = None
     clone_from: Optional[str] = None
-    clone_from_default: bool = False  # legacy clients; new ones send clone_from explicitly
+    clone_from_default: bool = (
+        False  # legacy clients; new ones send clone_from explicitly
+    )
     clone_all: bool = False
     # Opt-in: also copy the source's messaging channels (bot tokens, allowlists, platform sections).
     # Default False — a copied bot credential makes two profiles collide over one bot.
@@ -542,7 +653,9 @@ class ProfileCreate(BaseModel):
     model: Optional[str] = None
     # Profile-builder additions, applied best-effort AFTER the profile dir exists (a hiccup never 500s).
     mcp_servers: list[MCPServerCreate] = []
-    keep_skills: list[str] = []  # skills to KEEP: non-empty = replace semantics (unlisted seeded ones disabled)
+    keep_skills: list[
+        str
+    ] = []  # skills to KEEP: non-empty = replace semantics (unlisted seeded ones disabled)
     # The Desktop bot page's "Share keys & accounts" defaults (hermes_cli.profile_provision).
     mirror_credentials: bool = True
     share_auth: bool = True
@@ -550,42 +663,53 @@ class ProfileCreate(BaseModel):
     # so HERMES_HOME can't redirect it); PIDs go back for the UI to poll.
     hub_skills: list[str] = []
 
+
 class ProfileRename(BaseModel):
     new_name: str
+
 
 class ProfileExport(BaseModel):
     extra_files: dict[str, str] = {}  # extra root-level files, filename → text
     output: str = ""  # archive path; empty → a staging path under HERMES_HOME
 
+
 class ProfileImport(BaseModel):
     archive: str  # profile .tar.gz on the backend's filesystem
     name: Optional[str] = None  # overrides the name inferred from the archive root
 
+
 class ProfileSoulUpdate(BaseModel):
     content: str
+
 
 class ProfileActiveUpdate(BaseModel):
     name: str
 
+
 class ProfileDescriptionUpdate(BaseModel):
     description: str = ""
+
 
 class ProfileModelUpdate(BaseModel):
     provider: str
     model: str
 
+
 class ProfileDescribeAuto(BaseModel):
     overwrite: bool = False
+
 
 class SkillToggle(BaseModel):
     name: str
     enabled: bool
     profile: Optional[str] = None
 
+
 class SkillLock(BaseModel):
     name: str
     locked: bool
     profile: Optional[str] = None
+
 
 class SkillCreate(BaseModel):
     name: str
@@ -593,14 +717,17 @@ class SkillCreate(BaseModel):
     category: Optional[str] = None
     profile: Optional[str] = None
 
+
 class SkillContentUpdate(BaseModel):
     name: str
     content: str
     profile: Optional[str] = None
 
+
 class ToolsetToggle(BaseModel):
     enabled: bool
     profile: Optional[str] = None
+
 
 class ToolsetProviderSelect(BaseModel):
     provider: str
@@ -608,46 +735,57 @@ class ToolsetProviderSelect(BaseModel):
     capability: Optional[str] = None
     profile: Optional[str] = None
 
+
 class ToolsetModelSelect(BaseModel):
     model: str
     provider: Optional[str] = None
     profile: Optional[str] = None
 
+
 class ToolsetEnvUpdate(BaseModel):
     env: dict[str, str]
     profile: Optional[str] = None
+
 
 class ToolsetPostSetup(BaseModel):
     key: str
     profile: Optional[str] = None
 
+
 class TerminalBackendSelect(BaseModel):
     backend: str
     profile: Optional[str] = None
 
+
 class DelegationBackendSelect(BaseModel):
     backend: str
     profile: Optional[str] = None
+
 
 class DelegationModelMapUpdate(BaseModel):
     options: list[dict[str, Any]]
     default: Optional[str] = None
     profile: Optional[str] = None
 
+
 class DelegationProfileRoutesUpdate(BaseModel):
     profiles: list[dict[str, Any]]
     default: Optional[str] = None
     profile: Optional[str] = None
 
+
 class RawConfigUpdate(BaseModel):
     yaml_text: str
     profile: Optional[str] = None
 
+
 class ThemeSetBody(BaseModel):
     name: str
 
+
 class FontSetBody(BaseModel):
     font: str
+
 
 class _PluginCapabilityConsentBody(BaseModel):
     sha: str
@@ -665,20 +803,23 @@ class _AgentPluginInstallBody(BaseModel):
     inspected_sha: Optional[str] = None
     capability_consent: Optional[_PluginCapabilityConsentBody] = None
 
+
 class _PluginProvidersPutBody(BaseModel):
     memory_provider: Optional[str] = None
     context_engine: Optional[str] = None
 
+
 class _PluginVisibilityBody(BaseModel):
     hidden: bool
+
 
 class _PluginAutoUpdateBody(BaseModel):
     enabled: bool
 
 
-
 class CloudMachinesRefresh(BaseModel):
     """``POST /api/cloud/machines/refresh``: one account, or every account when omitted."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
     accountId: Optional[str] = Field(None, min_length=1, max_length=512)
 
@@ -686,5 +827,6 @@ class CloudMachinesRefresh(BaseModel):
 class CloudAgentTokenRequest(BaseModel):
     """``POST /api/cloud/agents/{id}/token``: ``rejectedToken`` names the pass the machine just
     answered 401 to, so the answer is never that pass again."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
     rejectedToken: Optional[str] = Field(None, max_length=16384)

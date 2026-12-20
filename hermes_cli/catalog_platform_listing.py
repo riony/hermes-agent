@@ -50,7 +50,10 @@ class CatalogPlatform:
     install_command: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {**asdict(self), "blocked_reason": BLOCKED_SENTENCES.get(self.blocked, "")}
+        return {
+            **asdict(self),
+            "blocked_reason": BLOCKED_SENTENCES.get(self.blocked, ""),
+        }
 
 
 def badge_for(entry: Any) -> Optional[Badge]:
@@ -67,6 +70,7 @@ def refresh_platform_plugins() -> None:
     and every other read is a stat-cheap signature compare. A registry loaded against the tree as it
     is stays as loaded: a second load would replace the modules of a plugin that runs in this process."""
     from hermes_cli.plugins import discover_plugins, get_plugin_manager
+
     with _refresh_lock:
         manager = get_plugin_manager()
         discover_plugins(force=manager._discovered and manager.tree_changed())
@@ -86,8 +90,12 @@ def platform_list_signature(home: Path) -> str:
     toggled elsewhere). Desktop gets it pushed as ``platforms.changed``; the dashboard polls it, so
     both refresh on the same moves. Stat-cheap: no plugin discovery, no catalog read."""
     from hermes_cli.config import platform_manifest_stamp
-    parts = (_mtime_ns(home / "gateway_state.json"), _mtime_ns(home / "config.yaml"),
-             platform_manifest_stamp(home))
+
+    parts = (
+        _mtime_ns(home / "gateway_state.json"),
+        _mtime_ns(home / "config.yaml"),
+        platform_manifest_stamp(home),
+    )
     return hashlib.sha256(repr(parts).encode()).hexdigest()[:16]
 
 
@@ -96,8 +104,14 @@ def installed_catalog_names() -> frozenset[str]:
     ``hermes plugins list`` reads, not from what this process loaded: an enabled plugin this process
     cannot import yet (its dependencies arrived in a newer environment) is installed all the same."""
     from hermes_cli.plugins_cmd import (
-        PluginOperationError, _get_enabled_set, _plugins_dir, _read_install_metadata, _read_manifest)
+        PluginOperationError,
+        _get_enabled_set,
+        _plugins_dir,
+        _read_install_metadata,
+        _read_manifest,
+    )
     from hermes_cli.plugins_cmd_catalog import catalog_install_record
+
     try:
         keys = list(_read_install_metadata())
     except PluginOperationError:
@@ -115,33 +129,54 @@ def installed_catalog_names() -> frozenset[str]:
 def provided_platforms() -> frozenset[str]:
     """Platform ids and owning plugin names the bound home loads now (built-in or plugin)."""
     from gateway.platform_registry import platform_registry
+
     refresh_platform_plugins()
-    return frozenset(name for entry in platform_registry.all_entries()
-                     for name in (entry.name, entry.plugin_name) if name)
+    return frozenset(
+        name
+        for entry in platform_registry.all_entries()
+        for name in (entry.name, entry.plugin_name)
+        if name
+    )
 
 
 def _runs_here(entry: Any) -> bool:
-    from hermes_cli.plugins_cmd_catalog import catalog_hermes_error, normalized_platforms
+    from hermes_cli.plugins_cmd_catalog import (
+        catalog_hermes_error,
+        normalized_platforms,
+    )
     from hermes_platform.host.facts import os_family
+
     if entry.platforms and os_family() not in normalized_platforms(entry.platforms):
         return False
     return catalog_hermes_error(entry) is None
 
 
-def available_catalog_platforms(provided: Optional[Collection[str]] = None) -> list[CatalogPlatform]:
+def available_catalog_platforms(
+    provided: Optional[Collection[str]] = None,
+) -> list[CatalogPlatform]:
     """Catalog ``category: platform`` entries this list offers that nothing loaded provides, sorted by
     title. A removed (kill-listed) entry, one for another OS or one this Hermes is too old for is left
     out: its install would be refused, and so is an entry installed and enabled here that this process
     has not loaded (:func:`installed_catalog_names`). Never raises; an unreadable catalog lists nothing."""
     from hermes_cli.default_plugins import fetch_allowed
     from hermes_cli.memory_provider_migration import _install_command
-    from hermes_cli.plugin_catalog import load_catalog_live, match_removed, resolved_removed_entries
+    from hermes_cli.plugin_catalog import (
+        load_catalog_live,
+        match_removed,
+        resolved_removed_entries,
+    )
     from hermes_cli.plugin_catalog_presence import disclosure, first_sentence
     from hermes_constants import get_hermes_home
 
     home = get_hermes_home()
-    have = (provided_platforms() if provided is None else frozenset(provided)) | installed_catalog_names()
-    entries = [e for e in load_catalog_live() if e.category == "platform" and e.name not in have]
+    have = (
+        provided_platforms() if provided is None else frozenset(provided)
+    ) | installed_catalog_names()
+    entries = [
+        e
+        for e in load_catalog_live()
+        if e.category == "platform" and e.name not in have
+    ]
     offered: list[tuple[Any, Badge]] = []
     for entry in entries:
         badge = badge_for(entry)
@@ -151,18 +186,32 @@ def available_catalog_platforms(provided: Optional[Collection[str]] = None) -> l
         return []
     removed = resolved_removed_entries()
     blocked = "" if fetch_allowed(home) else LAZY_OFF
-    rows = [CatalogPlatform(name=e.name, title=e.title or e.name, badge=badge,
-                            summary=first_sentence(e.description), disclosure=disclosure(e.description),
-                            blocked=blocked, install_command=_install_command(e.name, home))
-            for e, badge in offered
-            if not (match_removed(e.name, removed) or match_removed(e.repo, removed)) and _runs_here(e)]
+    rows = [
+        CatalogPlatform(
+            name=e.name,
+            title=e.title or e.name,
+            badge=badge,
+            summary=first_sentence(e.description),
+            disclosure=disclosure(e.description),
+            blocked=blocked,
+            install_command=_install_command(e.name, home),
+        )
+        for e, badge in offered
+        if not (match_removed(e.name, removed) or match_removed(e.repo, removed))
+        and _runs_here(e)
+    ]
     return sorted(rows, key=lambda row: row.title.lower())
 
 
 def platforms_of(plugin_name: str) -> list[str]:
     """Platform ids *plugin_name* registered in this process (after its install loaded it)."""
     from gateway.platform_registry import platform_registry
-    return [entry.name for entry in platform_registry.all_entries() if entry.plugin_name == plugin_name]
+
+    return [
+        entry.name
+        for entry in platform_registry.all_entries()
+        if entry.plugin_name == plugin_name
+    ]
 
 
 def install_catalog_platform(name: str) -> dict[str, Any]:
@@ -177,22 +226,42 @@ def install_catalog_platform(name: str) -> dict[str, Any]:
         return present
     row = next((r for r in available_catalog_platforms() if r.name == name), None)
     if row is None:
-        return {"ok": False, "error": f"'{name}' is not a catalog platform this home can add.", "install_command": ""}
+        return {
+            "ok": False,
+            "error": f"'{name}' is not a catalog platform this home can add.",
+            "install_command": "",
+        }
     if row.blocked:
-        return {"ok": False, "error": BLOCKED_SENTENCES[row.blocked], "install_command": row.install_command}
+        return {
+            "ok": False,
+            "error": BLOCKED_SENTENCES[row.blocked],
+            "install_command": row.install_command,
+        }
     result = dashboard_install_plugin("", force=False, enable=True, catalog_name=name)
     if not result.get("ok"):
         # Another installer (the gateway's default install) may have landed it while this one ran.
-        return _already_installed(name) or {"ok": False, "error": _first_cause(str(result.get("error") or "")),
-                                            "install_command": row.install_command}
+        return _already_installed(name) or {
+            "ok": False,
+            "error": _first_cause(str(result.get("error") or "")),
+            "install_command": row.install_command,
+        }
     plugin_name = str(result.get("plugin_name") or name)
     refresh_platform_plugins()
     platforms = platforms_of(plugin_name)
     warnings = list(result.get("warnings") or [])
     if not platforms:
         missing = (result.get("activation") or {}).get("missing_dependencies")
-        warnings.append(activation_hint(result) if missing else _RESTART_HINT.format(name=plugin_name))
-    return {"ok": True, "plugin_name": plugin_name, "platforms": platforms, "warnings": warnings}
+        warnings.append(
+            activation_hint(result)
+            if missing
+            else _RESTART_HINT.format(name=plugin_name)
+        )
+    return {
+        "ok": True,
+        "plugin_name": plugin_name,
+        "platforms": platforms,
+        "warnings": warnings,
+    }
 
 
 def _already_installed(name: str) -> Optional[dict[str, Any]]:
@@ -200,6 +269,7 @@ def _already_installed(name: str) -> Optional[dict[str, Any]]:
     page listed it before the background default install finished), else None. ``platforms`` is
     empty when this process cannot load the plugin yet; its card appears after a restart."""
     from hermes_cli.plugins_cmd import _catalog_installed_dir, _read_manifest
+
     refresh_platform_plugins()
     if name not in installed_catalog_names():
         return None
@@ -207,5 +277,10 @@ def _already_installed(name: str) -> Optional[dict[str, Any]]:
     plugin_name = str((_read_manifest(target).get("name") if target else None) or name)
     platforms = platforms_of(plugin_name)
     warnings = [] if platforms else [_RESTART_HINT.format(name=plugin_name)]
-    return {"ok": True, "plugin_name": plugin_name, "platforms": platforms, "warnings": warnings,
-            "already_installed": True}
+    return {
+        "ok": True,
+        "plugin_name": plugin_name,
+        "platforms": platforms,
+        "warnings": warnings,
+        "already_installed": True,
+    }

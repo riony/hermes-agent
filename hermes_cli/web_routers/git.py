@@ -24,7 +24,11 @@ from hermes_cli.config_backend import ConfigBackendUnavailable
 from hermes_cli.web_deps import late
 from hermes_cli.web_routers._common import config_scoped_to_thread
 from hermes_cli.web_routers.files import _is_local_sensitive_path
-from hermes_cli.web_server_files import _fs_path, _hosted_fs_path_allowed, _hosted_fs_read_guard
+from hermes_cli.web_server_files import (
+    _fs_path,
+    _hosted_fs_path_allowed,
+    _hosted_fs_read_guard,
+)
 from hermes_cli.web_models import (
     GitBranchSwitchBody,
     GitCommitBody,
@@ -46,14 +50,21 @@ async def _git_op(fn, *args):
     try:
         # The request's profile scope rides the hop: worktree_add reads that profile's config.
         return await asyncio.to_thread(fn, *args)
-    except ConfigBackendUnavailable as exc:  # a SystemExit: no `except Exception` stops it
-        raise HTTPException(status_code=503, detail=f"Hermes could not read its settings: {exc}") from None
+    except (
+        ConfigBackendUnavailable
+    ) as exc:  # a SystemExit: no `except Exception` stops it
+        raise HTTPException(
+            status_code=503, detail=f"Hermes could not read its settings: {exc}"
+        ) from None
     except _web_git.WorktreeLowDisk as exc:
-        raise HTTPException(status_code=507, detail={
-            "code": "worktree_low_disk",
-            "message": f"{exc} Free some disk space, or create the worktree anyway.",
-            **exc.shortfall.as_detail(),
-        }) from None
+        raise HTTPException(
+            status_code=507,
+            detail={
+                "code": "worktree_low_disk",
+                "message": f"{exc} Free some disk space, or create the worktree anyway.",
+                **exc.shortfall.as_detail(),
+            },
+        ) from None
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc) or "git operation failed")
 
@@ -126,9 +137,7 @@ async def gh_auth_status_route(refresh: bool = False):
 # or unreachable GitHub never starves the rest of the dashboard.
 GITHUB_PR_MAX_CONCURRENT = 4
 # One semaphore per event loop: an asyncio primitive is bound to the loop that first waits on it.
-_github_pr_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
-    weakref.WeakKeyDictionary()
-)
+_github_pr_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
 
 
 def _github_pr_semaphore() -> asyncio.Semaphore:
@@ -178,7 +187,9 @@ async def git_base_branches_route(path: str):
 
 
 @router.get("/api/git/review/list")
-async def git_review_list_route(path: str, scope: str = "uncommitted", base: Optional[str] = None):
+async def git_review_list_route(
+    path: str, scope: str = "uncommitted", base: Optional[str] = None
+):
     return await _git_op(_web_git.review_list, _git_path(path), scope, base)
 
 
@@ -195,7 +206,9 @@ def _diff_target(file: str, cwd: str, request: Request) -> str:
     target = _fs_path(file, cwd=cwd)
     _hosted_fs_read_guard(target, request)
     if _is_local_sensitive_path(target):
-        raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+        raise HTTPException(
+            status_code=403, detail="Access to sensitive files is not allowed"
+        )
     root = Path(_web_git.repo_root(cwd) or cwd).resolve()
     if not _within(target, root):
         raise HTTPException(status_code=403, detail="Path is outside the repository")
@@ -204,12 +217,18 @@ def _diff_target(file: str, cwd: str, request: Request) -> str:
 
 @router.get("/api/git/review/diff")
 async def git_review_diff_route(
-    path: str, file: str, request: Request,
-    scope: str = "uncommitted", base: Optional[str] = None, staged: bool = False
+    path: str,
+    file: str,
+    request: Request,
+    scope: str = "uncommitted",
+    base: Optional[str] = None,
+    staged: bool = False,
 ):
     cwd = _git_path(path)
     target = await asyncio.to_thread(_diff_target, file, cwd, request)
-    return {"diff": await _git_op(_web_git.review_diff, cwd, target, scope, base, staged)}
+    return {
+        "diff": await _git_op(_web_git.review_diff, cwd, target, scope, base, staged)
+    }
 
 
 @router.get("/api/git/file-diff")
@@ -239,7 +258,9 @@ async def git_ship_info_route(path: str):
 
 @router.post("/api/git/review/pr-list")
 async def git_pr_list_route(body: GitPrListBody):
-    return await _git_op(_web_git.review_pr_list, _git_path(body.path), body.branches, body.numbers)
+    return await _git_op(
+        _web_git.review_pr_list, _git_path(body.path), body.branches, body.numbers
+    )
 
 
 @router.post("/api/git/review/stage")
@@ -259,7 +280,9 @@ async def git_revert_route(body: GitFileBody):
 
 @router.post("/api/git/review/commit")
 async def git_commit_route(body: GitCommitBody):
-    return await _git_op(_web_git.review_commit, _git_path(body.path), body.message, body.push)
+    return await _git_op(
+        _web_git.review_commit, _git_path(body.path), body.message, body.push
+    )
 
 
 @router.post("/api/git/review/push")
@@ -277,7 +300,8 @@ async def git_worktree_add_route(body: GitWorktreeAddBody):
     options = {
         key: value
         for key, value in body.model_dump(
-            include={"name", "branch", "base", "existingBranch", "ignoreDiskSpace"}).items()
+            include={"name", "branch", "base", "existingBranch", "ignoreDiskSpace"}
+        ).items()
         if value
     }
     return await _git_op(_web_git.worktree_add, _git_path(body.path), options)
@@ -286,7 +310,10 @@ async def git_worktree_add_route(body: GitWorktreeAddBody):
 @router.post("/api/git/worktree/remove")
 async def git_worktree_remove_route(body: GitWorktreeRemoveBody):
     return await _git_op(
-        _web_git.worktree_remove, _git_path(body.path), _git_path(body.worktreePath), body.force
+        _web_git.worktree_remove,
+        _git_path(body.path),
+        _git_path(body.worktreePath),
+        body.force,
     )
 
 

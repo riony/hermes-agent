@@ -44,26 +44,51 @@ def emit_saved(marks: list[tuple[str, dict[str, str]]]) -> int:
 
 
 def record_setup_completed(*, surface: str, provider: str | None) -> None:
-    _emit(contract.SETUP_COMPLETED_MARK, fields_.setup_completed_fields, surface=surface, provider=provider)
+    _emit(
+        contract.SETUP_COMPLETED_MARK,
+        fields_.setup_completed_fields,
+        surface=surface,
+        provider=provider,
+    )
 
 
 def record_slash_command(*, command: str, surface: str) -> None:
-    _emit(contract.SLASH_COMMAND_MARK, fields_.slash_command_fields, command=command, surface=surface)
+    _emit(
+        contract.SLASH_COMMAND_MARK,
+        fields_.slash_command_fields,
+        command=command,
+        surface=surface,
+    )
 
 
 def record_tool_search(*, scope: str, hits: int, outcome: str) -> None:
     from .shared_metrics_connectors import tool_search_fields
 
-    _emit(contract.TOOL_SEARCH_MARK, tool_search_fields, scope=scope, hits=hits, outcome=outcome)
+    _emit(
+        contract.TOOL_SEARCH_MARK,
+        tool_search_fields,
+        scope=scope,
+        hits=hits,
+        outcome=outcome,
+    )
 
 
 def record_compression(
-    *, trigger: str, outcome: str, tokens_before: int | None, context_length: int | None,
+    *,
+    trigger: str,
+    outcome: str,
+    tokens_before: int | None,
+    context_length: int | None,
     failure_class: str | None = None,
 ) -> None:
     _emit(
-        contract.COMPRESSION_MARK, fields_.compression_fields, trigger=trigger, outcome=outcome,
-        tokens_before=tokens_before, context_length=context_length, failure_class=failure_class,
+        contract.COMPRESSION_MARK,
+        fields_.compression_fields,
+        trigger=trigger,
+        outcome=outcome,
+        tokens_before=tokens_before,
+        context_length=context_length,
+        failure_class=failure_class,
     )
 
 
@@ -88,18 +113,35 @@ def discard_compression_attempt() -> None:
 
 
 def finish_compression_attempt(
-    commit_status: str, failure_class: str | None, context_length: Any, agent: Any = None,
+    commit_status: str,
+    failure_class: str | None,
+    context_length: Any,
+    agent: Any = None,
 ) -> None:
     """Count this thread's pending compression attempt once; a committed one broke the prompt cache."""
-    pending, _compression_attempt.pending = getattr(_compression_attempt, "pending", None), None
+    pending, _compression_attempt.pending = (
+        getattr(_compression_attempt, "pending", None),
+        None,
+    )
     if not pending:
         return
     # Classify the stored value, so the outcome and the recorded reason always agree.
     committed = commit_status == "committed"
-    reason = fields_.compression_failure_class("success" if committed else "failed", failure_class)
-    outcome = "success" if committed else "skipped" if reason in _SKIPPED_COMPRESSION_CLASSES else "failed"
+    reason = fields_.compression_failure_class(
+        "success" if committed else "failed", failure_class
+    )
+    outcome = (
+        "success"
+        if committed
+        else "skipped"
+        if reason in _SKIPPED_COMPRESSION_CLASSES
+        else "failed"
+    )
     record_compression(
-        trigger=pending[0], outcome=outcome, tokens_before=pending[1], context_length=context_length,
+        trigger=pending[0],
+        outcome=outcome,
+        tokens_before=pending[1],
+        context_length=context_length,
         failure_class=reason,
     )
     if outcome == "success" and agent is not None:
@@ -119,14 +161,21 @@ def record_gateway_slash_command(event: Any) -> None:
 
 
 def record_model_switch(
-    *, from_provider: str | None, to_provider: str | None, surface: str, from_model: str | None = None,
+    *,
+    from_provider: str | None,
+    to_provider: str | None,
+    surface: str,
+    from_model: str | None = None,
     session_id: str | None = None,
 ) -> None:
     """``from_model`` also counts the switch as friction against the model the user left;
     ``session_id`` (the switched session) also counts how many turns that model served first."""
     _emit(
-        contract.MODEL_SWITCH_MARK, fields_.model_switch_fields,
-        from_provider=from_provider, to_provider=to_provider, surface=surface,
+        contract.MODEL_SWITCH_MARK,
+        fields_.model_switch_fields,
+        from_provider=from_provider,
+        to_provider=to_provider,
+        surface=surface,
     )
     if from_model:
         from .shared_metrics_model import record_model_friction
@@ -138,20 +187,33 @@ def record_model_switch(
 
             record_model_switch_after(str(session_id))
         except Exception:
-            logger.debug("Shared-metrics model_switch_after not recorded", exc_info=True)
+            logger.debug(
+                "Shared-metrics model_switch_after not recorded", exc_info=True
+            )
 
 
-def record_fallback(*, from_provider: str | None, to_provider: str | None, reason: Any) -> None:
+def record_fallback(
+    *, from_provider: str | None, to_provider: str | None, reason: Any
+) -> None:
     _emit(
-        contract.FALLBACK_MARK, fields_.fallback_fields,
-        from_provider=from_provider, to_provider=to_provider, reason=reason,
+        contract.FALLBACK_MARK,
+        fields_.fallback_fields,
+        from_provider=from_provider,
+        to_provider=to_provider,
+        reason=reason,
     )
 
 
 def record_extension_install(
-    *, kind: str, source: str, name: str | None, outcome: str,
+    *,
+    kind: str,
+    source: str,
+    name: str | None,
+    outcome: str,
     # ---- iuf c1 ----
-    failure_class: str | None = None, registry: str | None = None, error: BaseException | None = None,
+    failure_class: str | None = None,
+    registry: str | None = None,
+    error: BaseException | None = None,
     # ---- end iuf c1 ----
     origin: str | None = None,
 ) -> None:
@@ -160,7 +222,14 @@ def record_extension_install(
     ``registry`` is the skills-hub adapter id that resolved/served a skill. ``origin`` names who
     asked (``user``/``agent``/``default``/...); unset, the enclosing ``install_origin`` block's."""
     _emit(
-        contract.EXTENSION_INSTALL_MARK, fields_.extension_install_fields,
-        kind=kind, source=source, name=name, outcome=outcome,
-        failure_class=failure_class, registry=registry, error=error, origin=origin,
+        contract.EXTENSION_INSTALL_MARK,
+        fields_.extension_install_fields,
+        kind=kind,
+        source=source,
+        name=name,
+        outcome=outcome,
+        failure_class=failure_class,
+        registry=registry,
+        error=error,
+        origin=origin,
     )

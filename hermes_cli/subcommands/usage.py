@@ -40,10 +40,12 @@ def _usage_failure(provider: str, failures: list[BaseException]) -> str:
     the missing prerequisite."""
     if failures:
         from agent.account_usage import UsageCredentialUnavailable, describe_fetch_error
+
         if isinstance(failures[0], UsageCredentialUnavailable):
             return str(failures[0])
         return f"the fetch failed: {describe_fetch_error(failures[0])}"
     from agent.account_usage_cache import has_account_usage
+
     if not has_account_usage(provider):
         return "the provider has no usage endpoint"
     return "no credential is configured for it"
@@ -62,8 +64,10 @@ def cmd_usage(args: argparse.Namespace) -> int:
     snapshot = fetch_account_usage(provider, on_error=failures.append)
     if snapshot is None:
         # stdout stays empty on failure (documented); the one stderr line names the cause.
-        print(f"No account usage available for provider '{provider}': {_usage_failure(provider, failures)}.",
-              file=sys.stderr)
+        print(
+            f"No account usage available for provider '{provider}': {_usage_failure(provider, failures)}.",
+            file=sys.stderr,
+        )
         return 1
     if getattr(args, "json", False):
         print(json.dumps(usage_snapshot_document(snapshot), indent=2))
@@ -75,13 +79,20 @@ def cmd_usage(args: argparse.Namespace) -> int:
 def build_usage_parser(subparsers) -> None:
     """Attach the ``usage`` subcommand to ``subparsers``."""
     usage_parser = subparsers.add_parser(
-        "usage", help="Show account rate-limit windows (the /usage block) without starting a session",
+        "usage",
+        help="Show account rate-limit windows (the /usage block) without starting a session",
         description="Fetch the configured provider's account limits (Codex 5h/weekly windows, plan, banked "
-                    "resets; Anthropic OAuth windows; OpenRouter credits) — the same block the /usage slash "
-                    "command prints — and exit. Exit code 1 when no credential is configured or the fetch fails.",
+        "resets; Anthropic OAuth windows; OpenRouter credits) — the same block the /usage slash "
+        "command prints — and exit. Exit code 1 when no credential is configured or the fetch fails.",
     )
     usage_parser.add_argument(
-        "--provider", default=None, help="Provider to query (default: the configured model provider)")
+        "--provider",
+        default=None,
+        help="Provider to query (default: the configured model provider)",
+    )
     usage_parser.add_argument(
-        "--json", action="store_true", help="Print one JSON document instead of the human-readable block")
+        "--json",
+        action="store_true",
+        help="Print one JSON document instead of the human-readable block",
+    )
     usage_parser.set_defaults(func=cmd_usage)

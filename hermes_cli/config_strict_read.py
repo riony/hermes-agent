@@ -16,9 +16,18 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
-from hermes_cli.config_backend import config_cache_version, read_config_doc, versioned_cache_value
+from hermes_cli.config_backend import (
+    config_cache_version,
+    read_config_doc,
+    versioned_cache_value,
+)
 from hermes_cli.config_read_errors import (
-    _FIX_PERMS, _FIX_YAML, _backups_dir_display, _refuse_overwrite, _warn_config_parse_failure)
+    _FIX_PERMS,
+    _FIX_YAML,
+    _backups_dir_display,
+    _refuse_overwrite,
+    _warn_config_parse_failure,
+)
 
 # path -> (*config_cache_version(config_path), parsed mapping) for the last successful strict
 # parse. Published as ONE tuple replaced wholesale (same contract as ``config._RAW_CONFIG_CACHE``),
@@ -29,7 +38,9 @@ from hermes_cli.config_read_errors import (
 _STRICT_READ_CACHE: dict[str, tuple[Any, ...]] = {}
 
 
-def _strict_read_cache_hit(path_key: str, cache_key: tuple[Any, ...]) -> Optional[dict[str, Any]]:
+def _strict_read_cache_hit(
+    path_key: str, cache_key: tuple[Any, ...]
+) -> Optional[dict[str, Any]]:
     """The cached parse for ``path_key`` if its cache version equals ``cache_key``, else ``None``."""
     return versioned_cache_value(_STRICT_READ_CACHE, path_key, cache_key)
 
@@ -49,7 +60,9 @@ def require_readable_strict_config(config_path: Path) -> dict[str, Any]:
     except FileNotFoundError:
         return {}
     except OSError as exc:
-        raise _refuse_overwrite(config_path, "cannot be accessed", exc, _FIX_PERMS) from exc
+        raise _refuse_overwrite(
+            config_path, "cannot be accessed", exc, _FIX_PERMS
+        ) from exc
 
     path_key = str(config_path)
     hit = _strict_read_cache_hit(path_key, cache_key)
@@ -63,14 +76,23 @@ def require_readable_strict_config(config_path: Path) -> dict[str, Any]:
     except Exception as exc:
         _warn_config_parse_failure(config_path, exc, fallback="refuse-write")
         raise _refuse_overwrite(
-            config_path, "has a formatting error", exc, _FIX_YAML.format(backups=_backups_dir_display())) from exc
+            config_path,
+            "has a formatting error",
+            exc,
+            _FIX_YAML.format(backups=_backups_dir_display()),
+        ) from exc
     if loaded is None:
         return {}
     if not isinstance(loaded, dict):
-        exc = TypeError(f"top-level YAML must be a mapping, got {type(loaded).__name__}")
+        exc = TypeError(
+            f"top-level YAML must be a mapping, got {type(loaded).__name__}"
+        )
         _warn_config_parse_failure(config_path, exc, fallback="refuse-write")
         raise _refuse_overwrite(
-            config_path, f"must start with settings names, but its top level is a {type(loaded).__name__}",
-            exc, _FIX_YAML.format(backups=_backups_dir_display())) from exc
+            config_path,
+            f"must start with settings names, but its top level is a {type(loaded).__name__}",
+            exc,
+            _FIX_YAML.format(backups=_backups_dir_display()),
+        ) from exc
     _STRICT_READ_CACHE[path_key] = (*cache_key, copy.deepcopy(loaded))
     return loaded

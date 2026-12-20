@@ -49,6 +49,7 @@ def _checkpoint_homes(entry: dict) -> list[Path]:
     with suppress(Exception):
         from gateway.host_topology import host_gateway_topology
         from hermes_cli.profiles import get_profile_dir
+
         topology = host_gateway_topology()
         if topology is not None and topology.pid == entry["pid"]:
             homes += [get_profile_dir(name) for name in topology.profiles]
@@ -64,11 +65,18 @@ def _kill_scope(unit: str) -> None:
     import subprocess
     from hermes_platform.resolver import locate_command
     from gateway.systemd_scope import systemd_user_bus_env
+
     if not (found := locate_command("systemctl").command):
         return
     with suppress(OSError, subprocess.TimeoutExpired):
-        subprocess.run([*found, "--user", "kill", "--signal=SIGKILL", unit], capture_output=True, timeout=15,
-                       stdin=subprocess.DEVNULL, env=systemd_user_bus_env(), check=False)
+        subprocess.run(
+            [*found, "--user", "kill", "--signal=SIGKILL", unit],
+            capture_output=True,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+            env=systemd_user_bus_env(),
+            check=False,
+        )
 
 
 def _sweep_one(record: dict) -> tuple[bool, str | None]:
@@ -77,12 +85,19 @@ def _sweep_one(record: dict) -> tuple[bool, str | None]:
     A PID whose start time does not match the recorded one was recycled and is never signalled."""
     from gateway.systemd_scope import _stop_systemd_unit
     from terminal_backends.process_registry import ProcessRegistry
+
     pid, born = record.get("pid"), record.get("host_start_time")
-    ours = isinstance(pid, int) and born is not None and ProcessRegistry._host_pid_is_ours(pid, born)
+    ours = (
+        isinstance(pid, int)
+        and born is not None
+        and ProcessRegistry._host_pid_is_ours(pid, born)
+    )
     if ours:
         ProcessRegistry._terminate_host_pid(pid, born)
     leftover = None
-    if (unit := record.get("systemd_unit")) and not _stop_systemd_unit(unit):  # reaps double-forked descendants
+    if (unit := record.get("systemd_unit")) and not _stop_systemd_unit(
+        unit
+    ):  # reaps double-forked descendants
         _kill_scope(unit)
         leftover = None if _stop_systemd_unit(unit) else unit
     return ours and not ProcessRegistry._host_pid_is_ours(pid, born), leftover
@@ -98,26 +113,40 @@ def _sweep_left_behind(homes: list[Path], owner_pid: int) -> tuple[int, int, lis
     records, skipped = [], 0
     for home in homes:
         with suppress(OSError, ValueError):
-            listed = json.loads((home / "processes.json").read_text(encoding="utf-8-sig"))
-            host = [r for r in listed if isinstance(r, dict) and (r.get("pid_scope") or "host") == "host"]
+            listed = json.loads(
+                (home / "processes.json").read_text(encoding="utf-8-sig")
+            )
+            host = [
+                r
+                for r in listed
+                if isinstance(r, dict) and (r.get("pid_scope") or "host") == "host"
+            ]
             owned = [r for r in host if r.get("owner_pid") == owner_pid]
             records += owned
             skipped += len(host) - len(owned)
     if not records:
         return 0, skipped, []
-    with ThreadPoolExecutor(max_workers=min(8, len(records)), thread_name_prefix="update-force-sweep") as pool:
+    with ThreadPoolExecutor(
+        max_workers=min(8, len(records)), thread_name_prefix="update-force-sweep"
+    ) as pool:
         results = list(pool.map(_sweep_one, records))
-    return sum(stopped for stopped, _ in results), skipped, [unit for _, unit in results if unit]
+    return (
+        sum(stopped for stopped, _ in results),
+        skipped,
+        [unit for _, unit in results if unit],
+    )
 
 
 def _live_work(entry: dict) -> list | None:
     """What the gateway is running right now: the live ``active-work`` verb, else its state file."""
     from hermes_cli.update_cmd_drain_report import read_active_work
+
     if not entry.get("home"):
         return None
     home = Path(entry["home"])
     with suppress(Exception):
         from gateway.control_socket import query_gateway_control
+
         answer = query_gateway_control(home, "active-work", timeout=3.0)
         if isinstance(answer, dict) and isinstance(answer.get("active_work"), list):
             return list(answer["active_work"])
@@ -131,16 +160,23 @@ def _ask_force_stop(entry: dict) -> bool:
     if not entry.get("home"):
         return False
     from gateway.control_socket import query_gateway_control
+
     with suppress(Exception):
-        ack = query_gateway_control(Path(entry["home"]), "pause-for-update", params={"force": True})
-        return bool(isinstance(ack, dict) and ack.get("force") is True
-                    and (ack.get("pausing") or ack.get("already_stopping")))
+        ack = query_gateway_control(
+            Path(entry["home"]), "pause-for-update", params={"force": True}
+        )
+        return bool(
+            isinstance(ack, dict)
+            and ack.get("force") is True
+            and (ack.get("pausing") or ack.get("already_stopping"))
+        )
     return False
 
 
 def _signal_stop(entry: dict) -> None:
     """Planned-stop marker + SIGTERM: the gateway's immediate ``stop()``, read as a planned stop."""
     from hermes_cli.update_cmd_windows import _write_update_planned_stop_marker
+
     if entry.get("home"):
         _write_update_planned_stop_marker(Path(entry["home"]), entry["pid"])
     with suppress(ProcessLookupError, PermissionError):
@@ -151,8 +187,13 @@ def _kill(entry: dict) -> None:
     """SIGKILL the gateway: through systemd for a unit (its privileged path reaches a system
     unit another account runs), else directly."""
     from hermes_cli.update_cmd_posix_pause import _manage_cmd
-    if entry.get("kind") == "systemd" and (cmd := _manage_cmd(entry["scope"])) is not None:
+
+    if (
+        entry.get("kind") == "systemd"
+        and (cmd := _manage_cmd(entry["scope"])) is not None
+    ):
         from hermes_cli.update_cmd_fleet import _systemctl
+
         _systemctl(cmd + ["kill", "--signal=SIGKILL", entry["unit"]], timeout=10)
         return
     with suppress(ProcessLookupError, PermissionError):
@@ -162,31 +203,45 @@ def _kill(entry: dict) -> None:
 def _describe(entry: dict, work: list | None) -> str:
     from hermes_cli.update_cmd_drain_report import describe_active_work_unit
     from hermes_cli.update_cmd_posix_pause import _names
+
     name = _names([entry])
     if not work:
         return f"  ⏹ {name}: stopped by --force (no active work reported)"
     home = Path(entry["home"]) if entry.get("home") else None
-    units = "; ".join(describe_active_work_unit(u, home) for u in work if isinstance(u, dict))
+    units = "; ".join(
+        describe_active_work_unit(u, home) for u in work if isinstance(u, dict)
+    )
     return f"  ⏹ {name}: stopped by --force, interrupting {len(work)} unit(s): {units}"
 
 
-def _stop_one(token: dict, entry: dict, lock: threading.Lock) -> tuple[bool, str] | None:
+def _stop_one(
+    token: dict, entry: dict, lock: threading.Lock
+) -> tuple[bool, str] | None:
     """Stop *entry* within its own deadline. ``None`` when it is gone (and, if supervised, its
     supervisor is stopped), else ``(unsettled, why)``: *unsettled* when its stop is still running."""
     from hermes_cli import update_pause_record as pause_record
     from hermes_cli.update_cmd_posix_pause import _names, _stop_at_once, _wait_gone
+
     work = _live_work(entry)
     homes = _checkpoint_homes(entry)
     with lock:  # the pause record is one file shared by every entry
-        pause_record.mark_stop_sent(token, entry["pid"])  # before the request: a crash keeps it owed
+        pause_record.mark_stop_sent(
+            token, entry["pid"]
+        )  # before the request: a crash keeps it owed
     supervisor, failed = None, []
     if entry.get("kind"):
+
         def _supervisor_stop() -> None:
             try:
                 _stop_at_once(entry)
-            except Exception as exc:  # health: allow BLE001 -- reported as this entry's refusal below
+            except (
+                Exception
+            ) as exc:  # health: allow BLE001 -- reported as this entry's refusal below
                 failed.append(str(exc))
-        supervisor = threading.Thread(target=_supervisor_stop, name=f"force-stop-{entry['pid']}", daemon=True)
+
+        supervisor = threading.Thread(
+            target=_supervisor_stop, name=f"force-stop-{entry['pid']}", daemon=True
+        )
         supervisor.start()
     elif not _ask_force_stop(entry):
         _signal_stop(entry)
@@ -199,32 +254,54 @@ def _stop_one(token: dict, entry: dict, lock: threading.Lock) -> tuple[bool, str
     if supervisor is not None:
         supervisor.join(max(0.0, deadline - time.monotonic()))
     if alive or (supervisor is not None and supervisor.is_alive()):
-        print(f"  ⚠ gateway PID {entry['pid']} still stopping {FORCE_KILL_AFTER_S:.0f}s after the stop — killing it",
-              flush=True)
-        _kill(entry)  # a unit: SIGKILL to every process in its cgroup, so the stop job can settle
-        swept, skipped, leftover = _sweep_left_behind(homes, entry["pid"])  # its scopes/sessions: outside that cgroup
+        print(
+            f"  ⚠ gateway PID {entry['pid']} still stopping {FORCE_KILL_AFTER_S:.0f}s after the stop — killing it",
+            flush=True,
+        )
+        _kill(
+            entry
+        )  # a unit: SIGKILL to every process in its cgroup, so the stop job can settle
+        swept, skipped, leftover = _sweep_left_behind(
+            homes, entry["pid"]
+        )  # its scopes/sessions: outside that cgroup
         if swept:
-            print(f"  ⏹ {_names([entry])}: also stopped {swept} background process(es) it left behind", flush=True)
+            print(
+                f"  ⏹ {_names([entry])}: also stopped {swept} background process(es) it left behind",
+                flush=True,
+            )
         if skipped:
-            print(f"  ℹ {_names([entry])}: left {skipped} recorded background process(es) running that another "
-                  "process (or an older Hermes) recorded", flush=True)
+            print(
+                f"  ℹ {_names([entry])}: left {skipped} recorded background process(es) running that another "
+                "process (or an older Hermes) recorded",
+                flush=True,
+            )
         if leftover:
-            return True, (f"background scope(s) {', '.join(leftover)} of gateway PID {entry['pid']} still running "
-                          f"after SIGKILL (check `systemctl --user status {leftover[0]}`)")
+            return True, (
+                f"background scope(s) {', '.join(leftover)} of gateway PID {entry['pid']} still running "
+                f"after SIGKILL (check `systemctl --user status {leftover[0]}`)"
+            )
         if _wait_gone([entry["pid"]], _SETTLE_S, born):
-            return True, (f"gateway PID {entry['pid']} is still running after SIGKILL "
-                          f"(check `ps -o pid,stat,cmd -p {entry['pid']}`; a D-state process waits on I/O)")
+            return True, (
+                f"gateway PID {entry['pid']} is still running after SIGKILL "
+                f"(check `ps -o pid,stat,cmd -p {entry['pid']}`; a D-state process waits on I/O)"
+            )
     if supervisor is not None:
         # Keep ownership of the stop job until it settles: a rollback start would queue behind it.
         supervisor.join(_STOP_JOB_SETTLE_S)
         if supervisor.is_alive():
-            return True, f"{_supervisor_name(entry)} is still stopping gateway PID {entry['pid']} ({_check_hint(entry)})"
+            return (
+                True,
+                f"{_supervisor_name(entry)} is still stopping gateway PID {entry['pid']} ({_check_hint(entry)})",
+            )
     return (False, failed[0]) if failed else None
 
 
 def _supervisor_name(entry: dict) -> str:
-    return f"systemd's stop job for {entry['unit']}" if entry.get("kind") == "systemd" \
+    return (
+        f"systemd's stop job for {entry['unit']}"
+        if entry.get("kind") == "systemd"
         else f"launchd's bootout of {entry.get('label')}"
+    )
 
 
 def _check_hint(entry: dict) -> str:
@@ -239,11 +316,16 @@ def force_stop_gateways(token: dict, entries: list[dict]) -> None:
     stop request. Raises ``StopUnsettled`` when any stop is still running (the update must not
     restart or swap past it), else ``PauseRefused`` naming every entry that is not stopped."""
     from hermes_cli.update_cmd_posix_pause import PauseRefused, StopUnsettled
+
     if not entries:
         return
     lock = threading.Lock()
-    with ThreadPoolExecutor(max_workers=len(entries), thread_name_prefix="update-force") as pool:
-        refusals = [r for r in pool.map(lambda e: _stop_one(token, e, lock), entries) if r]
+    with ThreadPoolExecutor(
+        max_workers=len(entries), thread_name_prefix="update-force"
+    ) as pool:
+        refusals = [
+            r for r in pool.map(lambda e: _stop_one(token, e, lock), entries) if r
+        ]
     if unsettled := [why for still_running, why in refusals if still_running]:
         raise StopUnsettled("; ".join(unsettled))
     if refusals:

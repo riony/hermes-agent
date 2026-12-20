@@ -28,11 +28,13 @@ def redact_config_value(value: Any, _depth: int = 0) -> Any:
     if isinstance(value, dict):
         return {
             k: mask_secret(text)
-            if isinstance(k, str) and _is_secret_config_key(k) and (text := _maskable_secret_text(v))
+            if isinstance(k, str)
+            and _is_secret_config_key(k)
+            and (text := _maskable_secret_text(v))
             and not _ENV_PLACEHOLDER_RE.match(text)
             else redact_config_value(v, _depth + 1)
-            for k, v in value.items()}
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [redact_config_value(v, _depth + 1) for v in value]
     return value
-

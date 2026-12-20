@@ -58,8 +58,18 @@ class PluginHostUnsupported(RuntimeError):
 
 
 _REMOTE_EXCEPTIONS: dict[str, type[BaseException]] = {
-    cls.__name__: cls for cls in (ValueError, TypeError, KeyError, FileNotFoundError, PermissionError,
-                                  NotImplementedError, TimeoutError, LookupError, RuntimeError)
+    cls.__name__: cls
+    for cls in (
+        ValueError,
+        TypeError,
+        KeyError,
+        FileNotFoundError,
+        PermissionError,
+        NotImplementedError,
+        TimeoutError,
+        LookupError,
+        RuntimeError,
+    )
 }
 _REMOTE_EXCEPTIONS["PluginHostUnsupported"] = PluginHostUnsupported
 
@@ -76,7 +86,9 @@ _REMOTE_EXCEPTIONS["HostCallableReleased"] = HostCallableReleased
 # Hermes exceptions a plugin catches by class across the host boundary, carrying their ``reason``:
 # imported when one arrives (this module imports nothing from hermes_cli). Each takes
 # ``(message, reason=...)``.
-_REASONED_EXCEPTIONS = {"PluginClientRequestError": ("hermes_cli.plugin_rpc", "PluginClientRequestError")}
+_REASONED_EXCEPTIONS = {
+    "PluginClientRequestError": ("hermes_cli.plugin_rpc", "PluginClientRequestError")
+}
 
 
 def error_payload(exc: BaseException) -> dict[str, Any]:
@@ -86,8 +98,14 @@ def error_payload(exc: BaseException) -> dict[str, Any]:
     payload: dict[str, Any] = {"type": type(exc).__name__, "message": str(exc)}
     if payload["type"] in _REASONED_EXCEPTIONS:
         payload["reason"] = str(getattr(exc, "reason", "") or "")
-    base = next((c.__name__ for c in type(exc).__mro__
-                 if c.__name__ in _REMOTE_EXCEPTIONS and c is not RuntimeError), None)
+    base = next(
+        (
+            c.__name__
+            for c in type(exc).__mro__
+            if c.__name__ in _REMOTE_EXCEPTIONS and c is not RuntimeError
+        ),
+        None,
+    )
     if base and base != payload["type"]:
         payload["base"] = base
     return payload
@@ -100,7 +118,9 @@ def raise_remote(error: dict[str, Any]) -> None:
     message = str(error.get("message") or "")
     if type_name in _REASONED_EXCEPTIONS:
         module, attr = _REASONED_EXCEPTIONS[type_name]
-        raise getattr(importlib.import_module(module), attr)(message, reason=str(error.get("reason") or "failed"))
+        raise getattr(importlib.import_module(module), attr)(
+            message, reason=str(error.get("reason") or "failed")
+        )
     cls = _REMOTE_EXCEPTIONS.get(type_name)
     if cls is not None:
         raise cls(message)
@@ -127,8 +147,10 @@ class Opaque:
         self.type_name, self.text = type_name, text
 
     def __getattr__(self, name: str) -> Any:
-        raise AttributeError(f"{self.type_name!r} is a live object in the Hermes process and is not "
-                             f"available inside the plugin host (attribute {name!r})")
+        raise AttributeError(
+            f"{self.type_name!r} is a live object in the Hermes process and is not "
+            f"available inside the plugin host (attribute {name!r})"
+        )
 
     def __bool__(self) -> bool:
         return True
@@ -139,11 +161,22 @@ class Opaque:
 
 # The keys decode() reads as a tag, and the wrapper that marks a plain dict carrying one of them.
 _PLAIN_DICT = "__dict__"
-_WIRE_TAGS = frozenset({"__record__", "__bytes__", "__opaque__", "__callable__", "__object__", "__handle__",
-                        _PLAIN_DICT})
+_WIRE_TAGS = frozenset(
+    {
+        "__record__",
+        "__bytes__",
+        "__opaque__",
+        "__callable__",
+        "__object__",
+        "__handle__",
+        _PLAIN_DICT,
+    }
+)
 
 
-def encode(value: Any, refs: Optional[Callable[[Any], Optional[dict]]] = None, _depth: int = 0) -> Any:
+def encode(
+    value: Any, refs: Optional[Callable[[Any], Optional[dict]]] = None, _depth: int = 0
+) -> Any:
     """JSON-safe form of ``value``; ``refs`` may turn callables/objects into reference dicts."""
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
@@ -155,7 +188,9 @@ def encode(value: Any, refs: Optional[Callable[[Any], Optional[dict]]] = None, _
         return str(value)
     if isinstance(value, (bytes, bytearray)):
         return {"__bytes__": base64.b64encode(bytes(value)).decode("ascii")}
-    if isinstance(value, (dict, types.MappingProxyType)):  # a read-only mapping is plain data too
+    if isinstance(
+        value, (dict, types.MappingProxyType)
+    ):  # a read-only mapping is plain data too
         plain = {str(k): encode(v, refs, _depth + 1) for k, v in value.items()}
         # A dict that happens to carry a tag key ({"__record__": ...} in a plugin's JSON) is data, not a
         # tag: wrapped, so decode() hands it back as the same dict instead of a Record or a proxy.
@@ -169,12 +204,20 @@ def encode(value: Any, refs: Optional[Callable[[Any], Optional[dict]]] = None, _
         if ref is not None:
             return ref
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        fields = {f.name: getattr(value, f.name, None) for f in dataclasses.fields(value)}
-        return {"__record__": type(value).__name__, "fields": encode(fields, refs, _depth + 1)}
+        fields = {
+            f.name: getattr(value, f.name, None) for f in dataclasses.fields(value)
+        }
+        return {
+            "__record__": type(value).__name__,
+            "fields": encode(fields, refs, _depth + 1),
+        }
     dump = getattr(value, "model_dump", None)  # pydantic models
     if callable(dump) and not isinstance(value, type):
         try:
-            return {"__record__": type(value).__name__, "fields": encode(dump(), refs, _depth + 1)}
+            return {
+                "__record__": type(value).__name__,
+                "fields": encode(dump(), refs, _depth + 1),
+            }
         except Exception:
             pass
     try:
@@ -198,7 +241,9 @@ def decode(value: Any, resolve: Optional[Callable[[dict], Any]] = None) -> Any:
         return base64.b64decode(value["__bytes__"])
     if "__opaque__" in value:
         return Opaque(str(value["__opaque__"]), str(value.get("repr") or ""))
-    if ("__callable__" in value or "__object__" in value or "__handle__" in value) and resolve is not None:
+    if (
+        "__callable__" in value or "__object__" in value or "__handle__" in value
+    ) and resolve is not None:
         return resolve(value)
     return {k: decode(v, resolve) for k, v in value.items()}
 
@@ -221,8 +266,13 @@ def restore(value: Any, hint: Any) -> Any:
     try:
         if dataclasses.is_dataclass(hint) and isinstance(value, Record):
             hints = typing.get_type_hints(hint)
-            return hint(**{f.name: restore(value[f.name], hints.get(f.name))
-                           for f in dataclasses.fields(hint) if f.init and f.name in value})
+            return hint(
+                **{
+                    f.name: restore(value[f.name], hints.get(f.name))
+                    for f in dataclasses.fields(hint)
+                    if f.init and f.name in value
+                }
+            )
         if issubclass(hint, (enum.Enum, PurePath)):
             return hint(value)
     except (TypeError, ValueError, NameError):
@@ -230,8 +280,15 @@ def restore(value: Any, hint: Any) -> Any:
     return value
 
 
-_SEQUENCES: dict[Any, type] = {list: list, tuple: tuple, set: set, frozenset: frozenset,
-                               abc.Sequence: list, abc.Set: frozenset, abc.Iterable: list}
+_SEQUENCES: dict[Any, type] = {
+    list: list,
+    tuple: tuple,
+    set: set,
+    frozenset: frozenset,
+    abc.Sequence: list,
+    abc.Set: frozenset,
+    abc.Iterable: list,
+}
 
 
 def _restore_container(value: Any, origin: Any, args: tuple) -> Any:
@@ -241,8 +298,14 @@ def _restore_container(value: Any, origin: Any, args: tuple) -> Any:
     kind = _SEQUENCES.get(origin)
     if kind is None or not isinstance(value, list):
         return value
-    if kind is tuple and args and args[-1] is not Ellipsis:  # tuple[str, str]: one hint per slot
-        return tuple(restore(v, a) for v, a in zip(value, args)) if len(args) == len(value) else tuple(value)
+    if (
+        kind is tuple and args and args[-1] is not Ellipsis
+    ):  # tuple[str, str]: one hint per slot
+        return (
+            tuple(restore(v, a) for v, a in zip(value, args))
+            if len(args) == len(value)
+            else tuple(value)
+        )
     return kind(restore(v, args[0] if args else None) for v in value)
 
 
@@ -264,7 +327,9 @@ def declared_return(cls: type, name: str) -> Any:
         return None
 
 
-def restore_arguments(fn: Optional[Callable[..., Any]], args: list, kwargs: dict) -> tuple[list, dict]:
+def restore_arguments(
+    fn: Optional[Callable[..., Any]], args: list, kwargs: dict
+) -> tuple[list, dict]:
     """``args``/``kwargs`` for a call to the unbound method ``fn``, each rebuilt as its declared
     parameter type. Positional stays positional and keyword stays keyword: the plugin's override may
     take ``**kwargs`` where the ABC names the parameter."""
@@ -275,16 +340,30 @@ def restore_arguments(fn: Optional[Callable[..., Any]], args: list, kwargs: dict
         params = list(inspect.signature(fn).parameters.values())[1:]  # drop ``self``
     except (NameError, TypeError, ValueError, AttributeError):
         return args, kwargs
-    by_position = [p.name for p in params
-                   if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
-    restored = [restore(value, hints.get(name)) for value, name in zip(args, by_position)]
-    restored += list(args[len(restored):])
-    by_name = {p.name for p in params
-               if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)}
-    return restored, {k: restore(v, hints.get(k)) if k in by_name else v for k, v in kwargs.items()}
+    by_position = [
+        p.name
+        for p in params
+        if p.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    restored = [
+        restore(value, hints.get(name)) for value, name in zip(args, by_position)
+    ]
+    restored += list(args[len(restored) :])
+    by_name = {
+        p.name
+        for p in params
+        if p.kind
+        in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+    return restored, {
+        k: restore(v, hints.get(k)) if k in by_name else v for k, v in kwargs.items()
+    }
 
 
-def restore_callback_arguments(fn: Callable[..., Any], args: list, kwargs: dict) -> tuple[list, dict]:
+def restore_callback_arguments(
+    fn: Callable[..., Any], args: list, kwargs: dict
+) -> tuple[list, dict]:
     """``args``/``kwargs`` for a call to the already-bound callback ``fn``, each rebuilt as its
     declared parameter type (an ``AgentNotice`` crosses as a ``Record`` and comes back as the real
     dataclass). Unlike :func:`restore_arguments` there is no ``self`` to drop."""
@@ -293,18 +372,32 @@ def restore_callback_arguments(fn: Callable[..., Any], args: list, kwargs: dict)
         params = list(inspect.signature(fn).parameters.values())
     except (NameError, TypeError, ValueError, AttributeError):
         return args, kwargs
-    by_position = [p.name for p in params
-                   if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
-    restored = [restore(value, hints.get(name)) for value, name in zip(args, by_position)]
-    restored += list(args[len(restored):])
-    by_name = {p.name for p in params
-               if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)}
-    return restored, {k: restore(v, hints.get(k)) if k in by_name else v for k, v in kwargs.items()}
+    by_position = [
+        p.name
+        for p in params
+        if p.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    restored = [
+        restore(value, hints.get(name)) for value, name in zip(args, by_position)
+    ]
+    restored += list(args[len(restored) :])
+    by_name = {
+        p.name
+        for p in params
+        if p.kind
+        in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+    return restored, {
+        k: restore(v, hints.get(k)) if k in by_name else v for k, v in kwargs.items()
+    }
 
 
 def is_async_callable(fn: Any) -> bool:
     target = getattr(fn, "__func__", fn)
-    return inspect.iscoroutinefunction(target) or inspect.iscoroutinefunction(getattr(fn, "__call__", None))  # noqa: B004 -- __call__ feeds iscoroutinefunction (async instances), not a callability test
+    return inspect.iscoroutinefunction(target) or inspect.iscoroutinefunction(
+        getattr(fn, "__call__", None)
+    )  # noqa: B004 -- __call__ feeds iscoroutinefunction (async instances), not a callability test
 
 
 def describe_signature(fn: Any) -> Optional[list]:
@@ -314,23 +407,33 @@ def describe_signature(fn: Any) -> Optional[list]:
         sig = inspect.signature(fn)
     except (TypeError, ValueError):
         return None
-    return [[p.name, int(p.kind), p.default is not inspect.Parameter.empty] for p in sig.parameters.values()]
+    return [
+        [p.name, int(p.kind), p.default is not inspect.Parameter.empty]
+        for p in sig.parameters.values()
+    ]
 
 
 def signature_from(spec: Optional[list]):
     if not spec:
         return None
     try:
-        return inspect.Signature([
-            inspect.Parameter(name, inspect._ParameterKind(kind),
-                              default=None if has_default else inspect.Parameter.empty)
-            for name, kind, has_default in spec
-        ])
+        return inspect.Signature(
+            [
+                inspect.Parameter(
+                    name,
+                    inspect._ParameterKind(kind),
+                    default=None if has_default else inspect.Parameter.empty,
+                )
+                for name, kind, has_default in spec
+            ]
+        )
     except (TypeError, ValueError):
         return None
 
 
-_SERVING: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar("plugin_host_serving", default=None)
+_SERVING: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar(
+    "plugin_host_serving", default=None
+)
 
 
 def serving_request() -> Optional[int]:
@@ -346,10 +449,18 @@ def bind_serving_request(request_id: Optional[int]) -> None:
 class Channel:
     """Bidirectional request/response over a pair of byte streams (one JSON document per line)."""
 
-    def __init__(self, reader: BinaryIO, writer: BinaryIO,
-                 handler: Callable[[str, dict[str, Any], Optional[int]], Any], *, name: str,
-                 on_close: Optional[Callable[[str], None]] = None,
-                 context_for_origin: Optional[Callable[[Optional[int]], contextvars.Context]] = None):
+    def __init__(
+        self,
+        reader: BinaryIO,
+        writer: BinaryIO,
+        handler: Callable[[str, dict[str, Any], Optional[int]], Any],
+        *,
+        name: str,
+        on_close: Optional[Callable[[str], None]] = None,
+        context_for_origin: Optional[
+            Callable[[Optional[int]], contextvars.Context]
+        ] = None,
+    ):
         self._reader, self._writer = reader, writer
         self._handler, self._name, self._on_close = handler, name, on_close
         self._context_for_origin = context_for_origin
@@ -358,9 +469,13 @@ class Channel:
         self._pending: dict[int, Future] = {}
         self._pending_lock = threading.Lock()
         self._contexts: dict[int, contextvars.Context] = {}
-        self._threads: dict[int, int] = {}  # the thread that sent each in-flight request
+        self._threads: dict[
+            int, int
+        ] = {}  # the thread that sent each in-flight request
         self._closed_reason: Optional[str] = None
-        self._thread = threading.Thread(target=self._read_loop, name=f"{name}-reader", daemon=True)
+        self._thread = threading.Thread(
+            target=self._read_loop, name=f"{name}-reader", daemon=True
+        )
 
     def start(self) -> Channel:
         self._thread.start()
@@ -378,7 +493,9 @@ class Channel:
         """The thread that sent ``request_id`` (still in flight), blocked until it is answered."""
         return self._threads.get(request_id) if request_id is not None else None
 
-    def request(self, method: str, params: dict[str, Any], *, timeout: Optional[float] = None) -> Any:
+    def request(
+        self, method: str, params: dict[str, Any], *, timeout: Optional[float] = None
+    ) -> Any:
         if self._closed_reason is not None:
             raise PluginHostUnavailable(self._closed_reason)
         request_id = next(self._ids)
@@ -387,8 +504,12 @@ class Channel:
             self._pending[request_id] = future
         self._contexts[request_id] = contextvars.copy_context()
         self._threads[request_id] = threading.get_ident()
-        message = {"id": request_id, "method": method, "params": params,
-                   "origin": _SERVING.get()}
+        message = {
+            "id": request_id,
+            "method": method,
+            "params": params,
+            "origin": _SERVING.get(),
+        }
         try:
             self._send(message)
             return future.result(timeout=timeout)
@@ -399,7 +520,9 @@ class Channel:
             self._threads.pop(request_id, None)
 
     def _send(self, message: dict[str, Any]) -> None:
-        data = (json.dumps(message, separators=(",", ":"), allow_nan=True) + "\n").encode("utf-8")
+        data = (
+            json.dumps(message, separators=(",", ":"), allow_nan=True) + "\n"
+        ).encode("utf-8")
         with self._write_lock:
             if self._closed_reason is not None:
                 raise PluginHostUnavailable(self._closed_reason)
@@ -419,11 +542,17 @@ class Channel:
                 try:
                     message = json.loads(line)
                 except ValueError:
-                    logger.warning("%s: dropped a malformed frame: %.200r", self._name, line)
+                    logger.warning(
+                        "%s: dropped a malformed frame: %.200r", self._name, line
+                    )
                     continue
                 if "method" in message:
-                    threading.Thread(target=self._serve, args=(message,), daemon=True,
-                                     name=f"{self._name}-rpc").start()
+                    threading.Thread(
+                        target=self._serve,
+                        args=(message,),
+                        daemon=True,
+                        name=f"{self._name}-rpc",
+                    ).start()
                     continue
                 with self._pending_lock:
                     future = self._pending.get(message.get("id"))
@@ -441,12 +570,20 @@ class Channel:
         def run() -> dict[str, Any]:
             token = _SERVING.set(request_id)
             try:
-                result = self._handler(str(message.get("method")), message.get("params") or {}, origin)
+                result = self._handler(
+                    str(message.get("method")), message.get("params") or {}, origin
+                )
                 return {"id": request_id, "result": result}
-            except BaseException as exc:  # a plugin may raise anything, SystemExit included
+            except (
+                BaseException
+            ) as exc:  # a plugin may raise anything, SystemExit included
                 if not isinstance(exc, Exception):
-                    logger.warning("%s: request %s raised %s", self._name, message.get("method"),
-                                   type(exc).__name__)
+                    logger.warning(
+                        "%s: request %s raised %s",
+                        self._name,
+                        message.get("method"),
+                        type(exc).__name__,
+                    )
                 return {"id": request_id, "error": error_payload(exc)}
             finally:
                 _SERVING.reset(token)
@@ -458,15 +595,22 @@ class Channel:
             self._send(reply)
         except PluginHostUnavailable:
             pass
-        except (TypeError, ValueError) as exc:  # unserializable result slipped past encode()
-            self._send({"id": request_id, "error": {"type": "TypeError", "message": str(exc)}})
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:  # unserializable result slipped past encode()
+            self._send(
+                {"id": request_id, "error": {"type": "TypeError", "message": str(exc)}}
+            )
 
     def result_of(self, reply: dict[str, Any]) -> Any:
         if "error" in reply:
             raise_remote(reply["error"])
         return reply.get("result")
 
-    def call(self, method: str, params: dict[str, Any], *, timeout: Optional[float] = None) -> Any:
+    def call(
+        self, method: str, params: dict[str, Any], *, timeout: Optional[float] = None
+    ) -> Any:
         return self.result_of(self.request(method, params, timeout=timeout))
 
     def _close(self, reason: str) -> None:

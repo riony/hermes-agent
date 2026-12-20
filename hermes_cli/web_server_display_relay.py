@@ -72,7 +72,9 @@ class DisplayAdmissions:
         self._by_ticket.pop(ticket, None)
         while len(self._by_ticket) >= _MAX_ADMISSIONS:
             del self._by_ticket[next(iter(self._by_ticket))]
-        self._by_ticket[ticket] = Admission(time.monotonic() + _ADMISSION_TTL_S, api_origin, admitted)
+        self._by_ticket[ticket] = Admission(
+            time.monotonic() + _ADMISSION_TTL_S, api_origin, admitted
+        )
 
     def get(self, ticket: str) -> Admission | None:
         self._prune()
@@ -80,18 +82,27 @@ class DisplayAdmissions:
 
     def _prune(self) -> None:
         now = time.monotonic()
-        for key in [key for key, entry in self._by_ticket.items() if entry.expires <= now]:
+        for key in [
+            key for key, entry in self._by_ticket.items() if entry.expires <= now
+        ]:
             del self._by_ticket[key]
 
 
 def _rpc_id(value: Any) -> str | int | None:
-    return value if isinstance(value, (str, int)) and not isinstance(value, bool) else None
+    return (
+        value if isinstance(value, (str, int)) and not isinstance(value, bool) else None
+    )
 
 
 class ObserveWatch:
     """Pairs a relayed ``/api/ws`` socket's ``display.observe`` requests with the gateway's answers."""
 
-    def __init__(self, admissions: DisplayAdmissions, api_origin: str | None, admitted: str | None) -> None:
+    def __init__(
+        self,
+        admissions: DisplayAdmissions,
+        api_origin: str | None,
+        admitted: str | None,
+    ) -> None:
         self._admissions = admissions
         self._api_origin = api_origin
         self._admitted = admitted
@@ -124,7 +135,9 @@ class ObserveWatch:
             return
         if not isinstance(message, dict) or "method" in message:
             return
-        if (rpc_id := _rpc_id(message.get("id"))) is None or rpc_id not in self._pending:
+        if (
+            rpc_id := _rpc_id(message.get("id"))
+        ) is None or rpc_id not in self._pending:
             return
         del self._pending[rpc_id]
         result = message.get("result")
@@ -137,7 +150,9 @@ class ObserveWatch:
 def display_ws_url(api_origin: str, ticket: str) -> str:
     """The gateway's ``/api/display/ws`` carrying ``ticket`` as its only query parameter."""
     origin = api_origin.replace("https:", "wss:", 1).replace("http:", "ws:", 1)
-    return f"{origin}{_DISPLAY_PATH}?{urllib.parse.urlencode({'display_ticket': ticket})}"
+    return (
+        f"{origin}{_DISPLAY_PATH}?{urllib.parse.urlencode({'display_ticket': ticket})}"
+    )
 
 
 async def dial_display(api_origin: str, ticket: str):
@@ -151,8 +166,15 @@ async def dial_display(api_origin: str, ticket: str):
         # Xvnc's updates reach the gateway's bridge in 64 KiB reads; no frame limit beyond the gateway's own.
         # No keepalive ping on this loopback hop (#164247): a gateway event loop held past one ping
         # cycle must not drop the viewer; a dead local gateway still ends TCP with FIN/RST.
-        return await connect(display_ws_url(api_origin, ticket), open_timeout=10, proxy=None,
-                             max_size=None, compression=None, ping_interval=None, ping_timeout=None)
+        return await connect(
+            display_ws_url(api_origin, ticket),
+            open_timeout=10,
+            proxy=None,
+            max_size=None,
+            compression=None,
+            ping_interval=None,
+            ping_timeout=None,
+        )
     except (OSError, TimeoutError, ValueError) as exc:
         raise GatewayUnavailable("dial_failed", type(exc).__name__) from exc
     except Exception as exc:  # health: allow BLE001 -- websockets handshake refusals have no common base
@@ -184,7 +206,9 @@ async def relay_display(relay: Any, ws: Any, ticket: str) -> None:
     admissions: DisplayAdmissions = relay.display_admissions
     if (admission := admissions.get(ticket)) is None:
         # Not an answer a relayed ``/api/ws`` received, or older than its ticket: nothing is dialed.
-        await ws.close(code=_CLOSE_BAD_TICKET, reason="display ticket missing, expired or used")
+        await ws.close(
+            code=_CLOSE_BAD_TICKET, reason="display ticket missing, expired or used"
+        )
         return
     admitted = admission.admitted
     if admitted is not None and not is_current(admitted):
@@ -201,8 +225,10 @@ async def relay_display(relay: Any, ws: Any, ticket: str) -> None:
     early: list[dict] = []
     try:
         while not dial.done():
-            await asyncio.wait({dial, reader} if reader is not None else {dial},
-                               return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(
+                {dial, reader} if reader is not None else {dial},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
             if reader is None or not reader.done():
                 continue
             message = reader.result()
@@ -217,7 +243,10 @@ async def relay_display(relay: Any, ws: Any, ticket: str) -> None:
             reader.cancel()
         _log.warning("display relay: no gateway for the viewer: %s", exc)
         # 4401 sends the viewer back to ``display.observe``, which names what is wrong.
-        await ws.close(code=_CLOSE_BAD_TICKET, reason=_reason_text(f"gateway_unavailable: {exc.reason}"))
+        await ws.close(
+            code=_CLOSE_BAD_TICKET,
+            reason=_reason_text(f"gateway_unavailable: {exc.reason}"),
+        )
         return
     except BaseException:
         if reader is not None:
@@ -226,23 +255,36 @@ async def relay_display(relay: Any, ws: Any, ticket: str) -> None:
         raise
     try:
         if admitted is not None:
-            if not is_current(admitted):  # signed out while dialing: the gateway's bridge keeps the lease
+            if not is_current(
+                admitted
+            ):  # signed out while dialing: the gateway's bridge keeps the lease
                 _abort(upstream)
                 await ws.close(code=_CLOSE_BAD_TICKET, reason="Signed out")
                 return
-            track(ws, admitted)  # closes the viewer at once if a sign-out lands from here on
+            track(
+                ws, admitted
+            )  # closes the viewer at once if a sign-out lands from here on
         await _pipe(ws, upstream, early, reader)
     except asyncio.CancelledError:
-        _abort(upstream)  # this process is going away, not the viewer: the human keeps the lease
+        _abort(
+            upstream
+        )  # this process is going away, not the viewer: the human keeps the lease
         raise
     finally:
         if reader is not None:
             reader.cancel()
-        with contextlib.suppress(Exception):  # cancelled mid-pipe (shutdown): never leak the gateway socket
+        with contextlib.suppress(
+            Exception
+        ):  # cancelled mid-pipe (shutdown): never leak the gateway socket
             await asyncio.shield(upstream.close())
 
 
-async def _pipe(ws: Any, upstream: Any, early: list[dict] | None = None, reader: asyncio.Task | None = None) -> None:
+async def _pipe(
+    ws: Any,
+    upstream: Any,
+    early: list[dict] | None = None,
+    reader: asyncio.Task | None = None,
+) -> None:
     """Frames both ways as they are; the end that closes first passes its code to the other. A viewer
     that drops (1006) drops the gateway leg too, so the gateway's bridge keeps the human's lease the
     way a dropped direct viewer does; a clean close (1000/1001) hands control back, even when it lands
@@ -265,22 +307,38 @@ async def _pipe(ws: Any, upstream: Any, early: list[dict] | None = None, reader:
             else:
                 msg = await ws.receive()
             if msg["type"] == "websocket.disconnect":
-                return "client", int(msg.get("code") or 1006), str(msg.get("reason") or "")
+                return (
+                    "client",
+                    int(msg.get("code") or 1006),
+                    str(msg.get("reason") or ""),
+                )
             data = msg.get("bytes")
             if data is None:
                 data = msg.get("text")
             if data is None:
                 continue
             try:
-                await upstream.send(data)  # waits while the gateway's socket is backed up
+                await upstream.send(
+                    data
+                )  # waits while the gateway's socket is backed up
             except ConnectionClosed:
-                return "gateway", upstream.close_code or 1006, upstream.close_reason or ""
+                return (
+                    "gateway",
+                    upstream.close_code or 1006,
+                    upstream.close_reason or "",
+                )
 
     async def gateway_to_viewer() -> tuple[str, int, str]:
         with contextlib.suppress(ConnectionClosed):
-            async for data in upstream:  # not read again until the viewer took the last frame
+            async for (
+                data
+            ) in upstream:  # not read again until the viewer took the last frame
                 try:
-                    await (ws.send_text(data) if isinstance(data, str) else ws.send_bytes(data))
+                    await (
+                        ws.send_text(data)
+                        if isinstance(data, str)
+                        else ws.send_bytes(data)
+                    )
                 except Exception as exc:  # health: allow BLE001 -- the viewer leg broke, not the gateway's
                     return "relay", 1011, type(exc).__name__
         return "gateway", upstream.close_code or 1006, upstream.close_reason or ""
@@ -297,10 +355,16 @@ async def _pipe(ws: Any, upstream: Any, early: list[dict] | None = None, reader:
             # explicit close must reach the gateway, or the gateway keeps the lease it meant to return.
             if not to_gateway.done():
                 await asyncio.wait({to_gateway}, timeout=_CLOSE_GRACE_S)
-            if to_gateway.done() and not to_gateway.cancelled() and to_gateway.exception() is None:
+            if (
+                to_gateway.done()
+                and not to_gateway.cancelled()
+                and to_gateway.exception() is None
+            ):
                 if (viewer := to_gateway.result())[0] == "client":
                     side, code, reason = viewer
-    except Exception as exc:  # health: allow BLE001 -- a broken viewer read closes both ends
+    except (
+        Exception
+    ) as exc:  # health: allow BLE001 -- a broken viewer read closes both ends
         side, code, reason = "relay", 1011, type(exc).__name__
     finally:
         for task in tasks:
@@ -320,7 +384,9 @@ async def _pipe(ws: Any, upstream: Any, early: list[dict] | None = None, reader:
             _abort(upstream)
         return
     if side == "relay":
-        _abort(upstream)  # the viewer leg broke (a send to a dropped viewer): not a clean close either
+        _abort(
+            upstream
+        )  # the viewer leg broke (a send to a dropped viewer): not a clean close either
     sendable = code if code not in _UNSENDABLE else CLOSE_GATEWAY_LOST
     with contextlib.suppress(Exception):
         await ws.close(code=sendable, reason=_reason_text(reason))

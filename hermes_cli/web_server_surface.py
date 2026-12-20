@@ -58,22 +58,58 @@ class SurfacePolicy:
 
 POLICIES: dict[str, SurfacePolicy] = {
     "serve": SurfacePolicy(
-        serves_spa=False, html_token=False, host_terminal=True, launch_link=False, gateway_ticket=False,
-        own_origin_cookie_writes=False, web_access=False, browser_files=False,
-        desktop_plugins=False, ui_preferences=False, client_direct_voice=True),
+        serves_spa=False,
+        html_token=False,
+        host_terminal=True,
+        launch_link=False,
+        gateway_ticket=False,
+        own_origin_cookie_writes=False,
+        web_access=False,
+        browser_files=False,
+        desktop_plugins=False,
+        ui_preferences=False,
+        client_direct_voice=True,
+    ),
     "dashboard": SurfacePolicy(
-        serves_spa=True, html_token=False, host_terminal=False, launch_link=True, gateway_ticket=False,
-        own_origin_cookie_writes=False, web_access=False, browser_files=False,
-        desktop_plugins=False, ui_preferences=False, client_direct_voice=True),
+        serves_spa=True,
+        html_token=False,
+        host_terminal=False,
+        launch_link=True,
+        gateway_ticket=False,
+        own_origin_cookie_writes=False,
+        web_access=False,
+        browser_files=False,
+        desktop_plugins=False,
+        ui_preferences=False,
+        client_direct_voice=True,
+    ),
     "gateway": SurfacePolicy(
-        serves_spa=True, html_token=True, host_terminal=True, launch_link=False, gateway_ticket=False,
-        own_origin_cookie_writes=False, web_access=True, browser_files=False,
-        desktop_plugins=False, ui_preferences=False, client_direct_voice=True),
+        serves_spa=True,
+        html_token=True,
+        host_terminal=True,
+        launch_link=False,
+        gateway_ticket=False,
+        own_origin_cookie_writes=False,
+        web_access=True,
+        browser_files=False,
+        desktop_plugins=False,
+        ui_preferences=False,
+        client_direct_voice=True,
+    ),
     "webapp": SurfacePolicy(
-        serves_spa=True, html_token=False, host_terminal=True, launch_link=True, gateway_ticket=True,
-        own_origin_cookie_writes=True, web_access=True, browser_files=True,
-        desktop_plugins=True, ui_preferences=True, client_direct_voice=False,
-        gateway_connections=True),
+        serves_spa=True,
+        html_token=False,
+        host_terminal=True,
+        launch_link=True,
+        gateway_ticket=True,
+        own_origin_cookie_writes=True,
+        web_access=True,
+        browser_files=True,
+        desktop_plugins=True,
+        ui_preferences=True,
+        client_direct_voice=False,
+        gateway_connections=True,
+    ),
 }
 
 
@@ -82,7 +118,9 @@ def surface(state: Any) -> str:
     recorded = getattr(state, "ui_surface", None)
     if recorded:
         return recorded
-    return "gateway" if getattr(state, "gateway_runner", None) is not None else "dashboard"
+    return (
+        "gateway" if getattr(state, "gateway_runner", None) is not None else "dashboard"
+    )
 
 
 def policy(state: Any) -> SurfacePolicy:
@@ -92,6 +130,7 @@ def policy(state: Any) -> SurfacePolicy:
 def route_on(field: str) -> Callable[[Request], None]:
     """A route dependency answering 404 where the serving surface's policy leaves *field* off, so
     the route does not exist there for any caller."""
+
     def surface_serves(request: Request) -> None:
         if not getattr(policy(request.app.state), field):
             raise HTTPException(status_code=404, detail="Not Found")

@@ -43,7 +43,7 @@ def _safe_filename(value: str | None) -> str:
     # leading dot, then strip the extension separator needed by read_file.
     stem = _SAFE_FILENAME.sub("-", name.stem).strip(".-") or "attachment"
     suffix = _SAFE_FILENAME.sub("-", name.suffix).rstrip(".-")[:119]
-    return stem[:120 - len(suffix)] + suffix
+    return stem[: 120 - len(suffix)] + suffix
 
 
 def _prune_stale_uploads(root: Path, *, now: float | None = None) -> None:
@@ -91,7 +91,9 @@ def resolve_upload_home(profile: str | None) -> Path:
     try:
         assert_named_profile_home_live(home)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Profile home is unavailable") from exc
+        raise HTTPException(
+            status_code=404, detail="Profile home is unavailable"
+        ) from exc
     return home
 
 
@@ -116,7 +118,9 @@ def ensure_profile_subdir(
         if mode is not None:
             directory.chmod(mode)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Profile was deleted during upload") from exc
+        raise HTTPException(
+            status_code=404, detail="Profile was deleted during upload"
+        ) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=denied) from exc
     except OSError as exc:
@@ -136,7 +140,10 @@ def publish_staged_upload(staged, profile_home: Path, filename: str) -> Path:
         mode=0o700,
     )
     _prune_stale_uploads(upload_root)
-    target = upload_root / f"{_STAGED_PREFIX}{secrets.token_hex(8)}-{_safe_filename(filename)}"
+    target = (
+        upload_root
+        / f"{_STAGED_PREFIX}{secrets.token_hex(8)}-{_safe_filename(filename)}"
+    )
     try:
         with removed_on_failure(target):
             fd = os.open(
@@ -154,9 +161,13 @@ def publish_staged_upload(staged, profile_home: Path, filename: str) -> Path:
             assert_named_profile_home_live(profile_home)
         return target
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Profile was deleted during upload") from exc
+        raise HTTPException(
+            status_code=404, detail="Profile was deleted during upload"
+        ) from exc
     except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"Could not stage file: {exc}") from exc
+        raise HTTPException(
+            status_code=500, detail=f"Could not stage file: {exc}"
+        ) from exc
 
 
 def staged_upload_descriptor(path: Path, profile_home: Path) -> dict | None:
@@ -183,10 +194,17 @@ def parse_staged_upload(descriptor: object) -> tuple[str, str]:
         raise ValueError("invalid staged upload")
     install_id = get_install_id()
     if not install_id or descriptor.get("install_id") != install_id:
-        raise ValueError("Staged attachment belongs to another Hermes backend; select the file again")
+        raise ValueError(
+            "Staged attachment belongs to another Hermes backend; select the file again"
+        )
     raw_home = descriptor.get("profile_home")
     raw_path = descriptor.get("path")
-    if not isinstance(raw_home, str) or not raw_home or not isinstance(raw_path, str) or not raw_path:
+    if (
+        not isinstance(raw_home, str)
+        or not raw_home
+        or not isinstance(raw_path, str)
+        or not raw_path
+    ):
         raise ValueError("invalid staged upload source")
     return raw_home, raw_path
 
@@ -222,4 +240,8 @@ def is_staged_upload(home: Path, target: Path) -> bool:
         uploads = (home / _UPLOADS_DIR).resolve(strict=True)
     except (OSError, RuntimeError):
         return False
-    return target.parent == uploads and target.name.startswith(_STAGED_PREFIX) and target.is_file()
+    return (
+        target.parent == uploads
+        and target.name.startswith(_STAGED_PREFIX)
+        and target.is_file()
+    )

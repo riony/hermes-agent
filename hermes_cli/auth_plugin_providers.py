@@ -15,6 +15,7 @@ callables that core consults BEFORE any built-in, name-keyed path:
 Every function here late-imports ``hermes_cli.auth`` names: this module is imported by the auth facade
 right after ``PROVIDER_REGISTRY`` exists, and by ``agent.credential_pool``.
 """
+
 from __future__ import annotations
 
 import copy
@@ -27,7 +28,9 @@ logger = logging.getLogger(__name__)
 # Providers handled outside the registry: kimi/zai have bespoke token refresh in auth.py;
 # openrouter/custom are aggregator/user-supplied and runtime_provider relies on
 # ``openrouter not in PROVIDER_REGISTRY``.
-_REGISTRY_PLUGIN_SKIP = frozenset({"kimi-coding", "kimi-coding-cn", "zai", "openrouter", "custom"})
+_REGISTRY_PLUGIN_SKIP = frozenset(
+    {"kimi-coding", "kimi-coding-cn", "zai", "openrouter", "custom"}
+)
 
 PLUGIN_AUTH_ACTIONS = ("add", "status", "logout", "disconnect", "refresh")
 
@@ -63,7 +66,9 @@ class HomeScopedRegistry(dict):
         mirrored = row.id in PLUGIN_MIRRORED_PROVIDERS
         if user is None:
             return row if shared is not None or not mirrored else None
-        if row.id in _REGISTRY_PLUGIN_SKIP or not (mirrored or row.id in _builtin_ids()):
+        if row.id in _REGISTRY_PLUGIN_SKIP or not (
+            mirrored or row.id in _builtin_ids()
+        ):
             return row
         return _home_row(row, user, from_profile=mirrored and shared is None)
 
@@ -81,6 +86,7 @@ class HomeScopedRegistry(dict):
         if not self._sync_pending or getattr(_SYNCING, "active", False):
             return
         import providers
+
         discovery_active = getattr(providers, "_discovery_active", None)
         if discovery_active is not None and discovery_active():
             return
@@ -128,11 +134,13 @@ class HomeScopedRegistry(dict):
 
 def _resolver() -> Callable[[str], tuple]:
     from providers import bound_profile_resolver
+
     return bound_profile_resolver()
 
 
 def _builtin_ids() -> frozenset:
     from hermes_cli.auth import BUILTIN_PROVIDER_IDS
+
     return BUILTIN_PROVIDER_IDS
 
 
@@ -160,8 +168,10 @@ def _home_row(row: Any, pp: Any, *, from_profile: bool) -> Any:
 def _api_key_env_fields(pp: Any) -> tuple[tuple, str]:
     """Split a profile's ``env_vars`` into (api-key vars, base-URL var); the URL var may be ""."""
     is_url = lambda v: v.endswith("_BASE_URL") or v.endswith("_URL")
-    return (tuple(v for v in pp.env_vars if not is_url(v)) or pp.env_vars,
-            next((v for v in pp.env_vars if is_url(v)), None) or "")
+    return (
+        tuple(v for v in pp.env_vars if not is_url(v)) or pp.env_vars,
+        next((v for v in pp.env_vars if is_url(v)), None) or "",
+    )
 
 
 def register_plugin_provider(pp: Any) -> None:
@@ -191,10 +201,20 @@ def _profile_row(pp: Any) -> Optional[Any]:
         if not pp.env_vars:
             return None
         key_vars, url_var = _api_key_env_fields(pp)
-        return _api_key_provider(pp.name, pp.display_name or pp.name, pp.base_url, key_vars,
-                                 pp.base_url_env_var or url_var)
-    return ProviderConfig(pp.name, pp.display_name or pp.name, auth_type, inference_base_url=pp.base_url,
-                          base_url_env_var=pp.base_url_env_var)
+        return _api_key_provider(
+            pp.name,
+            pp.display_name or pp.name,
+            pp.base_url,
+            key_vars,
+            pp.base_url_env_var or url_var,
+        )
+    return ProviderConfig(
+        pp.name,
+        pp.display_name or pp.name,
+        auth_type,
+        inference_base_url=pp.base_url,
+        base_url_env_var=pp.base_url_env_var,
+    )
 
 
 def registry_auth_type(pp: Any) -> str:
@@ -222,7 +242,11 @@ def _user_owns_alias(pp: Any, alias: str) -> bool:
     except Exception:
         return False
     owner = get_provider_profile(alias)
-    return owner is not None and owner.name == pp.name and provider_source(pp.name) == "user"
+    return (
+        owner is not None
+        and owner.name == pp.name
+        and provider_source(pp.name) == "user"
+    )
 
 
 def mirror_aliases(pconfig: Any, pp: Any) -> None:
@@ -273,6 +297,7 @@ def sync_plugin_provider_registry() -> int:
 
     try:
         from providers import list_providers, provider_source
+
         profiles = list_providers()
         home_profile = lambda name: _resolver()(name)[0]
     except Exception:
@@ -283,10 +308,18 @@ def sync_plugin_provider_registry() -> int:
         if pp.name in PROVIDER_REGISTRY:
             # Only rows core wrote (built-in or mirrored) — a row the plugin injected itself is its
             # own, more specific declaration and stays as written.
-            core_row = pp.name in BUILTIN_PROVIDER_IDS or pp.name in PLUGIN_MIRRORED_PROVIDERS
-            if core_row and pp.name not in _REGISTRY_PLUGIN_SKIP and provider_source(pp.name) == "user":
+            core_row = (
+                pp.name in BUILTIN_PROVIDER_IDS or pp.name in PLUGIN_MIRRORED_PROVIDERS
+            )
+            if (
+                core_row
+                and pp.name not in _REGISTRY_PLUGIN_SKIP
+                and provider_source(pp.name) == "user"
+            ):
                 row = dict.__getitem__(PROVIDER_REGISTRY, pp.name)
-                if home_profile(pp.name) is not pp:  # registered process-wide: every home reads it
+                if (
+                    home_profile(pp.name) is not pp
+                ):  # registered process-wide: every home reads it
                     override_registry_row(row, pp)
                 mirror_aliases(row, pp)
             continue
@@ -295,7 +328,11 @@ def sync_plugin_provider_registry() -> int:
         # Rows whose ``registry_after`` anchor belongs to a still-pending profile wait for it so
         # merged plugins keep the same registry order as separate directories.
         pending_keys = {k for pp in pending for k in (pp.name, *pp.aliases)}
-        ready = [pp for pp in pending if not pp.registry_after or pp.registry_after not in pending_keys] or pending
+        ready = [
+            pp
+            for pp in pending
+            if not pp.registry_after or pp.registry_after not in pending_keys
+        ] or pending
         for pp in ready:
             register_plugin_provider(pp)
             added += pp.name in PROVIDER_REGISTRY
@@ -308,7 +345,11 @@ def canonical_registry_rows() -> list[tuple[str, Any]]:
     plugin's row, so a scan or listing sees each provider once, under its own id."""
     from hermes_cli.auth import PROVIDER_REGISTRY
 
-    return [(pid, pconfig) for pid, pconfig in PROVIDER_REGISTRY.items() if pid == pconfig.id]
+    return [
+        (pid, pconfig)
+        for pid, pconfig in PROVIDER_REGISTRY.items()
+        if pid == pconfig.id
+    ]
 
 
 def registry_lookup(provider_id: str) -> Optional[Any]:
@@ -357,7 +398,10 @@ def is_refreshable_oauth_provider(provider: str) -> bool:
     """Built-in refreshable set OR a plugin profile shipping ``refresh_credential``."""
     from agent.credential_pool import REFRESHABLE_OAUTH_PROVIDERS
 
-    return provider in REFRESHABLE_OAUTH_PROVIDERS or plugin_refresh_hook(provider) is not None
+    return (
+        provider in REFRESHABLE_OAUTH_PROVIDERS
+        or plugin_refresh_hook(provider) is not None
+    )
 
 
 def dispatch_plugin_auth(action: str, args: Any, provider: str) -> bool:
@@ -380,10 +424,14 @@ def dispatch_plugin_auth(action: str, args: Any, provider: str) -> bool:
     except SystemExit:
         raise
     except Exception as exc:
-        raise SystemExit(f"{provider} auth handler failed for `{action}`: {type(exc).__name__}: {exc}") from exc
+        raise SystemExit(
+            f"{provider} auth handler failed for `{action}`: {type(exc).__name__}: {exc}"
+        ) from exc
 
 
-def plugin_missing_auth_handler_error(provider: str, action: str) -> Optional[SystemExit]:
+def plugin_missing_auth_handler_error(
+    provider: str, action: str
+) -> Optional[SystemExit]:
     """Fail loud for a registered non-api-key plugin that ships no ``auth_handler``.
 
     Its login is not something core can perform (there is no token endpoint to call), and silently
@@ -392,12 +440,17 @@ def plugin_missing_auth_handler_error(provider: str, action: str) -> Optional[Sy
     if provider not in PLUGIN_MIRRORED_PROVIDERS:
         return None
     profile = plugin_profile(provider)
-    if profile is None or registry_auth_type(profile) == "api_key" or plugin_auth_handler(provider) is not None:
+    if (
+        profile is None
+        or registry_auth_type(profile) == "api_key"
+        or plugin_auth_handler(provider) is not None
+    ):
         return None
     return SystemExit(
         f"Provider '{provider}' declares auth_type '{profile.auth_type}' but its plugin ships no "
         f"auth_handler, so `hermes auth {action} {provider}` cannot be handled. Add "
-        "`auth_handler=` to its ProviderProfile (see the model-provider plugin guide).")
+        "`auth_handler=` to its ProviderProfile (see the model-provider plugin guide)."
+    )
 
 
 def _pool_entry_expired(entry: Any) -> bool:
@@ -425,18 +478,32 @@ def get_plugin_oauth_auth_status(provider_id: str) -> dict[str, Any]:
         return {"logged_in": False}
     from agent.credential_pool import STATUS_DEAD, load_pool
 
-    entries = [e for e in load_pool(provider_id).entries() if (e.access_token or e.agent_key or "").strip()]
+    entries = [
+        e
+        for e in load_pool(provider_id).entries()
+        if (e.access_token or e.agent_key or "").strip()
+    ]
     live = [e for e in entries if not _pool_entry_expired(e)]
-    refreshable = ([e for e in entries if e.refresh_token and e.last_status != STATUS_DEAD]
-                   if not live and plugin_refresh_hook(provider_id) else [])
+    refreshable = (
+        [e for e in entries if e.refresh_token and e.last_status != STATUS_DEAD]
+        if not live and plugin_refresh_hook(provider_id)
+        else []
+    )
     return {
-        "configured": True, "provider": provider_id, "logged_in": bool(live),
-        "needs_refresh": bool(refreshable), "accounts": len(entries),
-        "base_url": next((e.base_url for e in live + refreshable if e.base_url), "") or "",
-        "hint": "" if live else f"Run `hermes auth add {provider_id}` to sign in."}
+        "configured": True,
+        "provider": provider_id,
+        "logged_in": bool(live),
+        "needs_refresh": bool(refreshable),
+        "accounts": len(entries),
+        "base_url": next((e.base_url for e in live + refreshable if e.base_url), "")
+        or "",
+        "hint": "" if live else f"Run `hermes auth add {provider_id}` to sign in.",
+    }
 
 
-def disconnect_refusal(outcome: dict[str, Any], provider_name: str) -> Optional[tuple[str, str]]:
+def disconnect_refusal(
+    outcome: dict[str, Any], provider_name: str
+) -> Optional[tuple[str, str]]:
     """Judge a provider profile's ``disconnect_account`` result: None when it removed credentials,
     else ``(kind, message)``. Shared by the CLI and the web router so both refuse the same results.
 
@@ -444,12 +511,18 @@ def disconnect_refusal(outcome: dict[str, Any], provider_name: str) -> Optional[
     so there is nothing of its own to remove) or ``"nothing_removed"`` (no account or pool row went).
     """
     if outcome.get("inherited_from_default"):
-        return ("inherited_from_default", f"{provider_name} sign-in is inherited from the default profile. "
-                "Switch to the default profile to sign out or disconnect it.")
+        return (
+            "inherited_from_default",
+            f"{provider_name} sign-in is inherited from the default profile. "
+            "Switch to the default profile to sign out or disconnect it.",
+        )
     try:
         removed_rows = int(outcome.get("removed_pool_entries") or 0)
     except (TypeError, ValueError):
         removed_rows = 0
     if not outcome.get("removed_subs") and removed_rows <= 0:
-        return ("nothing_removed", f"No stored credentials were removed for {provider_name}.")
+        return (
+            "nothing_removed",
+            f"No stored credentials were removed for {provider_name}.",
+        )
     return None

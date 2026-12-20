@@ -69,7 +69,9 @@ def _canonical_endpoint(base_url: str) -> str:
     parsed = urllib.parse.urlparse(str(base_url or "").strip())
     scheme = parsed.scheme.lower()
     port = parsed.port or {"http": 80, "https": 443}.get(scheme, "")
-    return f"{scheme}://{(parsed.hostname or '').lower()}:{port}{parsed.path.rstrip('/')}"
+    return (
+        f"{scheme}://{(parsed.hostname or '').lower()}:{port}{parsed.path.rstrip('/')}"
+    )
 
 
 def endpoint_identity(base_url: str) -> str:
@@ -92,6 +94,7 @@ def endpoint_api_key_env(base_url: str) -> str:
     """``HERMES_CUSTOM_<HOST[_PORT][_PATH]>_<HASH>_API_KEY``; ``HERMES_MODEL_API_KEY`` when the URL
     has no host."""
     from hermes_cli.config import custom_endpoint_key_env
+
     identity = endpoint_identity(base_url)
     return custom_endpoint_key_env(identity) if identity else model_api_key_env()
 
@@ -119,47 +122,72 @@ def env_reference_owners(cfg: dict, env_name: str) -> list[dict]:
     """The blocks of a RAW (unexpanded) config that read ``env_name``: ``api_key: ${NAME}`` or
     ``key_env`` / ``api_key_env: NAME``."""
     ref = f"${{{env_name}}}"
-    return [b for b in _credential_blocks(cfg)
-            if str(b.get("api_key") or "").strip() == ref or env_name in (b.get("key_env"), b.get("api_key_env"))]
+    return [
+        b
+        for b in _credential_blocks(cfg)
+        if str(b.get("api_key") or "").strip() == ref
+        or env_name in (b.get("key_env"), b.get("api_key_env"))
+    ]
 
 
 def env_still_referenced(cfg: dict, env_name: str) -> bool:
     """True when a block of ``cfg`` (raw or ``load_config``-expanded) still reads ``env_name``; an
     expanded ``${NAME}`` shows up as the variable's value, so a block holding that value counts."""
     from hermes_cli.config import load_env
+
     if env_reference_owners(cfg, env_name):
         return True
     value = load_env().get(env_name)
-    return bool(value) and any(str(b.get("api_key") or "").strip() == value for b in _credential_blocks(cfg))
+    return bool(value) and any(
+        str(b.get("api_key") or "").strip() == value for b in _credential_blocks(cfg)
+    )
 
 
 def _block_base_url(block: dict) -> str:
-    return str(block.get("base_url") or block.get("url") or block.get("api") or "").strip()
+    return str(
+        block.get("base_url") or block.get("url") or block.get("api") or ""
+    ).strip()
 
 
-def other_endpoint_reads(env_name: str, base_url: str, own_provider: Any = None) -> bool:
+def other_endpoint_reads(
+    env_name: str, base_url: str, own_provider: Any = None
+) -> bool:
     """True when a RAW config block for an endpoint other than ``base_url`` reads ``env_name``.
     ``own_provider`` is the ``providers.<key>`` being saved: its on-disk row is the caller itself,
     even when this save changes its ``base_url``."""
     from hermes_cli.config import read_raw_config
+
     raw = read_raw_config()
     providers = raw.get("providers")
-    own = providers.get(own_provider) if own_provider is not None and isinstance(providers, dict) else None
+    own = (
+        providers.get(own_provider)
+        if own_provider is not None and isinstance(providers, dict)
+        else None
+    )
     mine = _canonical_endpoint(base_url)
-    return any(b is not own and _block_base_url(b) and _canonical_endpoint(_block_base_url(b)) != mine
-               for b in env_reference_owners(raw, env_name))
+    return any(
+        b is not own
+        and _block_base_url(b)
+        and _canonical_endpoint(_block_base_url(b)) != mine
+        for b in env_reference_owners(raw, env_name)
+    )
 
 
-def _refuse_cross_endpoint_overwrite(env_name: str, value: str, base_url: str, own_provider: Any = None) -> None:
+def _refuse_cross_endpoint_overwrite(
+    env_name: str, value: str, base_url: str, own_provider: Any = None
+) -> None:
     """Refuse to change ``env_name`` when a config block for ANOTHER endpoint reads it: the new value
     is this endpoint's key, and overwriting would send it to that other host."""
     from hermes_cli.config import load_env
+
     current = load_env().get(env_name)
     if not current or current == value:
         return
     if other_endpoint_reads(env_name, base_url, own_provider):
-        raise ValueError(f"refusing to overwrite {env_name}: another endpoint in config.yaml reads it "
-                         "and it holds a different key")
+        raise ValueError(
+            f"refusing to overwrite {env_name}: another endpoint in config.yaml reads it "
+            "and it holds a different key"
+        )
 
 
 def _endpoint_key_envs(cfg: dict, base_url: str):
@@ -168,8 +196,11 @@ def _endpoint_key_envs(cfg: dict, base_url: str):
     wanted = _canonical_endpoint(base_url)
     for block in _credential_blocks(cfg):
         name = str(block.get("key_env") or "")
-        if (name.startswith(("HERMES_CUSTOM_", "HERMES_PROVIDER_")) and _block_base_url(block)
-                and _canonical_endpoint(_block_base_url(block)) == wanted):
+        if (
+            name.startswith(("HERMES_CUSTOM_", "HERMES_PROVIDER_"))
+            and _block_base_url(block)
+            and _canonical_endpoint(_block_base_url(block)) == wanted
+        ):
             yield name, other_endpoint_reads(name, base_url)
 
 
@@ -178,7 +209,9 @@ def known_endpoint_key_env(cfg: dict, base_url: str) -> str:
     for ``base_url``, so a save for that endpoint updates the row's variable instead of forking a
     second one. User-chosen names (``OPENAI_API_KEY``) are never reused: they may serve elsewhere, and
     neither is a name another endpoint also reads (:func:`shared_endpoint_key_envs`)."""
-    return next((name for name, shared in _endpoint_key_envs(cfg, base_url) if not shared), "")
+    return next(
+        (name for name, shared in _endpoint_key_envs(cfg, base_url) if not shared), ""
+    )
 
 
 def shared_endpoint_key_envs(cfg: dict, base_url: str) -> list[str]:
@@ -186,16 +219,25 @@ def shared_endpoint_key_envs(cfg: dict, base_url: str) -> list[str]:
     when rows spell the default port both ways). A writer that saves this endpoint's key under a new
     variable moves the blocks onto it (:func:`repoint_endpoint_key_env`), else selecting them later
     brings back the other key."""
-    return list(dict.fromkeys(name for name, shared in _endpoint_key_envs(cfg, base_url) if shared))
+    return list(
+        dict.fromkeys(
+            name for name, shared in _endpoint_key_envs(cfg, base_url) if shared
+        )
+    )
 
 
-def repoint_endpoint_key_env(cfg: dict, base_url: str, old_env: str, new_env: str) -> None:
+def repoint_endpoint_key_env(
+    cfg: dict, base_url: str, old_env: str, new_env: str
+) -> None:
     """Point every block of ``cfg`` for ``base_url`` whose ``key_env`` is ``old_env`` at ``new_env``;
     blocks for other endpoints keep ``old_env`` and the key it holds."""
     wanted = _canonical_endpoint(base_url)
     for block in _credential_blocks(cfg):
-        if (block.get("key_env") == old_env and _block_base_url(block)
-                and _canonical_endpoint(_block_base_url(block)) == wanted):
+        if (
+            block.get("key_env") == old_env
+            and _block_base_url(block)
+            and _canonical_endpoint(_block_base_url(block)) == wanted
+        ):
             block["key_env"] = new_env
 
 
@@ -218,15 +260,19 @@ def refs_supported() -> bool:
     """Only a file-backed config shares the machine's ``.env``. Under Remote Config the document is
     served to every host while ``.env`` stays local, so a reference would not resolve elsewhere."""
     from hermes_cli.config_backend import supports_file_tooling
+
     return supports_file_tooling()
 
 
-def store_secret(env_name: str, value: str, base_url: str = "", own_provider: Any = None) -> str:
+def store_secret(
+    env_name: str, value: str, base_url: str = "", own_provider: Any = None
+) -> str:
     """Save ``value`` to ``.env`` as ``env_name`` and return the ``${env_name}`` reference.
     Raises ``ValueError`` when the ``.env`` write lock forbids the name, or when ``base_url`` (the
     endpoint the key is for) is given and another endpoint's block reads ``env_name``, so the caller
     refuses the whole write instead of pointing config.yaml at a variable that was never saved."""
     from hermes_cli.config import require_env_writable, save_env_value
+
     require_env_writable(env_name, "set")
     if base_url:
         _refuse_cross_endpoint_overwrite(env_name, value, base_url, own_provider)
@@ -238,7 +284,12 @@ def secret_ref_for(env_name: str, value: Any, base_url: str = "") -> Any:
     """The value a writer should persist for a credential field: ``${env_name}`` after saving a
     literal secret to ``.env``; empty values, existing references and non-strings unchanged (also
     under a backend that cannot share ``.env``)."""
-    if not isinstance(value, str) or not value.strip() or is_env_reference(value) or not refs_supported():
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or is_env_reference(value)
+        or not refs_supported()
+    ):
         return value
     return store_secret(env_name, value.strip(), base_url)
 
@@ -254,15 +305,25 @@ def _literal_path(parts: list[str], user_config: dict) -> list[str]:
     dots (``providers["lab.example"]``) is one segment, so ``providers.lab.example.api_key`` is
     classified as the provider block it writes, not as an unknown 4-part path."""
     from hermes_cli.config import _greedy_literal_match
+
     out: list[str] = []
     node: Any = user_config
     i = 0
     while i < len(parts):
-        match = _greedy_literal_match(node, parts[i:]) if isinstance(node, dict) else None
-        if match is None:  # a list index, or a key the write will create: one segment each
+        match = (
+            _greedy_literal_match(node, parts[i:]) if isinstance(node, dict) else None
+        )
+        if (
+            match is None
+        ):  # a list index, or a key the write will create: one segment each
             out.append(parts[i])
-            node = (node[int(parts[i])] if isinstance(node, list) and parts[i].isdigit()
-                    and int(parts[i]) < len(node) else None)
+            node = (
+                node[int(parts[i])]
+                if isinstance(node, list)
+                and parts[i].isdigit()
+                and int(parts[i]) < len(node)
+                else None
+            )
             i += 1
             continue
         key, consumed = match
@@ -289,7 +350,9 @@ def _custom_provider_entry_key_env(entry: dict, index: str) -> str:
     ``providers.<name>`` key, so naming by name would let two hosts share one key."""
     if endpoint_identity(_block_base_url(entry)):
         return endpoint_api_key_env(_block_base_url(entry))
-    return provider_name_key_env(str(entry.get("name") or "").strip() or f"custom_providers_{index}")
+    return provider_name_key_env(
+        str(entry.get("name") or "").strip() or f"custom_providers_{index}"
+    )
 
 
 def config_path_api_key_env(parts: list[str], user_config: dict) -> Optional[str]:
@@ -308,7 +371,9 @@ def config_path_api_key_env(parts: list[str], user_config: dict) -> Optional[str
     if len(head) == 2 and head[0] == "providers":
         return provider_name_key_env(head[1])
     if len(head) == 2 and head[0] == "custom_providers":
-        return _custom_provider_entry_key_env(_config_block(parts, user_config), head[1])
+        return _custom_provider_entry_key_env(
+            _config_block(parts, user_config), head[1]
+        )
     return None
 
 
@@ -317,16 +382,21 @@ def config_set_secret_value(key: str, value: Any, user_config: dict) -> Any:
     for a path in :func:`config_path_api_key_env` is saved to ``.env`` (a note names the variable)
     and its ``${VAR}`` reference returned; a refused ``.env`` write exits without writing."""
     from hermes_cli.config import _exit_invalid, _split_key_path
+
     parts = _literal_path(_split_key_path(key), user_config)
     env_name = config_path_api_key_env(parts, user_config)
     if env_name is None:
         return value
     try:  # the block's URL arms store_secret's refusal when another endpoint reads env_name
-        stored = secret_ref_for(env_name, value, _block_base_url(_config_block(parts, user_config)))
+        stored = secret_ref_for(
+            env_name, value, _block_base_url(_config_block(parts, user_config))
+        )
     except ValueError as exc:
         _exit_invalid(f"✗ {exc}")
     if stored != value:
-        print(f"  (secret saved to .env as {env_name}; config.yaml stores the reference {stored})")
+        print(
+            f"  (secret saved to .env as {env_name}; config.yaml stores the reference {stored})"
+        )
     return stored
 
 
@@ -336,10 +406,15 @@ def masked_display_value(key: str, value: Any) -> Any:
     ``${VAR}`` reference is not a secret and is shown as is. A mapping or list value gets its nested
     credential keys masked, as ``config get`` does."""
     from hermes_cli.config import _is_secret_config_key
-    from hermes_cli.config_secret_display import _maskable_secret_text, redact_config_value
+    from hermes_cli.config_secret_display import (
+        _maskable_secret_text,
+        redact_config_value,
+    )
+
     if not (text := _maskable_secret_text(value)):
         return redact_config_value(value)
     if _is_secret_config_key(key) and not is_env_reference(text):
         from agent.redact import mask_secret
+
         return mask_secret(text)
     return value

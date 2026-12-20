@@ -27,6 +27,7 @@ def backend_retired_by_migration(home: Optional[Path] = None) -> bool:
     migration may have stopped half-way, so nothing starts the old backend on a guess."""
     if home is None:
         from hermes_constants import get_hermes_home
+
         home = get_hermes_home()
     path = Path(home) / MANIFEST_NAME
     try:
@@ -34,7 +35,9 @@ def backend_retired_by_migration(home: Optional[Path] = None) -> bool:
     except FileNotFoundError:
         return False
     except (OSError, ValueError):
-        return os.path.exists(path)  # never raises (Path.exists does on an unsearchable home before 3.14)
+        return os.path.exists(
+            path
+        )  # never raises (Path.exists does on an unsearchable home before 3.14)
     if not isinstance(manifest, dict) or not isinstance(manifest.get("state"), str):
         return True
     return manifest["state"] not in {"restored", "rolled_back"}

@@ -66,7 +66,9 @@ def _browser_value_from_env(key: str, value: str) -> Any:
     if key == "headed":
         return True if value.lower() in ("1", "true", "yes", "on") else None
     if key == "engine":
-        return value.lower() if value.lower() in ("auto", "lightpanda", "chrome") else None
+        return (
+            value.lower() if value.lower() in ("auto", "lightpanda", "chrome") else None
+        )
     if key == "executable_path" and _inside_pm_store(value):
         return None
     if key == "user_data_dir" and not os.path.isabs(os.path.expanduser(value)):
@@ -83,7 +85,11 @@ def _config_decided(key: str, current: Any) -> bool:
     if key == "engine":
         return str(current or "").strip().lower() not in ("", "auto")
     if key == "headed":
-        return current is not None and str(current).strip().lower() in ("true", "1", "yes")
+        return current is not None and str(current).strip().lower() in (
+            "true",
+            "1",
+            "yes",
+        )
     return current not in (None, "", [])
 
 
@@ -94,8 +100,10 @@ _BACKEND_REASONS = {
     "agent-browser": "agent-browser left Hermes; browser_exec is the browser now",
     "camofox": "Camofox is now the camofox plugin (`hermes plugins install camofox`)",
     "local": "browser_exec launches Hermes's packaged Chromium itself (browser.cloud_provider: local)",
-    **dict.fromkeys(("browserbase", "firecrawl", "nous"),
-                    "a cloud browser is chosen with browser.cloud_provider (`hermes tools` → Browser Automation)"),
+    **dict.fromkeys(
+        ("browserbase", "firecrawl", "nous"),
+        "a cloud browser is chosen with browser.cloud_provider (`hermes tools` → Browser Automation)",
+    ),
 }
 
 
@@ -108,18 +116,27 @@ def _backend_removed_note(backend: Any) -> str:
 
 
 def move_agent_browser_env(
-    home, browser: dict, *, env_values: dict[str, str] | None = None,
+    home,
+    browser: dict,
+    *,
+    env_values: dict[str, str] | None = None,
     preserve_keys: set[tuple[str, ...]] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Move *home*'s AGENT_BROWSER_* settings into *browser* (its raw ``browser:`` section), never over a
     value that already won over them (:func:`_config_decided`). Returns the ``NAME → browser.key`` moves and
     the notes for a relative profile pinned to an absolute directory, which the user must read."""
     moved, pinned = [], []
-    source = _agent_browser_env(home) if env_values is None else _normalize_agent_browser_env(env_values)
+    source = (
+        _agent_browser_env(home)
+        if env_values is None
+        else _normalize_agent_browser_env(env_values)
+    )
     for name, value in source.items():
         key = dict(_AGENT_BROWSER_ENV_KEYS)[name]
         # A fresh pick wins even at the default; old materialised defaults still defer to the env.
-        if (preserve_keys and ("browser", key) in preserve_keys) or _config_decided(key, browser.get(key)):
+        if (preserve_keys and ("browser", key) in preserve_keys) or _config_decided(
+            key, browser.get(key)
+        ):
             continue
         new = _browser_value_from_env(key, value)
         if new is None:
@@ -128,8 +145,10 @@ def move_agent_browser_env(
         moved.append(f"{name} → browser.{key}")
         if key == "user_data_dir" and new != value:
             # Resolved against this process's cwd, which need not be where Hermes ran before.
-            pinned.append(f"pinned browser.user_data_dir to {new}: {name}={value} was relative to the directory "
-                          f"Hermes ran in; check that the browser logins are there")
+            pinned.append(
+                f"pinned browser.user_data_dir to {new}: {name}={value} was relative to the directory "
+                f"Hermes ran in; check that the browser logins are there"
+            )
     return moved, pinned
 
 
@@ -146,7 +165,10 @@ def agent_browser_env_pending() -> bool:
 
 
 def adopt_agent_browser_env(
-    home, config: dict, *, pinned_out: list[str] | None = None,
+    home,
+    config: dict,
+    *,
+    pinned_out: list[str] | None = None,
     preserve_keys: set[tuple[str, ...]] | None = None,
 ) -> list[str]:
     """*config* is about to give *home* its first ``_config_version`` outside a config step, so the v52 step
@@ -164,6 +186,7 @@ def adopt_agent_browser_env(
             from pathlib import Path
 
             from hermes_cli.left_core_migration import defer_startup_notice
+
             for note in formatted:
                 defer_startup_notice(note, home=Path(home))
     return moved
@@ -193,10 +216,14 @@ def migrate_to_52(config: dict[str, Any], results: dict[str, Any], quiet: bool) 
     if "backend" in browser:
         backend = browser.pop("backend")
         # YAML 1.1 reads an unquoted `off` as False; core treated that as off too.
-        if backend is False or (isinstance(backend, str) and backend.strip().lower() == "off"):
+        if backend is False or (
+            isinstance(backend, str) and backend.strip().lower() == "off"
+        ):
             # config_added is what `hermes update` re-surfaces on its quiet path, so the notice rides in it.
-            note = ("removed browser.backend: off — the built-in browser tools are gone and browser_exec is the "
-                    "browser now; to turn browsing off, disable the `browser` toolset in `hermes tools`")
+            note = (
+                "removed browser.backend: off — the built-in browser tools are gone and browser_exec is the "
+                "browser now; to turn browsing off, disable the `browser` toolset in `hermes tools`"
+            )
             added.append(note)
             messages.append(f"  ✓ {note[0].upper()}{note[1:]}.")
             notices.append(f"{note[0].upper()}{note[1:]}.")
@@ -206,7 +233,9 @@ def migrate_to_52(config: dict[str, Any], results: dict[str, Any], quiet: bool) 
         browser.pop("extension_control")
         added.append("removed browser.extension_control")
     if plan_inputs is not None:
-        moved, pinned = move_agent_browser_env(None, browser, env_values=dict(plan_inputs.agent_browser_env))
+        moved, pinned = move_agent_browser_env(
+            None, browser, env_values=dict(plan_inputs.agent_browser_env)
+        )
         used = False
     else:
         home = Path(get_hermes_home())
@@ -218,7 +247,9 @@ def migrate_to_52(config: dict[str, Any], results: dict[str, Any], quiet: bool) 
         notices.append(f"{note[0].upper()}{note[1:]}.")
     if moved:
         added.append(f"browser: {', '.join(moved)}")
-        messages.append(f"  ✓ Moved agent-browser settings from .env to config.yaml: {', '.join(moved)}")
+        messages.append(
+            f"  ✓ Moved agent-browser settings from .env to config.yaml: {', '.join(moved)}"
+        )
     if not added and not used:
         return
     _keep()

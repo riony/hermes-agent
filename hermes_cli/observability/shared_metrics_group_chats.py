@@ -22,8 +22,10 @@ logger = logging.getLogger(__name__)
 
 # The contract builds the closed dimension sets from these names (``SIZE_BUCKETS`` each).
 GROUP_CHAT_SNAPSHOT_FIELDS = (
-    "group_chat_count_bucket", "group_chat_active_7d_count_bucket",
-    "group_chat_created_7d_count_bucket", "group_chat_peer_count_bucket",
+    "group_chat_count_bucket",
+    "group_chat_active_7d_count_bucket",
+    "group_chat_created_7d_count_bucket",
+    "group_chat_peer_count_bucket",
 )
 _WINDOW_SECONDS = 7 * 24 * 3600
 
@@ -50,13 +52,26 @@ def _read(database: Path, since: float) -> tuple[dict[str, list[int]], set[str]]
     in_use = any(os.path.exists(f"{database}{suffix}") for suffix in ("-wal", "-shm"))
     uri = f"{database.absolute().as_uri()}?mode=ro{'' if in_use else '&immutable=1'}"
     with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=1)) as connection:
-        tables = {name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        tables = {
+            name
+            for (name,) in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
         if "hosted_rooms" not in tables:
             return {}, set()
-        rooms = {room_id: flags for room_id, *flags in connection.execute(_ROOMS, {"since": since})}
+        rooms = {
+            room_id: flags
+            for room_id, *flags in connection.execute(_ROOMS, {"since": since})
+        }
         retired = set()
         if "hosted_room_retired_ids" in tables:
-            retired = {room_id for (room_id,) in connection.execute("SELECT room_id FROM hosted_room_retired_ids")}
+            retired = {
+                room_id
+                for (room_id,) in connection.execute(
+                    "SELECT room_id FROM hosted_room_retired_ids"
+                )
+            }
         return rooms, retired
 
 
@@ -73,7 +88,9 @@ def group_chat_snapshot_fields() -> dict[str, str]:
         since = time.time() - _WINDOW_SECONDS
         rooms, _ = _read(home / "state.db", since)
         standalone = default_db_path()
-        if standalone.parent == home:  # the root profile also counts the standalone backend's
+        if (
+            standalone.parent == home
+        ):  # the root profile also counts the standalone backend's
             # An upgraded install holds old rooms in both stores; the standalone copy (live, disbanded,
             # or pruned to a retired id) wins until the gateway takes it over (and fences it), so each
             # group chat is counted once.
@@ -83,7 +100,12 @@ def group_chat_snapshot_fields() -> dict[str, str]:
                 rooms.pop(room_id, None)
         live = [flags for disbanded, *flags in rooms.values() if not disbanded]
         counts = [len(live), *(sum(flags[i] for flags in live) for i in range(3))]
-        return {field: size_bucket(n) for field, n in zip(GROUP_CHAT_SNAPSHOT_FIELDS, counts, strict=True)}
+        return {
+            field: size_bucket(n)
+            for field, n in zip(GROUP_CHAT_SNAPSHOT_FIELDS, counts, strict=True)
+        }
     except Exception:  # never cost the rest of the snapshot
-        logger.debug("group chat counts unavailable for the install snapshot", exc_info=True)
+        logger.debug(
+            "group chat counts unavailable for the install snapshot", exc_info=True
+        )
         return {}

@@ -36,7 +36,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"  legacy-*       {_fmt_bytes(info['legacy_size_bytes'])}")
     print(f"Projects:        {info['project_count']}")
 
-    projects = sorted(info["projects"], key=lambda p: (p.get("last_touch") or 0), reverse=True)
+    projects = sorted(
+        info["projects"], key=lambda p: p.get("last_touch") or 0, reverse=True
+    )
     if projects:
         print()
         print(f"  {'WORKDIR':<60}  {'COMMITS':>7}  {'LAST TOUCH':>12}  STATE")
@@ -45,7 +47,9 @@ def cmd_status(args: argparse.Namespace) -> int:
             if len(wd) > 60:
                 wd = "…" + wd[-59:]
             state = "live" if p.get("exists") else "orphan"
-            print(f"  {wd:<60}  {p.get('commits', 0):>7}  {_fmt_age(p.get('last_touch')):>12}  {state}")
+            print(
+                f"  {wd:<60}  {p.get('commits', 0):>7}  {_fmt_age(p.get('last_touch')):>12}  {state}"
+            )
 
     legacy = info.get("legacy_archives", [])
     if legacy:
@@ -75,13 +79,19 @@ def cmd_prune(args: argparse.Namespace) -> int:
     if delete_orphans and not args.force:
         info = store_status()
         orphans = [p for p in info.get("projects", []) if not p.get("exists")]
-        pre_v2_orphans = [p for p in info.get("pre_v2_projects", []) if not p.get("exists")]
+        pre_v2_orphans = [
+            p for p in info.get("pre_v2_projects", []) if not p.get("exists")
+        ]
         if orphans or pre_v2_orphans:
-            print(f"This will permanently delete {len(orphans) + len(pre_v2_orphans)} "
-                  "orphan checkpoint project(s) whose workdir is not currently reachable:")
+            print(
+                f"This will permanently delete {len(orphans) + len(pre_v2_orphans)} "
+                "orphan checkpoint project(s) whose workdir is not currently reachable:"
+            )
             print()
             for p in orphans:
-                print(f"  {p.get('workdir') or '(unknown)'}  ({p.get('commits', 0)} commit(s))")
+                print(
+                    f"  {p.get('workdir') or '(unknown)'}  ({p.get('commits', 0)} commit(s))"
+                )
             for p in pre_v2_orphans:
                 print(f"  {p.get('workdir') or '(unknown)'}  (pre-v2 shadow repo)")
             print()
@@ -108,7 +118,8 @@ def cmd_prune(args: argparse.Namespace) -> int:
         retention_days=args.retention_days,
         delete_orphans=delete_orphans,
         max_total_size_mb=args.max_size_mb,
-        orphan_allowlist=orphan_allowlist)
+        orphan_allowlist=orphan_allowlist,
+    )
     print(f"Scanned:         {result['scanned']}")
     print(f"Deleted orphan:  {result['deleted_orphan']}")
     print(f"Deleted stale:   {result['deleted_stale']}")
@@ -179,7 +190,9 @@ def cmd_clear_legacy(args: argparse.Namespace) -> int:
         return 1
 
     result = clear_legacy()
-    print(f"Deleted {result['deleted']} archive(s), reclaimed {_fmt_bytes(result['bytes_freed'])}.")
+    print(
+        f"Deleted {result['deleted']} archive(s), reclaimed {_fmt_bytes(result['bytes_freed'])}."
+    )
     if result["errors"]:
         print(f"Could not delete {result['errors']} archive(s) (see logs).")
         return 2
@@ -191,30 +204,61 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
     parser.set_defaults(func=cmd_status)  # bare `hermes checkpoints` → status
     subs = parser.add_subparsers(dest="checkpoints_command", metavar="COMMAND")
 
-    p_status = subs.add_parser("status", help="Show total size, project count, and per-project breakdown")
-    p_status.add_argument("--limit", type=int, default=20, help="Max projects to list (default 20)")
+    p_status = subs.add_parser(
+        "status", help="Show total size, project count, and per-project breakdown"
+    )
+    p_status.add_argument(
+        "--limit", type=int, default=20, help="Max projects to list (default 20)"
+    )
     p_status.set_defaults(func=cmd_status)
 
     p_list = subs.add_parser("list", help="Alias for 'status'")
     p_list.add_argument("--limit", type=int, default=20)
     p_list.set_defaults(func=cmd_status)
 
-    p_prune = subs.add_parser("prune", help="Delete orphan/stale checkpoints and GC the store")
-    p_prune.add_argument("--retention-days", type=int, default=7,
-                         help="Drop projects whose last_touch is older than N days (default 7)")
-    p_prune.add_argument("--max-size-mb", type=int, default=500,
-                         help="After orphan/stale prune, drop oldest commits "
-                              "per project until total size <= this (default 500)")
-    p_prune.add_argument("--keep-orphans", action="store_true",
-                         help="Skip deleting projects whose workdir no longer exists")
-    p_prune.add_argument("-f", "--force", action="store_true",
-                         help="Skip the orphan-deletion confirmation prompt")
+    p_prune = subs.add_parser(
+        "prune", help="Delete orphan/stale checkpoints and GC the store"
+    )
+    p_prune.add_argument(
+        "--retention-days",
+        type=int,
+        default=7,
+        help="Drop projects whose last_touch is older than N days (default 7)",
+    )
+    p_prune.add_argument(
+        "--max-size-mb",
+        type=int,
+        default=500,
+        help="After orphan/stale prune, drop oldest commits "
+        "per project until total size <= this (default 500)",
+    )
+    p_prune.add_argument(
+        "--keep-orphans",
+        action="store_true",
+        help="Skip deleting projects whose workdir no longer exists",
+    )
+    p_prune.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="Skip the orphan-deletion confirmation prompt",
+    )
     p_prune.set_defaults(func=cmd_prune)
 
     for name, help_text, func in (
-        ("clear", "Delete the entire checkpoint base (all /rollback history)", cmd_clear),
-        ("clear-legacy", "Delete only the legacy-<ts>/ archives from v1 migration", cmd_clear_legacy),
+        (
+            "clear",
+            "Delete the entire checkpoint base (all /rollback history)",
+            cmd_clear,
+        ),
+        (
+            "clear-legacy",
+            "Delete only the legacy-<ts>/ archives from v1 migration",
+            cmd_clear_legacy,
+        ),
     ):
         p_clear = subs.add_parser(name, help=help_text)
-        p_clear.add_argument("-f", "--force", action="store_true", help="Skip confirmation prompt")
+        p_clear.add_argument(
+            "-f", "--force", action="store_true", help="Skip confirmation prompt"
+        )
         p_clear.set_defaults(func=func)

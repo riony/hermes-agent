@@ -4,6 +4,7 @@ Stdlib-only at import: launch (``hermes_bootstrap``) imports it before dependenc
 All checkout roots use PM's selected generation and facts; sealed payloads
 remain build-owned. ``--check`` is passive and never provisions tools.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -36,6 +37,7 @@ def _is_sealed(project_root: Path) -> bool:
         return False
     from hermes_cli.steward import read_install_stamp
     from pm.paths import install_stamp_path
+
     stamp_path = install_stamp_path(project_root)
     data = read_install_stamp(project_root)
     if not data:
@@ -55,15 +57,20 @@ def check_runtime(project_root: Path) -> str | None:
     import pm
     from hermes_cli.steward import read_install_stamp, sealed_steward
 
-    if (Path(project_root) / ".git").exists() and read_install_stamp(project_root).get("updateMechanism") != "self":
+    if (Path(project_root) / ".git").exists() and read_install_stamp(project_root).get(
+        "updateMechanism"
+    ) != "self":
         return None  # A developer's checkout does not owe managed products.
 
     problems = pm.activate()
     if not problems:
         return None
     steward = sealed_steward(Path(project_root))
-    remedy = (f"this {steward}-managed install must rebuild the artifact to fix"
-              if steward else "run `hermes pm install`")
+    remedy = (
+        f"this {steward}-managed install must rebuild the artifact to fix"
+        if steward
+        else "run `hermes pm install`"
+    )
     return f"install out of sync ({'; '.join(problems)}) — {remedy}"
 
 
@@ -71,7 +78,12 @@ def publish_launchers(project_root: Path, *, create: bool = True) -> None:
     """Refresh durable commands; bootstrap repairs only existing PATH exposure."""
     import logging
 
-    from hermes_cli._launchers import ENTRY_POINTS, ensure_install_launchers, expose_cli, resolve_store_python
+    from hermes_cli._launchers import (
+        ENTRY_POINTS,
+        ensure_install_launchers,
+        expose_cli,
+        resolve_store_python,
+    )
     from hermes_cli.steward import read_install_stamp
 
     root = Path(project_root)
@@ -86,14 +98,19 @@ def publish_launchers(project_root: Path, *, create: bool = True) -> None:
         # A PM tree promises its launchers (tests/install/e2e-assets/
         # source-driver.sh refuses to let --version paper over the gap), so
         # this skip is a half-finished update, never a quiet no-op.
-        log.warning("launchers: no managed interpreter under %s; %s not published",
-                    root, root / ".hermes" / "bin")
+        log.warning(
+            "launchers: no managed interpreter under %s; %s not published",
+            root,
+            root / ".hermes" / "bin",
+        )
         return
     written = ensure_install_launchers(root, root / ".hermes" / "bin")
     if len(written) != len(ENTRY_POINTS):
         from pm.package import InstallError
 
-        raise InstallError("launchers", "source launcher publication failed", "retry the source update")
+        raise InstallError(
+            "launchers", "source launcher publication failed", "retry the source update"
+        )
     result = expose_cli(root, create=create)
     if not result["ok"]:
         import logging
@@ -109,7 +126,11 @@ def sync(project_root: Path | None = None, *, check: bool = False) -> dict:
     if _is_sealed(root):
         return {"state": "sealed", "ok": True}
     if not (root / "pyproject.toml").is_file():
-        return {"state": "failed", "ok": False, "detail": f"no pyproject.toml under {root}"}
+        return {
+            "state": "failed",
+            "ok": False,
+            "detail": f"no pyproject.toml under {root}",
+        }
     try:
         import pm
 
@@ -123,8 +144,12 @@ def sync(project_root: Path | None = None, *, check: bool = False) -> dict:
         refuse_foreign_owned_venv(root)
         from pm.extras import first_generation_selection
 
-        pm.sync_venv(first_generation_selection(root), explicit=True, project_root=root,
-                     evict_incompatible_plugins=True)
+        pm.sync_venv(
+            first_generation_selection(root),
+            explicit=True,
+            project_root=root,
+            evict_incompatible_plugins=True,
+        )
         collect_superseded_generations(root)
         publish_launchers(root)
         return {"state": "synced", "ok": True}
@@ -150,13 +175,18 @@ def collect_superseded_generations(project_root: Path) -> None:
     _forget_answered_sync_failure(Path(project_root))
     try:
         removed = collect_generations(project_root) + collect_runtime_generations(
-            install_state_dir(project_root) / "pm-runtime")
+            install_state_dir(project_root) / "pm-runtime"
+        )
     except (OSError, ValueError) as exc:
         # Reclaiming space must never turn a committed update into a failure.
-        logging.getLogger(__name__).warning("dependency generation cleanup skipped: %s", exc)
+        logging.getLogger(__name__).warning(
+            "dependency generation cleanup skipped: %s", exc
+        )
         return
     if removed:
-        logging.getLogger(__name__).info("collected %d unused dependency generations", len(removed))
+        logging.getLogger(__name__).info(
+            "collected %d unused dependency generations", len(removed)
+        )
 
 
 #: Answered from the tree alone; a metadata query must never wait on (or fail with)
@@ -230,7 +260,9 @@ def _read_completion_attempts(record: Path) -> tuple[int, str | None]:
     return int(lines[0]) if lines else 0, lines[1] if len(lines) > 1 else None
 
 
-def _record_completion_attempt(root: Path, *, failed: bool, inputs: str | None = None) -> None:
+def _record_completion_attempt(
+    root: Path, *, failed: bool, inputs: str | None = None
+) -> None:
     """Track consecutive completion-tail failures beside the pending marker.
 
     The pending marker itself is armed *before* the tail runs (a crash between
@@ -255,7 +287,9 @@ def _record_completion_attempt(root: Path, *, failed: bool, inputs: str | None =
     try:
         # A sync can fail before anything created the install-state dir; it must still count.
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(f"{attempts + 1}\n" + (f"{inputs}\n" if inputs else ""), encoding="utf-8")
+        record.write_text(
+            f"{attempts + 1}\n" + (f"{inputs}\n" if inputs else ""), encoding="utf-8"
+        )
     except OSError:
         pass  # a read-only install state degrades to unbounded retries, never blocks boot
 
@@ -281,7 +315,9 @@ def _charge_completion_attempt(root: Path) -> tuple[bytes, int, int] | None:
     return previous
 
 
-def _refund_completion_attempt(root: Path, previous: tuple[bytes, int, int] | None) -> None:
+def _refund_completion_attempt(
+    root: Path, previous: tuple[bytes, int, int] | None
+) -> None:
     """A tail the user interrupted (Ctrl+C) did not fail: restore the record its charge replaced,
     age included, so the failures before it keep their backoff window."""
     record = _completion_attempts_path(root)
@@ -323,9 +359,17 @@ def _forget_answered_sync_failure(root: Path) -> None:
     record = _completion_attempts_path(root)
     try:
         _attempts, inputs = _read_completion_attempts(record)
-        if inputs is not None and inputs == _sync_inputs_digest(root) and pm.venv_is_current(project_root=root):
+        if (
+            inputs is not None
+            and inputs == _sync_inputs_digest(root)
+            and pm.venv_is_current(project_root=root)
+        ):
             record.unlink(missing_ok=True)
-    except (OSError, ValueError, RuntimeError):  # RuntimeError: a currency probe PM could not answer
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+    ):  # RuntimeError: a currency probe PM could not answer
         pass  # bookkeeping never fails a committed sync
 
 
@@ -343,7 +387,9 @@ def completion_retry_state(project_root: Path, *, now=None) -> tuple[bool, int, 
         attempts, inputs = _read_completion_attempts(record)
     except (OSError, ValueError):
         return True, 0, 0
-    if attempts <= 0 or (inputs is not None and inputs != _sync_inputs_digest(project_root)):
+    if attempts <= 0 or (
+        inputs is not None and inputs != _sync_inputs_digest(project_root)
+    ):
         # Failed syncs of other inputs say nothing about this tree's repair.
         return True, 0, 0
     if attempts >= COMPLETION_RETRY_MAX_ATTEMPTS:
@@ -374,7 +420,9 @@ def unbootable_launch_exit_code(project_root: Path) -> int:
     """
     # v0.23.6 processes cache hermes_constants at boot before GATEWAY_FATAL_CONFIG_EXIT_CODE moved there.
     fatal_exit_code = getattr(
-        importlib.import_module("hermes_constants"), "GATEWAY_FATAL_CONFIG_EXIT_CODE", 78
+        importlib.import_module("hermes_constants"),
+        "GATEWAY_FATAL_CONFIG_EXIT_CODE",
+        78,
     )
 
     may_retry, attempts, _backoff = completion_retry_state(project_root)
@@ -382,8 +430,12 @@ def unbootable_launch_exit_code(project_root: Path) -> int:
         return 1
     import sys
 
-    print("hermes: stopping this service until the update is finished: run `hermes update` "
-          "(or `hermes pm repair`) from a shell, then start it again", file=sys.stderr, flush=True)
+    print(
+        "hermes: stopping this service until the update is finished: run `hermes update` "
+        "(or `hermes pm repair`) from a shell, then start it again",
+        file=sys.stderr,
+        flush=True,
+    )
     return fatal_exit_code
 
 
@@ -401,10 +453,19 @@ def refuse_foreign_owned_venv(project_root: Path) -> None:
     # A root-run update on a user's checkout is not safe even if a fresh
     # generation would be allocated: it publishes root-owned state for them.
     from pm.environments import selected_venv
-    candidates = [root, root / "venv", root / ".venv", root / ".hermes", selected_venv(root)]
+
+    candidates = [
+        root,
+        root / "venv",
+        root / ".venv",
+        root / ".hermes",
+        selected_venv(root),
+    ]
     for venv in (root / "venv", root / ".venv", candidates[-1]):
-        for directory in (venv / ("Scripts" if os.name == "nt" else "bin"),
-                          *venv.glob("lib/python*/site-packages")):
+        for directory in (
+            venv / ("Scripts" if os.name == "nt" else "bin"),
+            *venv.glob("lib/python*/site-packages"),
+        ):
             if directory.is_dir():
                 candidates.append(directory)
                 for entry in list(directory.iterdir())[:2000]:
@@ -432,7 +493,9 @@ _TAIL_SCRIPTS = frozenset({"source_completion.py", "update_completion.py"})
 def _is_tail_script(root: Path, argv0: str) -> bool:
     """Exact own-script identity; argv is not inherited by the processes a tail spawns."""
     script = Path(argv0)
-    return script.name in _TAIL_SCRIPTS and script.resolve().parent == root / "hermes_cli"
+    return (
+        script.name in _TAIL_SCRIPTS and script.resolve().parent == root / "hermes_cli"
+    )
 
 
 def _supervised_child() -> bool:
@@ -465,10 +528,18 @@ def _tree_matches_completed_stamp(root: Path) -> bool:
 
     stamp = read_install_stamp(root)
     commit = stamp.get("commit")
-    if not isinstance(commit, str) or not commit or "adoptedAt" in stamp or stamp.get("dirty") is not False:
+    if (
+        not isinstance(commit, str)
+        or not commit
+        or "adoptedAt" in stamp
+        or stamp.get("dirty") is not False
+    ):
         return False
     pending = completion_pending_path(root)
-    if pending.is_file() and pending.stat().st_mtime >= (root / "install-stamp.json").stat().st_mtime:
+    if (
+        pending.is_file()
+        and pending.stat().st_mtime >= (root / "install-stamp.json").stat().st_mtime
+    ):
         return False
     info = _git_version_info(root, include_untracked=True)
     return info.commit == commit and not info.dirty
@@ -482,7 +553,11 @@ def _may_retry_completion(root: Path, command: list[str], *, current: bool) -> b
     """Whether this launch runs the owed repair now; a suppressed one says why when it matters."""
     import sys
 
-    if not current and command[:1] == ["update"] and not _REPORT_ONLY_UPDATE_FLAGS & set(command):
+    if (
+        not current
+        and command[:1] == ["update"]
+        and not _REPORT_ONLY_UPDATE_FLAGS & set(command)
+    ):
         # `hermes update` is the remedy every backed-off launch names: it always tries the repair.
         # Its report-only forms change nothing, so they stay inside the backoff like any launch.
         return True
@@ -494,7 +569,8 @@ def _may_retry_completion(root: Path, command: list[str], *, current: bool) -> b
         print(
             f"hermes: a source update could not be finished automatically "
             f"({attempts} attempts); run `hermes update` from a shell to finish it",
-            file=sys.stderr, flush=True,
+            file=sys.stderr,
+            flush=True,
         )
     elif not may_retry and not current:
         # Inside the backoff window a finished-dependencies tail waits silently (the record's age
@@ -502,7 +578,8 @@ def _may_retry_completion(root: Path, command: list[str], *, current: bool) -> b
         print(
             f"hermes: running with the previous dependencies after {attempts} failed syncs; "
             f"next automatic retry in {max(1, backoff // 60)} min, or run `hermes update` to finish it",
-            file=sys.stderr, flush=True,
+            file=sys.stderr,
+            flush=True,
         )
     return may_retry
 
@@ -519,9 +596,17 @@ def _relaunch_target(root: Path, python: Path, *, same: bool) -> Path | None:
 
     import pm
 
-    if same and getattr(sys, "_hermes_relaunched", False) and not pm.venv_is_current(project_root=root):
-        print("hermes: relaunching did not leave this install current; running with the "
-              "dependencies it has — run `hermes update` to finish it", file=sys.stderr, flush=True)
+    if (
+        same
+        and getattr(sys, "_hermes_relaunched", False)
+        and not pm.venv_is_current(project_root=root)
+    ):
+        print(
+            "hermes: relaunching did not leave this install current; running with the "
+            "dependencies it has — run `hermes update` to finish it",
+            file=sys.stderr,
+            flush=True,
+        )
         return None
     return python
 
@@ -551,15 +636,18 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
     from hermes_cli.steward import read_install_stamp
 
     command = command_argv(argv)
-    if (command[:1] == ["pm"]
-            or _METADATA_FLAGS & set(argv)
-            # This is the recovery path shown by the Desktop when a pending update has
-            # fenced the gateway. Completing that same tail first can take minutes and
-            # leaves the user without the fence diagnosis or a usable restart remedy.
-            or _is_read_only_gateway_status(command)
-            or os.environ.get("HERMES_DISABLE_LAZY_INSTALLS", "").lower() in ("1", "true", "yes")
-            or not (root / ".git").exists()
-            or not (root / "pyproject.toml").is_file()):
+    if (
+        command[:1] == ["pm"]
+        or _METADATA_FLAGS & set(argv)
+        # This is the recovery path shown by the Desktop when a pending update has
+        # fenced the gateway. Completing that same tail first can take minutes and
+        # leaves the user without the fence diagnosis or a usable restart remedy.
+        or _is_read_only_gateway_status(command)
+        or os.environ.get("HERMES_DISABLE_LAZY_INSTALLS", "").lower()
+        in ("1", "true", "yes")
+        or not (root / ".git").exists()
+        or not (root / "pyproject.toml").is_file()
+    ):
         return None
     from pm.environments import named_install_state_dir
 
@@ -598,7 +686,9 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
         # keeps a dead update's marker (R6: refused as held, never reclaimed).
         lock = UpdateLock(install_root=root, checkout_first=False)
         if not lock.acquire():
-            raise RuntimeError("an update is still running; wait for it to exit, then relaunch Hermes")
+            raise RuntimeError(
+                "an update is still running; wait for it to exit, then relaunch Hermes"
+            )
         try:
             # Under the launching update's own claim (its pid is our ancestor) a process it
             # spawned owes no tail: that obligation is the updater's.
@@ -608,7 +698,9 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
                 if dependency_sync_failed(root):
                     # A sync of these inputs is on record as failed: a gateway the update resumes
                     # now would repeat it before serving, inside the resume's readiness window (#145470).
-                    raise RuntimeError("a dependency sync for these inputs already failed")
+                    raise RuntimeError(
+                        "a dependency sync for these inputs already failed"
+                    )
                 # A process the update spawns before its dependencies are current (a restarted
                 # gateway) would boot on a tree built for another interpreter. Sync — never the
                 # tail, which is the updater's — then relaunch below into a current install.
@@ -621,27 +713,36 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
                 # marker over a held checkout lock is a killed update whose tree (its completion
                 # child) still runs.
                 if not lock.acquire_checkout(root):
-                    raise RuntimeError("an update is still running; wait for it to exit, then relaunch Hermes")
+                    raise RuntimeError(
+                        "an update is still running; wait for it to exit, then relaunch Hermes"
+                    )
                 _finish_source_update(root, current=current, pending=pending)
         finally:
             lock.release()
     python = resolve_store_python(root)
     if python is None:
-        raise RuntimeError("source update has no managed Python; run `hermes pm install`")
+        raise RuntimeError(
+            "source update has no managed Python; run `hermes pm install`"
+        )
     # Lexical identity, never resolve(): PM spells the store path through
     # HERMES_HOME (which may carry '..') while sys.executable arrives
     # normalized, so a raw compare re-execs every child forever (#122513). A
     # venv interpreter symlinked to the same binary is still a different
     # interpreter (its own sys.prefix) and must re-exec once.
-    same = os.path.normcase(os.path.abspath(python)) == os.path.normcase(os.path.abspath(sys.executable))
+    same = os.path.normcase(os.path.abspath(python)) == os.path.normcase(
+        os.path.abspath(sys.executable)
+    )
     if not current or not same:
         publish_launchers(root)
         return _relaunch_target(root, python, same=same)
     if owed_to_cli:
         # Left owed, not dropped: say so (once, in the process that boots) where an
         # operator of the unit will read it.
-        print("hermes: a source update is unfinished; run `hermes update` from a shell to finish it",
-              file=sys.stderr, flush=True)
+        print(
+            "hermes: a source update is unfinished; run `hermes update` from a shell to finish it",
+            file=sys.stderr,
+            flush=True,
+        )
     return None
 
 
@@ -669,15 +770,25 @@ def _prepare_borrowed_launch(root: Path, owner: Path, *, current: bool) -> Path 
         if not may_retry:
             if attempts >= COMPLETION_RETRY_MAX_ATTEMPTS:
                 # The owner's `hermes update` does not reach this home's environment; an install does.
-                raise RuntimeError(f"dependency sync for this data root failed {attempts} times; run "
-                                   "`hermes pm install` with this HERMES_HOME to retry it")
-            raise RuntimeError(f"dependency sync for this data root failed; next attempt in {backoff}s")
-        lock = UpdateLock(install_root=root, checkout_first=False)  # R6, as in prepare_launch
+                raise RuntimeError(
+                    f"dependency sync for this data root failed {attempts} times; run "
+                    "`hermes pm install` with this HERMES_HOME to retry it"
+                )
+            raise RuntimeError(
+                f"dependency sync for this data root failed; next attempt in {backoff}s"
+            )
+        lock = UpdateLock(
+            install_root=root, checkout_first=False
+        )  # R6, as in prepare_launch
         if not lock.acquire():
-            raise RuntimeError("an update is still running; wait for it to exit, then relaunch Hermes")
+            raise RuntimeError(
+                "an update is still running; wait for it to exit, then relaunch Hermes"
+            )
         try:
             _sync_source_dependencies(root, arm=False, borrowed_from=owner)
-        except Exception:  # not BaseException: a user's Ctrl+C does not spend the budget
+        except (
+            Exception
+        ):  # not BaseException: a user's Ctrl+C does not spend the budget
             record_failed_sync(root)
             raise
         finally:
@@ -687,8 +798,12 @@ def _prepare_borrowed_launch(root: Path, owner: Path, *, current: bool) -> Path 
             raise RuntimeError("dependency sync left this install out of date")
     python = resolve_store_python(root)
     if python is None:
-        raise RuntimeError("source update has no managed Python; run `hermes pm install`")
-    same = os.path.normcase(os.path.abspath(python)) == os.path.normcase(os.path.abspath(sys.executable))
+        raise RuntimeError(
+            "source update has no managed Python; run `hermes pm install`"
+        )
+    same = os.path.normcase(os.path.abspath(python)) == os.path.normcase(
+        os.path.abspath(sys.executable)
+    )
     return python if not current or not same else None
 
 
@@ -701,10 +816,19 @@ def _finish_source_update(root: Path, *, current: bool, pending: Path) -> None:
     if not current:
         # Existing markers guard liveness, never create the completion obligation.
         # Current post-sync verification children can boot under a live updater.
-        legacy_markers = (root / ".update-incomplete", root / ".lazy-refresh-incomplete")
+        legacy_markers = (
+            root / ".update-incomplete",
+            root / ".lazy-refresh-incomplete",
+        )
         if any(_marker_owner_is_live(marker) for marker in legacy_markers):
-            raise RuntimeError("an update is still running; wait for it to exit, then relaunch Hermes")
-        print("hermes: completing source-update dependencies...", file=sys.stderr, flush=True)
+            raise RuntimeError(
+                "an update is still running; wait for it to exit, then relaunch Hermes"
+            )
+        print(
+            "hermes: completing source-update dependencies...",
+            file=sys.stderr,
+            flush=True,
+        )
         completed = _tree_matches_completed_stamp(root)
         # ponytail: commit-only match; a product dir deleted by hand is rebuilt on demand
         # by its own entry point (the TUI/web freshness gates), not here.
@@ -726,7 +850,11 @@ def _finish_source_update(root: Path, *, current: bool, pending: Path) -> None:
         clear_completion(root)
         return
     else:
-        print("hermes: finishing an interrupted source update...", file=sys.stderr, flush=True)
+        print(
+            "hermes: finishing an interrupted source update...",
+            file=sys.stderr,
+            flush=True,
+        )
     # Sync commits the dependency generation, but a source update also owes
     # the product builds and the post-build maintenance -- the tail every
     # install and finished update shares (hermes_cli/source_completion.py).
@@ -734,8 +862,9 @@ def _finish_source_update(root: Path, *, current: bool, pending: Path) -> None:
     # activated, so hand that file THIS interpreter and let it re-exec
     # itself, exactly as the installers do.
     desktop_app = root / "apps/desktop"
-    desktop = ((desktop_app / "dist/index.html").is_file()
-               or any((desktop_app / "release").glob("*")))
+    desktop = (desktop_app / "dist/index.html").is_file() or any(
+        (desktop_app / "release").glob("*")
+    )
     # The tail's progress lines go to stderr: this is an automatic repair in
     # front of whatever command the user ran, and that command may be
     # emitting machine-readable stdout (a JSON probe, a piped query).
@@ -748,11 +877,21 @@ def _finish_source_update(root: Path, *, current: bool, pending: Path) -> None:
     charged_over = _charge_completion_attempt(root)
     try:
         code = run(
-            [sys.executable, "-I", "-B", "-u",
-             str(root / "hermes_cli/source_completion.py"),
-             "--source", str(root), "--finish-update",
-             *(("--desktop",) if desktop else ())],
-            inherit_lock=True, cwd=root, env=activation_environment(root), stdout=sys.__stderr__,
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                "-u",
+                str(root / "hermes_cli/source_completion.py"),
+                "--source",
+                str(root),
+                "--finish-update",
+                *(("--desktop",) if desktop else ()),
+            ],
+            inherit_lock=True,
+            cwd=root,
+            env=activation_environment(root),
+            stdout=sys.__stderr__,
         ).returncode
     except CustodyRefused as exc:
         print(f"hermes: {exc.reason}", file=sys.stderr, flush=True)
@@ -774,7 +913,9 @@ def _finish_source_update(root: Path, *, current: bool, pending: Path) -> None:
     clear_completion(root)
 
 
-def _sync_source_dependencies(root: Path, *, arm: bool, borrowed_from: Path | None = None) -> None:
+def _sync_source_dependencies(
+    root: Path, *, arm: bool, borrowed_from: Path | None = None
+) -> None:
     """Commit the tree's dependency generation; *arm* also owes the tail afterwards.
 
     *borrowed_from* names the data root that owns the checkout when this one only borrows
@@ -786,10 +927,18 @@ def _sync_source_dependencies(root: Path, *, arm: bool, borrowed_from: Path | No
     from pm.extras import first_generation_selection
 
     if borrowed_from is not None:
-        print(f"hermes: preparing dependencies for this data root (the checkout's updates belong to "
-              f"{borrowed_from})...", file=sys.stderr, flush=True)
+        print(
+            f"hermes: preparing dependencies for this data root (the checkout's updates belong to "
+            f"{borrowed_from})...",
+            file=sys.stderr,
+            flush=True,
+        )
     elif not arm:
-        print("hermes: preparing dependencies for this update...", file=sys.stderr, flush=True)
+        print(
+            "hermes: preparing dependencies for this update...",
+            file=sys.stderr,
+            flush=True,
+        )
     refuse_foreign_owned_venv(root)
     if arm:
         # Owed from before the sync commits: a crash between the commit and the
@@ -801,7 +950,9 @@ def _sync_source_dependencies(root: Path, *, arm: bool, borrowed_from: Path | No
     # Same order as `hermes update`: an interrupted update or a hand-run
     # `git pull` leaves this tree's lockfile ahead of the installed tools.
     ensure_tools_for_sync()
-    pm.sync_venv(extras, explicit=True, project_root=root, evict_incompatible_plugins=True)
+    pm.sync_venv(
+        extras, explicit=True, project_root=root, evict_incompatible_plugins=True
+    )
     collect_superseded_generations(root)
     if borrowed_from is not None:
         return  # The checkout's markers describe the owner's environment, not this one.
@@ -812,7 +963,11 @@ def _sync_source_dependencies(root: Path, *, arm: bool, borrowed_from: Path | No
 
 
 def relaunch_command(
-    python: Path, root: Path, argv: list[str], original: list[str], module: str | None,
+    python: Path,
+    root: Path,
+    argv: list[str],
+    original: list[str],
+    module: str | None,
 ) -> list[str]:
     """Re-enter the same script/module/launcher with the managed interpreter.
 
@@ -833,9 +988,11 @@ def relaunch_command(
             index += 1
     # _hermes_relaunched marks the child this starts (not processes it spawns) for _relaunch_target;
     # a restore re-execs sys.orig_argv and keeps it, which is why that guard re-checks currency.
-    prefix = (f"import sys, runpy; sys.path.insert(0, {str(root)!r}); sys.argv = {argv!r}; "
-              "sys._hermes_relaunched = True; ")
-    if argv[0] == "-m" and original[index:index + 1] == ["-m"]:
+    prefix = (
+        f"import sys, runpy; sys.path.insert(0, {str(root)!r}); sys.argv = {argv!r}; "
+        "sys._hermes_relaunched = True; "
+    )
+    if argv[0] == "-m" and original[index : index + 1] == ["-m"]:
         # Python is still locating the module (a package's __init__ imported the bootstrap):
         # argv[0] is "-m" and __main__ has no spec yet, so the module name is on the command line.
         module = original[index + 1]
@@ -853,9 +1010,7 @@ def relaunch_command(
 def main(argv: list | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hermes_cli.venv_sync")
     parser.add_argument("--project-root", default=None)
-    parser.add_argument(
-        "--check", action="store_true", help="report; change nothing"
-    )
+    parser.add_argument("--check", action="store_true", help="report; change nothing")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 

@@ -7,7 +7,10 @@ from pathlib import Path
 import sys
 
 from hermes_cli.bundle_migration._paths import _norm_path_key
-from hermes_cli.bundle_migration.git_safety import assess_downgrade_risk, inspect_git_state
+from hermes_cli.bundle_migration.git_safety import (
+    assess_downgrade_risk,
+    inspect_git_state,
+)
 from hermes_cli.bundle_migration.launchers import (
     _candidate_shim_paths,
     _source_root_from_active_gateways,
@@ -22,7 +25,11 @@ from hermes_cli.bundle_migration.launchers import (
     is_repairable_managed_shim,
     is_valid_source_checkout,
 )
-from hermes_cli.bundle_migration.models import GATEWAY_SERVICE_KINDS, SourceInstallInspection, SourceServiceRef
+from hermes_cli.bundle_migration.models import (
+    GATEWAY_SERVICE_KINDS,
+    SourceInstallInspection,
+    SourceServiceRef,
+)
 from hermes_cli.bundle_migration.pending_state import load_pending_reregister_services
 from hermes_cli.bundle_migration.services import (
     discover_dangling_source_services,
@@ -45,7 +52,9 @@ def detect_source_root(
     if explicit_source_root is not None:
         # Never fall back to default/auto-discovered checkouts when the caller named a path explicitly.
         if is_valid_source_checkout(
-            explicit_source_root, hermes_home=hermes_home, running_bundle_root=running_bundle_root
+            explicit_source_root,
+            hermes_home=hermes_home,
+            running_bundle_root=running_bundle_root,
         ):
             return explicit_source_root.resolve(), ("explicit",), ()
         return None, (), ()
@@ -98,7 +107,11 @@ def inspect_source_install(
     from hermes_cli._startup_fast import project_root_str
     from hermes_constants import get_default_hermes_root
 
-    home = Path(hermes_home).expanduser().resolve() if hermes_home is not None else get_default_hermes_root().resolve()
+    home = (
+        Path(hermes_home).expanduser().resolve()
+        if hermes_home is not None
+        else get_default_hermes_root().resolve()
+    )
     bundle_root = (
         Path(running_bundle_root).expanduser().resolve()
         if running_bundle_root is not None
@@ -111,14 +124,18 @@ def inspect_source_install(
         explicit_source_root=explicit_source_root,
         platform=plat,
     )
-    repairable = tuple(str(p) for p in dangling_shims if is_repairable_managed_shim(p, home, plat))
+    repairable = tuple(
+        str(p) for p in dangling_shims if is_repairable_managed_shim(p, home, plat)
+    )
 
     if source_root is None:
         raw_dangling: list[SourceServiceRef] = []
         if explicit_source_root is None:
             raw_dangling = discover_dangling_source_services(home, platform=plat)
             covered_dangling = {
-                (s.profile, s.kind == "systemd_system") for s in raw_dangling if s.kind in GATEWAY_SERVICE_KINDS
+                (s.profile, s.kind == "systemd_system")
+                for s in raw_dangling
+                if s.kind in GATEWAY_SERVICE_KINDS
             }
             dangling_services = tuple(
                 [
@@ -126,7 +143,8 @@ def inspect_source_install(
                     *[
                         p
                         for p in load_pending_reregister_services(home)
-                        if (p.profile, p.identifier.endswith(":system")) not in covered_dangling
+                        if (p.profile, p.identifier.endswith(":system"))
+                        not in covered_dangling
                     ],
                 ]
             )
@@ -145,7 +163,8 @@ def inspect_source_install(
         )
         dangling_pids = tuple(dangling_targets)
         dangling_allowed_roots = tuple(
-            (pid, tuple(str(root) for root in roots)) for pid, roots in dangling_targets.items()
+            (pid, tuple(str(root) for root in roots))
+            for pid, roots in dangling_targets.items()
         )
         dangling_start_times = capture_pid_start_times(dangling_pids)
         dangling_profiles = {s.profile for s in dangling_gateways if s.profile}
@@ -193,10 +212,14 @@ def inspect_source_install(
         bundle_commit_date=bundle_commit_date,
         git_cmd=git_cmd,
     )
-    owned_services, has_foreign_services = discover_source_services_with_foreign(source_root, home, platform=plat)
+    owned_services, has_foreign_services = discover_source_services_with_foreign(
+        source_root, home, platform=plat
+    )
     pending_services = load_pending_reregister_services(home)
     covered_keys = {
-        (s.profile, s.kind == "systemd_system") for s in owned_services if s.kind in GATEWAY_SERVICE_KINDS
+        (s.profile, s.kind == "systemd_system")
+        for s in owned_services
+        if s.kind in GATEWAY_SERVICE_KINDS
     }
     merged_services = [
         *owned_services,
@@ -208,12 +231,20 @@ def inspect_source_install(
     ]
     services = tuple(merged_services)
     if has_foreign_services:
-        reasons = tuple(dict.fromkeys((*git_state.keep_reasons, "foreign_home_service")))
-        git_state = replace(git_state, safe_to_delete=False, safe_to_switch=False, keep_reasons=reasons)
-    running_pids = tuple(find_running_source_gateway_pids(source_root, home, platform=plat))
+        reasons = tuple(
+            dict.fromkeys((*git_state.keep_reasons, "foreign_home_service"))
+        )
+        git_state = replace(
+            git_state, safe_to_delete=False, safe_to_switch=False, keep_reasons=reasons
+        )
+    running_pids = tuple(
+        find_running_source_gateway_pids(source_root, home, platform=plat)
+    )
     running_start_times = capture_pid_start_times(running_pids)
     live_units = tuple(collect_live_work_units(home)) if running_pids else ()
-    cli_shims = tuple(str(p) for p in find_source_cli_shims(source_root, home, platform=plat))
+    cli_shims = tuple(
+        str(p) for p in find_source_cli_shims(source_root, home, platform=plat)
+    )
     gui_leftovers = tuple(
         str(p)
         for p in find_source_gui_leftovers(

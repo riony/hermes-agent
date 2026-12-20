@@ -44,7 +44,14 @@ from hermes_cli.gateway_connections_ssh_transport import (
 )
 from utils.atomic_rename import publish_file_exclusive
 
-__all__ = ["SshReachError", "SshTarget", "close_all", "disconnect", "ensure_tunnel", "tunnel_status"]
+__all__ = [
+    "SshReachError",
+    "SshTarget",
+    "close_all",
+    "disconnect",
+    "ensure_tunnel",
+    "tunnel_status",
+]
 
 HEALTH_TIMEOUT_S = 30.0
 _HTTP_TIMEOUT_S = 5.0
@@ -87,7 +94,9 @@ def store_root(root: Path | None = None) -> Path:
     from hermes_constants import get_hermes_home
 
     home = Path(os.path.abspath(get_hermes_home()))
-    return (home.parent.parent if home.parent.name.lower() == "profiles" else home).resolve()
+    return (
+        home.parent.parent if home.parent.name.lower() == "profiles" else home
+    ).resolve()
 
 
 def _store_id(root: Path) -> str:
@@ -107,7 +116,9 @@ def _store_id(root: Path) -> str:
                 Path(staged).unlink(missing_ok=True)
         identity = path.read_text(encoding="ascii")
     except (OSError, UnicodeError) as exc:
-        raise SshReachError("unknown", "Cannot load the SSH connections store identity.") from exc
+        raise SshReachError(
+            "unknown", "Cannot load the SSH connections store identity."
+        ) from exc
     if not re.fullmatch(r"[0-9a-f]{32}", identity):
         raise SshReachError("unknown", "Invalid SSH connections store identity.")
     return identity
@@ -142,7 +153,10 @@ def _wait_for_health(base_url: str) -> None:
         if _health_ok(base_url):
             return
         time.sleep(0.25)
-    raise SshReachError("ready-timeout", f"The forwarded remote serve never answered /api/health ({HEALTH_TIMEOUT_S:.0f}s).")
+    raise SshReachError(
+        "ready-timeout",
+        f"The forwarded remote serve never answered /api/health ({HEALTH_TIMEOUT_S:.0f}s).",
+    )
 
 
 def _probe_reuse_proof(base_url: str, token: str, spawn_nonce: str) -> str:
@@ -157,18 +171,39 @@ def _endpoint(connection: dict, root: Path, oid: str) -> SshEndpoint:
     host, user = str(connection.get("host") or ""), str(connection.get("user") or "")
     port = int(connection.get("port") or 22)
     key_path = str(connection.get("keyPath") or "")
-    path = control_socket_path(user, host, port, default_control_dir(root), key_path=key_path, ownership_id=oid)
-    return SshEndpoint(host=host, user=user, port=port, key_path=key_path, control_path=str(path))
+    path = control_socket_path(
+        user, host, port, default_control_dir(root), key_path=key_path, ownership_id=oid
+    )
+    return SshEndpoint(
+        host=host, user=user, port=port, key_path=key_path, control_path=str(path)
+    )
 
 
 def _fingerprint(connection: dict) -> tuple:
-    return tuple(str(connection.get(k) or "") for k in ("host", "user", "port", "keyPath", "remoteHermesPath",
-                                                         "remoteProfile"))
+    return tuple(
+        str(connection.get(k) or "")
+        for k in (
+            "host",
+            "user",
+            "port",
+            "keyPath",
+            "remoteHermesPath",
+            "remoteProfile",
+        )
+    )
 
 
 def _target(tunnel: _Tunnel) -> SshTarget:
     c = tunnel.connected
-    return SshTarget(c.base_url, c.token, c.local_port, c.remote_port, c.pid, c.reused, c.hermes_version)
+    return SshTarget(
+        c.base_url,
+        c.token,
+        c.local_port,
+        c.remote_port,
+        c.pid,
+        c.reused,
+        c.hermes_version,
+    )
 
 
 def _live_reuse(tunnel: _Tunnel) -> bool:
@@ -177,7 +212,11 @@ def _live_reuse(tunnel: _Tunnel) -> bool:
     import httpx
 
     try:
-        verdict = _probe_reuse_proof(tunnel.connected.base_url, tunnel.connected.token, tunnel.connected.spawn_nonce)
+        verdict = _probe_reuse_proof(
+            tunnel.connected.base_url,
+            tunnel.connected.token,
+            tunnel.connected.spawn_nonce,
+        )
     except httpx.HTTPError:
         return False
     return verdict == "authenticated-ok"
@@ -199,7 +238,11 @@ def ensure_tunnel(connection: dict, *, root: Path | None = None) -> SshTarget:
         raise SshReachError("unknown", "SSH connection entry has no id.")
     with _connection_lock(connection_id):
         existing = _tunnels.get(connection_id)
-        if existing and existing.fingerprint == _fingerprint(connection) and _live_reuse(existing):
+        if (
+            existing
+            and existing.fingerprint == _fingerprint(connection)
+            and _live_reuse(existing)
+        ):
             return _target(existing)
         if existing:
             _tunnels.pop(connection_id, None)
@@ -209,7 +252,9 @@ def ensure_tunnel(connection: dict, *, root: Path | None = None) -> SshTarget:
             else:
                 # Same target, failed liveness: drop only this forward; the redial below
                 # exec-verifies (or evicts) the shared master and re-proves the serve with its token.
-                existing.ssh.cancel_forward(existing.connected.local_port, existing.connected.remote_port)
+                existing.ssh.cancel_forward(
+                    existing.connected.local_port, existing.connected.remote_port
+                )
         return _bootstrap(connection, store_root(root), existing)
 
 
@@ -222,15 +267,25 @@ def _bootstrap(connection: dict, root: Path, previous: _Tunnel | None) -> SshTar
     ssh.open()
     reuse_token = previous.connected.token if previous else ""
     try:
-        connected = connect(ConnectDeps(
-            ssh=ssh, ownership_id=oid, pick_local_port=pick_local_port, wait_for_health=_wait_for_health,
-            probe_reuse_proof=_probe_reuse_proof, profile=str(connection.get("remoteProfile") or ""),
-            remote_hermes_path=str(connection.get("remoteHermesPath") or ""), reuse_token=reuse_token,
-            ready_timeout_s=DEFAULT_READY_TIMEOUT_S))
+        connected = connect(
+            ConnectDeps(
+                ssh=ssh,
+                ownership_id=oid,
+                pick_local_port=pick_local_port,
+                wait_for_health=_wait_for_health,
+                probe_reuse_proof=_probe_reuse_proof,
+                profile=str(connection.get("remoteProfile") or ""),
+                remote_hermes_path=str(connection.get("remoteHermesPath") or ""),
+                reuse_token=reuse_token,
+                ready_timeout_s=DEFAULT_READY_TIMEOUT_S,
+            )
+        )
     except BaseException:
         ssh.close()
         raise
-    tunnel = _Tunnel(ssh, oid, connected, str(connection.get("host") or ""), _fingerprint(connection))
+    tunnel = _Tunnel(
+        ssh, oid, connected, str(connection.get("host") or ""), _fingerprint(connection)
+    )
     _tunnels[connection_id] = tunnel
     return _target(tunnel)
 
@@ -255,11 +310,18 @@ def interactive_shell_argv(connection: dict, cwd: str, *, root: Path) -> list[st
     with _connection_lock(connection["id"]):
         tunnel = _tunnels.get(connection["id"])
         if tunnel is None or tunnel.fingerprint != _fingerprint(connection):
-            raise SshReachError("unknown", "The SSH connection changed while starting the terminal; retry.")
+            raise SshReachError(
+                "unknown",
+                "The SSH connection changed while starting the terminal; retry.",
+            )
         command = 'exec "$SHELL" -l'
         if cwd:
             command = f"cd {login_shell_quote(cwd)} 2>/dev/null; {command}"
-        return [tunnel.ssh.ssh_binary, "-tt", *build_exec_args(tunnel.ssh.endpoint, command)]
+        return [
+            tunnel.ssh.ssh_binary,
+            "-tt",
+            *build_exec_args(tunnel.ssh.endpoint, command),
+        ]
 
 
 def close_all() -> None:
@@ -275,5 +337,11 @@ def tunnel_status(connection_id: str) -> dict | None:
     if tunnel is None:
         return None
     c = tunnel.connected
-    return {"localPort": c.local_port, "remotePort": c.remote_port, "pid": c.pid, "reused": c.reused,
-            "hermesVersion": c.hermes_version, "host": tunnel.host}
+    return {
+        "localPort": c.local_port,
+        "remotePort": c.remote_port,
+        "pid": c.pid,
+        "reused": c.reused,
+        "hermesVersion": c.hermes_version,
+        "host": tunnel.host,
+    }

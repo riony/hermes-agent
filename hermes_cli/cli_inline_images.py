@@ -45,6 +45,7 @@ def _zero_width(seq: str) -> str:
 
 def _passthrough(seq: str) -> str:
     from hermes_cli.cli_terminal_mixin import _tmux_passthrough
+
     return _tmux_passthrough(seq) if os.environ.get("TMUX") else seq
 
 
@@ -63,7 +64,10 @@ def image_rows(image: InlineImage) -> list[tuple[str, str]]:
         up = f"\x1b[{image.rows - 1}A" if image.rows > 1 else ""
         draw = f"\x1b7{up}\x1b[{len(_INDENT)}C{_passthrough(image.transmit)}\x1b8"
         return [("", "")] * (image.rows - 1) + [("", draw)]
-    return [(_INDENT + "".join(half_block(t, b) for t, b in row) + "\x1b[0m", "") for row in image.cells]
+    return [
+        (_INDENT + "".join(half_block(t, b) for t, b in row) + "\x1b[0m", "")
+        for row in image.cells
+    ]
 
 
 def vscode_images_hint(configured) -> bool:
@@ -80,15 +84,22 @@ def vscode_images_hint(configured) -> bool:
 def print_inline_images(cli, paths: Iterable) -> None:
     """Print each image in *paths* under the current scrollback line, per ``display.inline_images``."""
     from cli import _cprint, _terminal_columns
+
     stdout = sys.__stdout__
     if stdout is None or not stdout.isatty():
         return
-    mode = resolve_inline_mode(getattr(cli, "_inline_images_mode", "auto"), overlays=True)
+    mode = resolve_inline_mode(
+        getattr(cli, "_inline_images_mode", "auto"), overlays=True
+    )
     if mode == "off":
         return
     max_cols = min(_MAX_COLS, _terminal_columns() - len(_INDENT) - 1)
-    for path in filter(None, map(local_image_path, map(str, paths))):  # the same files the TUI draws
-        image = render_inline_image(path, mode=mode, max_cols=max_cols, max_rows=_MAX_ROWS)
+    for path in filter(
+        None, map(local_image_path, map(str, paths))
+    ):  # the same files the TUI draws
+        image = render_inline_image(
+            path, mode=mode, max_cols=max_cols, max_rows=_MAX_ROWS
+        )
         # One print per row, like the diff printer: a whole truecolor image in a single write
         # overruns the Windows console write and the tail rows are lost.
         for row, raw in image_rows(image) if image is not None else ():

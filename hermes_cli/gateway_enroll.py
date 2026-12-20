@@ -38,14 +38,16 @@ def _resolve_connector_url(override: Optional[str]) -> Optional[str]:
         try:
             from gateway.run import _load_gateway_config  # late import to avoid cycle
 
-            raw = str((_load_gateway_config().get("gateway") or {}).get("relay_url", "") or "").strip()
+            raw = str(
+                (_load_gateway_config().get("gateway") or {}).get("relay_url", "") or ""
+            ).strip()
         except Exception:
             raw = ""
     if not raw:
         return None
     for ws_scheme, http_scheme in (("ws://", "http://"), ("wss://", "https://")):
         if raw.startswith(ws_scheme):
-            raw = http_scheme + raw[len(ws_scheme):]
+            raw = http_scheme + raw[len(ws_scheme) :]
             break
     return raw.rstrip("/").removesuffix("/relay")
 
@@ -62,7 +64,9 @@ def _post_enroll(
     Raises RuntimeError with a user-facing message on any non-2xx / transport failure (the opener
     refuses a plaintext URL or redirect hop off loopback as a transport failure)."""
     url = f"{connector_base_url.rstrip('/')}/relay/enroll"
-    data = json.dumps({"enrollmentToken": enrollment_token, "gatewayId": gateway_id}).encode("utf-8")
+    data = json.dumps(
+        {"enrollmentToken": enrollment_token, "gatewayId": gateway_id}
+    ).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=data,
@@ -88,9 +92,14 @@ def _post_enroll(
                 "token could not be verified — try `hermes auth add nous` and retry."
             )
         elif exc.code == 403:
-            message = detail or "Enrollment token invalid, expired, already used, or tenant mismatch (403)."
+            message = (
+                detail
+                or "Enrollment token invalid, expired, already used, or tenant mismatch (403)."
+            )
         else:
-            message = f"Connector returned HTTP {exc.code}" + (f": {detail}" if detail else "")
+            message = f"Connector returned HTTP {exc.code}" + (
+                f": {detail}" if detail else ""
+            )
         raise RuntimeError(message) from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(
@@ -121,7 +130,9 @@ def cmd_gateway_enroll(args) -> None:
             "  The relay gateway secret is provisioned by the hosting platform."
         )
 
-    enrollment_token = (getattr(args, "token", None) or os.environ.get("GATEWAY_RELAY_ENROLL_TOKEN", "")).strip()
+    enrollment_token = (
+        getattr(args, "token", None) or os.environ.get("GATEWAY_RELAY_ENROLL_TOKEN", "")
+    ).strip()
     if not enrollment_token:
         _fail(
             "✗ No enrollment token. Pass --token <token> (or set "
@@ -189,7 +200,10 @@ def cmd_gateway_enroll(args) -> None:
     }
     explicit_urls = {
         env_key: (getattr(args, arg, None) or "").strip()
-        for arg, env_key in (("connector_url", "GATEWAY_RELAY_URL"), ("wake_url", "GATEWAY_RELAY_WAKE_URL"))
+        for arg, env_key in (
+            ("connector_url", "GATEWAY_RELAY_URL"),
+            ("wake_url", "GATEWAY_RELAY_WAKE_URL"),
+        )
     }
     to_write.update({k: v.rstrip("/") for k, v in explicit_urls.items() if v})
 
@@ -203,11 +217,18 @@ def cmd_gateway_enroll(args) -> None:
 
     from hermes_cli.config import get_env_path
 
-    print(f'✓ Enrolled gateway "{resolved_gateway_id}"' + (f" for tenant {tenant}" if tenant else ""))
+    print(
+        f'✓ Enrolled gateway "{resolved_gateway_id}"'
+        + (f" for tenant {tenant}" if tenant else "")
+    )
     print()
     print(f"  Wrote to {get_env_path()}:")
     for key, value in to_write.items():
-        shown = "<hidden>" if key in ("GATEWAY_RELAY_SECRET", "GATEWAY_RELAY_DELIVERY_KEY") else value
+        shown = (
+            "<hidden>"
+            if key in ("GATEWAY_RELAY_SECRET", "GATEWAY_RELAY_DELIVERY_KEY")
+            else value
+        )
         print(f"    {key}={shown}")
     print()
     # GATEWAY_RELAY_URL / GATEWAY_RELAY_WAKE_URL are process-global deployment stamps
@@ -241,6 +262,7 @@ def _warn_if_secondary_multiplex_profile() -> bool:
         # load_gateway_config() is the wrong owner and runs the full enablement pass, whose log output
         # has no place in enroll output). An unset flag is settled by the gateway at boot, not here.
         from hermes_cli.gateway_multiplex_mode import default_gateway_multiplexes
+
         if not default_gateway_multiplexes(default_root):
             return False
 

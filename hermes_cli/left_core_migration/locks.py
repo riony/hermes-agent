@@ -15,7 +15,9 @@ _STARTUP_LOCK_WAIT = 300.0
 # the gateway serves the platforms that are ready, and a plugin that installer still fetches arrives once
 # it lands (where the running gateway applies it) or at the next start. Never minutes of nothing served.
 _GATEWAY_START_LOCK_WAIT = 30.0
-_lock_deadline: ContextVar[Optional[float]] = ContextVar("left_core_lock_deadline", default=None)
+_lock_deadline: ContextVar[Optional[float]] = ContextVar(
+    "left_core_lock_deadline", default=None
+)
 _installs_held: ContextVar[bool] = ContextVar("left_core_installs_held", default=False)
 
 
@@ -35,6 +37,7 @@ def gateway_start_lock_budget():
     """One :data:`_GATEWAY_START_LOCK_WAIT` for every installer-lock wait inside (a gateway start's homes and
     rows share it, so two homes or two rows never add up to minutes)."""
     import time
+
     token = _lock_deadline.set(time.monotonic() + _GATEWAY_START_LOCK_WAIT)
     try:
         yield
@@ -46,7 +49,12 @@ def startup_lock_wait(*, gateway_start: bool) -> float:
     """Seconds a start may still wait for another installer's lock: an agent start the long wait, a gateway
     start what is left of its :func:`gateway_start_lock_budget` (or one :data:`_GATEWAY_START_LOCK_WAIT`)."""
     import time
+
     if not gateway_start:
         return _STARTUP_LOCK_WAIT
     deadline = _lock_deadline.get()
-    return _GATEWAY_START_LOCK_WAIT if deadline is None else max(0.0, deadline - time.monotonic())
+    return (
+        _GATEWAY_START_LOCK_WAIT
+        if deadline is None
+        else max(0.0, deadline - time.monotonic())
+    )

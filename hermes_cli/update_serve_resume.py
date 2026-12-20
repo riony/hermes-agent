@@ -1,4 +1,5 @@
 """Fresh-process adapter for manual backends paused by historical updaters."""
+
 from __future__ import annotations
 
 import json
@@ -17,6 +18,7 @@ def main(context: Path, result: Path) -> int:
             return 0
         sys.path.insert(0, str(root))
         from pm.environments import activate_dependencies
+
         activate_dependencies(root)
         from hermes_cli.dashboard_procs import _filter_dashboard_respawn_candidates
         from hermes_cli.main_dashboard import _respawn_dashboard_processes
@@ -25,8 +27,11 @@ def main(context: Path, result: Path) -> int:
         skipped = 0
         for entry in token.get("entries") or []:
             port = entry.get("port")
-            if (entry.get("purpose") not in ("serve", "dashboard")
-                    or type(port) is not int or not 0 < port <= 65535):
+            if (
+                entry.get("purpose") not in ("serve", "dashboard")
+                or type(port) is not int
+                or not 0 < port <= 65535
+            ):
                 skipped += 1
                 continue
             command = [sys.executable, str(root / "hermes")]
@@ -37,15 +42,22 @@ def main(context: Path, result: Path) -> int:
             if entry.get("host"):
                 command += ["--host", str(entry["host"])]
             command += ["--port", str(port)]
-            candidates.append((entry.get("pid", 0), command, entry.get("hermes_home") or None))
-        commands = _filter_dashboard_respawn_candidates(candidates, own_home=request.get("home"))
+            candidates.append(
+                (entry.get("pid", 0), command, entry.get("hermes_home") or None)
+            )
+        commands = _filter_dashboard_respawn_candidates(
+            candidates, own_home=request.get("home")
+        )
         skipped += len(candidates) - len(commands)
         # An acknowledged attempt is terminal even if spawning failed: replaying
         # the whole token at atexit would duplicate the successful backends.
         failed = _respawn_dashboard_processes(commands) if commands else []
         handled = True
         if skipped or failed:
-            print("Some stopped backends could not be relaunched; restart them manually.", file=sys.stderr)
+            print(
+                "Some stopped backends could not be relaunched; restart them manually.",
+                file=sys.stderr,
+            )
             return 1
         return 0
     except Exception as exc:

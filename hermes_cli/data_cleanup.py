@@ -1,4 +1,5 @@
 """Data-only deletion separates user state from the runtime that must survive."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -41,7 +42,9 @@ def _is_hermes_config(path: Path) -> bool:
     except (OSError, ValueError, yaml.YAMLError):
         return False  # an unreadable file proves nothing
     doc = {} if doc is None else doc  # an empty file is Hermes's first-run state
-    return isinstance(doc, dict) and ("_config_version" in doc or set(doc) <= set(DEFAULT_CONFIG))
+    return isinstance(doc, dict) and (
+        "_config_version" in doc or set(doc) <= set(DEFAULT_CONFIG)
+    )
 
 
 def _is_hermes_auth_store(path: Path) -> bool:
@@ -61,8 +64,15 @@ def _is_hermes_state_db(path: Path) -> bool:
     from contextlib import closing
 
     try:
-        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=1)) as db:
-            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        with closing(
+            sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=1)
+        ) as db:
+            tables = {
+                row[0]
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
     except sqlite3.Error:
         return False
     return _STATE_DB_TABLES <= tables
@@ -92,10 +102,16 @@ def _refuse_foreign_location(home: Path, project: Path) -> Path:
     user's home or any ancestor of it, or the install directory. A link anywhere in the path is
     followed: the checks run on the directory that would be emptied."""
     resolved_home = home.resolve()
-    if resolved_home == Path(resolved_home.anchor) or Path.home().resolve().is_relative_to(resolved_home):
-        raise ValueError(f"refusing to remove {resolved_home}: it is a filesystem root or contains your home folder")
+    if resolved_home == Path(
+        resolved_home.anchor
+    ) or Path.home().resolve().is_relative_to(resolved_home):
+        raise ValueError(
+            f"refusing to remove {resolved_home}: it is a filesystem root or contains your home folder"
+        )
     if resolved_home.is_relative_to(project.resolve()):
-        raise ValueError(f"refusing to remove {resolved_home}: it is inside the installation directory")
+        raise ValueError(
+            f"refusing to remove {resolved_home}: it is inside the installation directory"
+        )
     return resolved_home
 
 
@@ -110,7 +126,9 @@ def guard_data_removal_home(home: Path, project: Path) -> Path:
     """
     resolved_home = _refuse_foreign_location(home, project)
     if resolved_home.exists() and not resolved_home.is_dir():
-        raise ValueError(f"refusing to remove {resolved_home}: it is a file, not a Hermes home directory")
+        raise ValueError(
+            f"refusing to remove {resolved_home}: it is a file, not a Hermes home directory"
+        )
     if resolved_home.is_dir() and _hermes_marker(resolved_home) is None:
         raise ValueError(
             f"refusing to remove {resolved_home}: it has no Hermes config.yaml, state.db or auth.json, "
@@ -133,7 +151,9 @@ def guard_whole_home_removal(home: Path, project: Path) -> Path:
     return guard_data_removal_home(home, project)
 
 
-def plan_data_removal(home: Path, project: Path, userdata: Path | None = None) -> DataRemovalPlan:
+def plan_data_removal(
+    home: Path, project: Path, userdata: Path | None = None
+) -> DataRemovalPlan:
     from hermes_constants import get_default_hermes_root
     from hermes_cli.home_data_layout import PROVIDER_PLUGIN_SNAPSHOT_PARTS
     from pm.environments import base_venv, installs_root, store_root
@@ -143,12 +163,24 @@ def plan_data_removal(home: Path, project: Path, userdata: Path | None = None) -
     home = _refuse_foreign_location(home, project)
     machine = get_default_hermes_root(home=home).resolve()
     protected = {
-        project.resolve(), base_venv(project).resolve(), store_root(project).resolve(),
-        installs_root().resolve(), machine / "tools", machine / "bin", machine / "cache",
-        machine / "spawn-ledger.json", machine / "spawn-ledger.json.lock", home / "gateway.lock", home / ".backup.lock",
-        machine.joinpath(*PROVIDER_PLUGIN_SNAPSHOT_PARTS),  # live processes import from these; reclaimed on start
-        home / "runtime" / "active_sessions.lock", home / "cron" / ".tick.lock",
-        store_lock_path(home / "checkpoints"), home / _DATA_REMOVED_RECORD,
+        project.resolve(),
+        base_venv(project).resolve(),
+        store_root(project).resolve(),
+        installs_root().resolve(),
+        machine / "tools",
+        machine / "bin",
+        machine / "cache",
+        machine / "spawn-ledger.json",
+        machine / "spawn-ledger.json.lock",
+        home / "gateway.lock",
+        home / ".backup.lock",
+        machine.joinpath(
+            *PROVIDER_PLUGIN_SNAPSHOT_PARTS
+        ),  # live processes import from these; reclaimed on start
+        home / "runtime" / "active_sessions.lock",
+        home / "cron" / ".tick.lock",
+        store_lock_path(home / "checkpoints"),
+        home / _DATA_REMOVED_RECORD,
     }
     if home == machine:
         protected.add(machine / "profiles")
@@ -172,7 +204,10 @@ def plan_data_removal(home: Path, project: Path, userdata: Path | None = None) -
         except FileNotFoundError:
             return
         resolved = path.resolve()
-        if any(path == root or resolved == root or path.is_relative_to(root) for root in protected):
+        if any(
+            path == root or resolved == root or path.is_relative_to(root)
+            for root in protected
+        ):
             keep.add(path)
         elif path.is_symlink() or is_junction(path):
             remove.append(path)  # Remove the directory entry, never its target.
@@ -191,8 +226,12 @@ def plan_data_removal(home: Path, project: Path, userdata: Path | None = None) -
     if home != machine:
         userdata = None  # Desktop preferences belong to the app, not a named profile.
     if userdata is not None and not userdata.resolve().is_relative_to(home):
-        if userdata.resolve() == Path.home().resolve() or home.is_relative_to(userdata.resolve()):
-            raise ValueError(f"desktop data directory must not contain the Hermes or user home: {userdata}")
+        if userdata.resolve() == Path.home().resolve() or home.is_relative_to(
+            userdata.resolve()
+        ):
+            raise ValueError(
+                f"desktop data directory must not contain the Hermes or user home: {userdata}"
+            )
         visit(userdata.parent.resolve() / userdata.name)
     return DataRemovalPlan(home, tuple(remove), tuple(sorted(keep)))
 
@@ -205,7 +244,9 @@ def remove_data(plan: DataRemovalPlan) -> tuple[list[Path], list[tuple[Path, str
     for path in plan.remove:
         try:
             if path.parent.resolve() != path.parent:
-                raise OSError("parent directory changed after confirmation; refusing to follow a link")
+                raise OSError(
+                    "parent directory changed after confirmation; refusing to follow a link"
+                )
             mode = path.lstat().st_mode
             if path.is_symlink() or not stat.S_ISDIR(mode):
                 path.unlink()
@@ -222,7 +263,10 @@ def remove_data(plan: DataRemovalPlan) -> tuple[list[Path], list[tuple[Path, str
     try:
         if record.is_symlink():
             record.unlink()  # never write through a link into a file elsewhere
-        record.write_text("Hermes removed this home's user data; installed code may remain.\n", encoding="utf-8")
+        record.write_text(
+            "Hermes removed this home's user data; installed code may remain.\n",
+            encoding="utf-8",
+        )
     except OSError as exc:
         failed.append((record, f"could not record that this is a Hermes home: {exc}"))
     return removed, failed

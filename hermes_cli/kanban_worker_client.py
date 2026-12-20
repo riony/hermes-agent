@@ -1,10 +1,13 @@
 """Dispatcher subprocess: submit one claim to its profile owner; never run an agent."""
+
 # Spawned as a bare ``sys.executable -m``: in a PM install that interpreter carries no dependencies
 # until hermes_bootstrap selects the committed environment, so it must be the first import.
 try:
     import hermes_bootstrap
 except ModuleNotFoundError as exc:
-    if exc.name != "hermes_bootstrap" and not "hermes_bootstrap".startswith(f"{exc.name}."):
+    if exc.name != "hermes_bootstrap" and not "hermes_bootstrap".startswith(
+        f"{exc.name}."
+    ):
         raise
 
 import asyncio
@@ -32,13 +35,19 @@ def admission_answer_budget():
     wait on the board lock (``write_txn`` retries ``BEGIN IMMEDIATE`` ``_BUSY_MAX_RETRIES`` times,
     each under the busy timeout) plus ``ADMISSION_ANSWER_MARGIN_S``."""
     from hermes_cli import kanban_db_connect
-    lock_wait = (kanban_db_connect._BUSY_MAX_RETRIES + 1) * kanban_db_connect._resolve_busy_timeout_ms() / 1000
+
+    lock_wait = (
+        (kanban_db_connect._BUSY_MAX_RETRIES + 1)
+        * kanban_db_connect._resolve_busy_timeout_ms()
+        / 1000
+    )
     return lock_wait + ADMISSION_ANSWER_MARGIN_S
 
 
 @dataclass
 class _Claim:
     """What the owner has said about this attempt, carried across connections."""
+
     answered: float  # monotonic time of the owner's last answer
     session_id: Optional[str] = None
     admission_id: Optional[str] = None
@@ -49,11 +58,16 @@ class _Claim:
 
 async def run(params, board_db):
     from agent.retry_utils import jittered_backoff
-    from hermes_cli.gateway_client import connect_gateway, GatewayClientError, outside_restart_wait
+    from hermes_cli.gateway_client import (
+        connect_gateway,
+        GatewayClientError,
+        outside_restart_wait,
+    )
     from hermes_cli.gateway_owner_restart import restartable
     from websockets.exceptions import WebSocketException
-    if os.environ.get('HERMES_TUI_GATEWAY_URL'):
-        raise GatewayClientError('Kanban requires the assigned local profile owner')
+
+    if os.environ.get("HERMES_TUI_GATEWAY_URL"):
+        raise GatewayClientError("Kanban requires the assigned local profile owner")
     # A lost socket is not a lost attempt, and exiting here would let ``_watch_submitter`` end the
     # owner's in-flight turn, so the next connection resumes whatever the last one reached. The
     # wait is bounded from the owner's last answer: an owner that keeps answering keeps the
@@ -83,16 +97,23 @@ async def run(params, board_db):
                 raise
             if claim.silent_for() >= OWNER_WAIT_S:
                 # WebSocket errors can embed remote bodies; only our own messages are quoted.
-                status = getattr(getattr(exc, 'response', None), 'status_code', None)
-                detail = exc if isinstance(exc, GatewayClientError) else type(exc).__name__ + (
-                    f' (HTTP {status})' if status else '')
-                raise GatewayClientError(f'Kanban owner silent for {claim.silent_for():.0f}s: {detail}') from exc
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                detail = (
+                    exc
+                    if isinstance(exc, GatewayClientError)
+                    else type(exc).__name__ + (f" (HTTP {status})" if status else "")
+                )
+                raise GatewayClientError(
+                    f"Kanban owner silent for {claim.silent_for():.0f}s: {detail}"
+                ) from exc
         else:
             return _exit_code(receipt, params, board_db)
         failures = 1 if claim.answered != seen else failures + 1
         # Jittered (1-2 s first, up to 16 s): workers of one dead owner do not all redial, and so
         # start a replacement, in the same instant.
-        await asyncio.sleep(jittered_backoff(failures, base_delay=1.0, max_delay=8.0, jitter_ratio=1.0))
+        await asyncio.sleep(
+            jittered_backoff(failures, base_delay=1.0, max_delay=8.0, jitter_ratio=1.0)
+        )
 
 
 async def _discard(events):
@@ -112,14 +133,19 @@ async def _await_receipt(client, params, board_db, claim):
         # admission was left ``unknown``). The wait is still finite: once the marker commits,
         # ``enforce_max_runtime`` and TTL reclaim skip the run (``owner_reclaim_paused``), so an owner
         # that stalls after admitting is bounded by this wait and ``OWNER_WAIT_S``.
-        accepted = await client.rpc('kanban.run', _timeout=admission_answer_budget(), **dict(params, db=db))
-        receipt = accepted['receipt']
-        claim.session_id, claim.admission_id = accepted['session_id'], receipt['admission_id']
-        print(f'Session: {claim.session_id}', file=sys.stderr)
+        accepted = await client.rpc(
+            "kanban.run", _timeout=admission_answer_budget(), **dict(params, db=db)
+        )
+        receipt = accepted["receipt"]
+        claim.session_id, claim.admission_id = (
+            accepted["session_id"],
+            receipt["admission_id"],
+        )
+        print(f"Session: {claim.session_id}", file=sys.stderr)
     else:
         receipt = await _receipt(client, claim)
     claim.answered = time.monotonic()
-    while receipt['status'] not in {'terminal', 'unknown'}:
+    while receipt["status"] not in {"terminal", "unknown"}:
         # 1 s, not 0.2 s: every poll is an RPC the owner dispatches on its loop, and N workers
         # polling 5x/s is precisely the loop load that stalls fleet hosts (#145022 field data:
         # 21 profiles on one gateway, one tick spawned=6/crashed=6).
@@ -131,18 +157,22 @@ async def _await_receipt(client, params, board_db, claim):
 
 def _exit_code(receipt, params, board_db):
     from hermes_cli.gateway_client import GatewayClientError
-    if receipt['status'] == 'unknown':
-        raise GatewayClientError('Kanban execution unknown; retained by owner')
+
+    if receipt["status"] == "unknown":
+        raise GatewayClientError("Kanban execution unknown; retained by owner")
     from gateway.session_kanban import worker_result
+
     result = worker_result(board_db, params)
     # The attempt's reply ends the log, as a one-shot worker's did: crash diagnostics quote it.
-    if result.get('last_output'):
-        print(result['last_output'])
-    return result.get('exit_code', 1)
+    if result.get("last_output"):
+        print(result["last_output"])
+    return result.get("exit_code", 1)
 
 
 async def _receipt(client, claim):
-    return await client.rpc('prompt.receipt', session_id=claim.session_id, admission_id=claim.admission_id)
+    return await client.rpc(
+        "prompt.receipt", session_id=claim.session_id, admission_id=claim.admission_id
+    )
 
 
 def _register_worker(params, board_db) -> bool:
@@ -154,9 +184,14 @@ def _register_worker(params, board_db) -> bool:
     path = Path(board_db).resolve(strict=True)
     from hermes_cli import kanban_db_connect as kbc
     from hermes_cli import kanban_db_dispatch as kbd
+
     with kbc.connect_closing(path) as conn:
         return kbd.adopt_worker_pid(
-            conn, params['task_id'], params['run_id'], os.getpid(), claim_lock=params['claim_lock'],
+            conn,
+            params["task_id"],
+            params["run_id"],
+            os.getpid(),
+            claim_lock=params["claim_lock"],
         )
 
 
@@ -164,6 +199,7 @@ def main():
     # The dead-worker sweep books this process's exit from the trailer in its log (it never
     # reaps us), so every exit path writes it — the same contract as a quiet one-shot worker.
     from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
+
     rc = 1
     write_trailer = True
     try:
@@ -174,31 +210,43 @@ def main():
         rc = submitted
     finally:
         if write_trailer:
-            print(f'\n{KANBAN_WORKER_EXIT_TRAILER}{int(rc)}', file=sys.stderr, flush=True)
+            print(
+                f"\n{KANBAN_WORKER_EXIT_TRAILER}{int(rc)}", file=sys.stderr, flush=True
+            )
     return rc
 
 
 def _submit() -> Optional[int]:
     try:
-        params = {'board': os.environ['HERMES_KANBAN_BOARD'], 'task_id': os.environ['HERMES_KANBAN_TASK'],
-            'run_id': int(os.environ['HERMES_KANBAN_RUN_ID']), 'claim_lock': os.environ['HERMES_KANBAN_CLAIM_LOCK']}
-        board_db = os.environ['HERMES_KANBAN_DB']
+        params = {
+            "board": os.environ["HERMES_KANBAN_BOARD"],
+            "task_id": os.environ["HERMES_KANBAN_TASK"],
+            "run_id": int(os.environ["HERMES_KANBAN_RUN_ID"]),
+            "claim_lock": os.environ["HERMES_KANBAN_CLAIM_LOCK"],
+        }
+        board_db = os.environ["HERMES_KANBAN_DB"]
         if not _register_worker(params, board_db):
             # No exit trailer: the task log now belongs to the run that replaced this one.
-            print("kanban: this worker's run was reclaimed before it started; exiting", file=sys.stderr)
+            print(
+                "kanban: this worker's run was reclaimed before it started; exiting",
+                file=sys.stderr,
+            )
             return None
         # Owner startup must never inherit this worker's task/tool/goal identity.
         for key in list(os.environ):
             # The busy timeout is a host tuning knob, not task identity: the answer budget reads it.
-            if key.startswith('HERMES_KANBAN_') and key not in ('HERMES_KANBAN_HOME', 'HERMES_KANBAN_BUSY_TIMEOUT_MS'):
+            if key.startswith("HERMES_KANBAN_") and key not in (
+                "HERMES_KANBAN_HOME",
+                "HERMES_KANBAN_BUSY_TIMEOUT_MS",
+            ):
                 os.environ.pop(key)
-        for key in ('HERMES_SESSION_SOURCE', 'HERMES_TENANT', 'TERMINAL_CWD'):
+        for key in ("HERMES_SESSION_SOURCE", "HERMES_TENANT", "TERMINAL_CWD"):
             os.environ.pop(key, None)
         return asyncio.run(run(params, board_db))
     except (KeyError, ValueError, OSError, sqlite3.Error) as exc:
-        print(f'Kanban owner refused: {exc}', file=sys.stderr)
+        print(f"Kanban owner refused: {exc}", file=sys.stderr)
         return 1
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     raise SystemExit(main())

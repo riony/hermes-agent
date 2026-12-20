@@ -32,7 +32,11 @@ from typing import Any, Callable, Optional
 from fastapi import HTTPException
 
 from hermes_cli.web_deps import late
-from hermes_cli.web_server_oauth import _new_oauth_session, _oauth_sessions_lock, _start_poller
+from hermes_cli.web_server_oauth import (
+    _new_oauth_session,
+    _oauth_sessions_lock,
+    _start_poller,
+)
 
 _log = logging.getLogger("hermes_cli.web_server")
 
@@ -42,22 +46,34 @@ _profile_pkce_poller = late("_profile_pkce_poller", "hermes_cli.web_server_oauth
 
 ALREADY_EXCHANGED = "oauth_already_exchanged"
 # Session keys (private: the poll route never reads them).
-_CLAIM = "_pkce_claimed"   # "submit" once a manual submit reserved completion
-_DEFERRED_FAILURE = "_pkce_deferred_failure"  # callback failure waiting for submit handoff
-_DONE = "_pkce_done"       # threading.Event, set once the owner settled the session
-_RESULT = "_pkce_result"   # the owner's /submit-shaped result
-_SAVING = "_pkce_saving"   # True while the owner runs on_complete outside the sessions lock
+_CLAIM = "_pkce_claimed"  # "submit" once a manual submit reserved completion
+_DEFERRED_FAILURE = (
+    "_pkce_deferred_failure"  # callback failure waiting for submit handoff
+)
+_DONE = "_pkce_done"  # threading.Event, set once the owner settled the session
+_RESULT = "_pkce_result"  # the owner's /submit-shaped result
+_SAVING = (
+    "_pkce_saving"  # True while the owner runs on_complete outside the sessions lock
+)
 
 # Optional Accounts-card presentation keys a provider profile may declare in ``account_card``;
 # each passes through ``GET /api/providers/oauth`` only when set (and, for URLs, http(s)).
 _CARD_TEXT_KEYS = (
-    "subtitle", "plan_notice", "connections_label", "sign_in_label", "sign_out_label",
-    "sign_out_confirm", "disconnect_label", "disconnect_confirm",
+    "subtitle",
+    "plan_notice",
+    "connections_label",
+    "sign_in_label",
+    "sign_out_label",
+    "sign_out_confirm",
+    "disconnect_label",
+    "disconnect_confirm",
 )
 
 
 def _http_url(value: Any) -> Optional[str]:
-    if isinstance(value, str) and value.strip().lower().startswith(("https://", "http://")):
+    if isinstance(value, str) and value.strip().lower().startswith(
+        ("https://", "http://")
+    ):
         return value.strip()
     return None
 
@@ -78,7 +94,9 @@ def account_card_extras(card: dict[str, Any]) -> dict[str, Any]:
     links = [
         {"label": item["label"].strip(), "url": _http_url(item.get("url"))}
         for item in (card.get("links") if isinstance(card.get("links"), list) else [])
-        if isinstance(item, dict) and isinstance(item.get("label"), str) and item["label"].strip()
+        if isinstance(item, dict)
+        and isinstance(item.get("label"), str)
+        and item["label"].strip()
         and _http_url(item.get("url"))
     ]
     if links:
@@ -89,6 +107,7 @@ def account_card_extras(card: dict[str, Any]) -> dict[str, Any]:
 def pkce_login_profile(provider_id: str):
     """The registered provider profile that owns an in-app PKCE browser sign-in, or None."""
     from providers import get_provider_profile
+
     prof = get_provider_profile(provider_id)
     if prof is None or not callable(getattr(prof, "start_pkce_login", None)):
         return None
@@ -97,6 +116,7 @@ def pkce_login_profile(provider_id: str):
 
 async def start(provider_id: str, profile: Optional[str]) -> dict[str, Any]:
     """Start a profile-owned PKCE loopback sign-in, spawn its callback waiter, return the /start body."""
+
     def _begin():
         with _profile_scope(profile):
             prof = pkce_login_profile(provider_id)
@@ -104,7 +124,9 @@ async def start(provider_id: str, profile: Optional[str]) -> dict[str, Any]:
 
     prof, started = await asyncio.to_thread(_begin)
     if prof is None or not started:
-        raise HTTPException(status_code=400, detail=f"Provider {provider_id} does not support PKCE flow")
+        raise HTTPException(
+            status_code=400, detail=f"Provider {provider_id} does not support PKCE flow"
+        )
     if isinstance(started, dict):
         pkce_session, on_complete = started["session"], started.get("on_complete")
     else:
@@ -113,14 +135,22 @@ async def start(provider_id: str, profile: Optional[str]) -> dict[str, Any]:
     expires_in = int(getattr(pkce_session, "expires_in", 600) or 600)
     poll_interval = int(getattr(pkce_session, "poll_interval", 2) or 2)
     with _oauth_sessions_lock:
-        sess.update({
-            "_provider_profile": prof, "_pkce_session": pkce_session, "_on_pkce_complete": on_complete,
-            "expires_at": time.time() + expires_in, _DONE: threading.Event(),
-        })
+        sess.update(
+            {
+                "_provider_profile": prof,
+                "_pkce_session": pkce_session,
+                "_on_pkce_complete": on_complete,
+                "expires_at": time.time() + expires_in,
+                _DONE: threading.Event(),
+            }
+        )
     _start_poller(_profile_pkce_poller, sid, prefix="oauth-pkce")
     return {
-        "session_id": sid, "flow": "pkce", "auth_url": pkce_session.auth_url,
-        "expires_in": expires_in, "poll_interval": poll_interval,
+        "session_id": sid,
+        "flow": "pkce",
+        "auth_url": pkce_session.auth_url,
+        "expires_in": expires_in,
+        "poll_interval": poll_interval,
     }
 
 
@@ -138,9 +168,16 @@ def _outcome(sess: dict[str, Any]) -> dict[str, Any]:
     if status != "approved" and sess.get("cancelled"):
         status = "cancelled"  # a save that finished stays approved even if a cancel landed during it
     if status == "approved":
-        return {"ok": True, "status": "approved", "account_email": sess.get("account_email")}
+        return {
+            "ok": True,
+            "status": "approved",
+            "account_email": sess.get("account_email"),
+        }
     message = sess.get("error_message") or (
-        "OAuth session was cancelled." if status == "cancelled" else "Sign-in has not completed.")
+        "OAuth session was cancelled."
+        if status == "cancelled"
+        else "Sign-in has not completed."
+    )
     return {"ok": False, "status": status or "cancelled", "message": message}
 
 
@@ -153,7 +190,9 @@ def _publish(sess: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _settle_failure(sess: dict[str, Any], status: str, message: str, *, owner: str) -> dict[str, Any]:
+def _settle_failure(
+    sess: dict[str, Any], status: str, message: str, *, owner: str
+) -> dict[str, Any]:
     """Mark a still-pending session failed, unless another owner reserved completion or it settled."""
     with _oauth_sessions_lock:
         claimed = sess.get(_CLAIM)
@@ -177,8 +216,16 @@ def finish(sess: dict[str, Any], tokens: dict[str, Any]) -> dict[str, Any]:
     and activation under the owning profile's scope only, and re-takes the sessions lock to settle.
     """
     with _oauth_sessions_lock:
-        if sess.get("cancelled") or sess.get("status") != "pending" or sess.get(_SAVING):
-            if sess.get("cancelled") and sess.get("status") == "pending" and not sess.get(_SAVING):
+        if (
+            sess.get("cancelled")
+            or sess.get("status") != "pending"
+            or sess.get(_SAVING)
+        ):
+            if (
+                sess.get("cancelled")
+                and sess.get("status") == "pending"
+                and not sess.get(_SAVING)
+            ):
                 sess["status"] = "cancelled"
             return _publish(sess)
         sess[_SAVING] = True  # status stays "pending" for /poll until the save settles
@@ -191,7 +238,9 @@ def finish(sess: dict[str, Any], tokens: dict[str, Any]) -> dict[str, Any]:
             from hermes_cli.auth import mark_provider_active_if_unset
 
             mark_provider_active_if_unset(sess["provider"])
-    except Exception as exc:  # health: allow BLE001 -- plugin save errors surface on the session
+    except (
+        Exception
+    ) as exc:  # health: allow BLE001 -- plugin save errors surface on the session
         _log.exception("oauth/pkce: %s credential save failed", sess.get("provider"))
         error = exc
     with _oauth_sessions_lock:
@@ -203,7 +252,11 @@ def finish(sess: dict[str, Any], tokens: dict[str, Any]) -> dict[str, Any]:
             if email:
                 sess["account_email"] = email
             sess["status"] = "approved"
-            _log.info("oauth/pkce: %s login completed (session=%s)", sess.get("provider"), sess.get("session_id"))
+            _log.info(
+                "oauth/pkce: %s login completed (session=%s)",
+                sess.get("provider"),
+                sess.get("session_id"),
+            )
         return _publish(sess)
 
 
@@ -212,7 +265,9 @@ def _await_owner(sess: dict[str, Any]) -> dict[str, Any]:
     with _oauth_sessions_lock:
         if sess.get(_RESULT) is not None:
             return dict(sess[_RESULT])
-        if sess.get("status") != "pending" or (sess.get("cancelled") and not sess.get(_SAVING)):
+        if sess.get("status") != "pending" or (
+            sess.get("cancelled") and not sess.get(_SAVING)
+        ):
             return _outcome(sess)
         done = sess.get(_DONE)
         remaining = max(1.0, float(sess.get("expires_at") or 0) - time.time())
@@ -229,7 +284,9 @@ def _error_code(exc: BaseException) -> str:
 async def submit(sess: dict[str, Any], code: str) -> dict[str, Any]:
     """Finish a pending session from a pasted code or callback URL (the /submit body)."""
     with _oauth_sessions_lock:
-        owner = not (sess.get(_CLAIM) or sess.get("cancelled") or sess.get("status") != "pending")
+        owner = not (
+            sess.get(_CLAIM) or sess.get("cancelled") or sess.get("status") != "pending"
+        )
         if owner:
             sess[_CLAIM] = "submit"
     if not owner:
@@ -243,7 +300,9 @@ async def submit(sess: dict[str, Any], code: str) -> dict[str, Any]:
     try:
         tokens = await asyncio.to_thread(_exchange)
     except Exception as exc:  # health: allow BLE001 -- HTTP boundary surfaces plugin OAuth errors to UI
-        if _error_code(exc) == ALREADY_EXCHANGED:  # the loopback callback won the exchange
+        if (
+            _error_code(exc) == ALREADY_EXCHANGED
+        ):  # the loopback callback won the exchange
             deferred: Optional[tuple[str, str]] = None
             with _oauth_sessions_lock:
                 if sess.get(_CLAIM) == "submit":
@@ -270,7 +329,11 @@ def wait_for_callback(session_id: str, sess: dict[str, Any]) -> bool:
 
     def _stop() -> bool:
         with _oauth_sessions_lock:
-            return bool(sess.get("cancelled") or sess.get("status") != "pending" or sess.get(_CLAIM))
+            return bool(
+                sess.get("cancelled")
+                or sess.get("status") != "pending"
+                or sess.get(_CLAIM)
+            )
 
     try:
         with _config_profile_scope(sess.get("profile")):
@@ -282,6 +345,7 @@ def wait_for_callback(session_id: str, sess: dict[str, Any]) -> bool:
         if _error_code(exc) == ALREADY_EXCHANGED:  # a manual submit won the exchange
             return False
         from hermes_cli.observability.shared_metrics_setup import note_oauth_failure
+
         _log.warning("provider-pkce callback failed (session=%s): %s", session_id, exc)
         note_oauth_failure(sess, exc)
         _settle_failure(sess, "error", str(exc), owner="callback")
@@ -296,8 +360,13 @@ def wait_for_callback(session_id: str, sess: dict[str, Any]) -> bool:
 
 
 def disconnect_account(
-    disconnect_fn: Callable[..., Any], provider_id: str, provider_name: str, mode: Optional[str], sub: Optional[str],
-    *, http_error: Callable[[int, str], HTTPException],
+    disconnect_fn: Callable[..., Any],
+    provider_id: str,
+    provider_name: str,
+    mode: Optional[str],
+    sub: Optional[str],
+    *,
+    http_error: Callable[[int, str], HTTPException],
 ) -> dict[str, Any]:
     """Run a provider profile's ``disconnect_account`` (``sign_out`` keeps the grant, ``disconnect``
     revokes it) and shape the DELETE body; ``http_error`` builds the router's 409/500 replies."""
@@ -315,11 +384,24 @@ def disconnect_account(
 
     if refused := disconnect_refusal(outcome, provider_name):
         kind, message = refused
-        raise HTTPException(400, message) if kind == "inherited_from_default" else http_error(409, provider_name)
+        raise (
+            HTTPException(400, message)
+            if kind == "inherited_from_default"
+            else http_error(409, provider_name)
+        )
     removed_subs = outcome.get("removed_subs") or []
-    _log.info("oauth/disconnect: %s (mode=%s, revoked=%s)", provider_id, action_mode, outcome.get("revoked"))
+    _log.info(
+        "oauth/disconnect: %s (mode=%s, revoked=%s)",
+        provider_id,
+        action_mode,
+        outcome.get("revoked"),
+    )
     return {
-        "ok": True, "provider": provider_id, "mode": outcome.get("mode", action_mode),
-        "revoked": bool(outcome.get("revoked", False)), "revoke_error": outcome.get("revoke_error"),
-        "connections_url": outcome.get("connections_url"), "removed_subs": list(removed_subs),
+        "ok": True,
+        "provider": provider_id,
+        "mode": outcome.get("mode", action_mode),
+        "revoked": bool(outcome.get("revoked", False)),
+        "revoke_error": outcome.get("revoke_error"),
+        "connections_url": outcome.get("connections_url"),
+        "removed_subs": list(removed_subs),
     }

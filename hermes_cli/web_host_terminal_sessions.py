@@ -6,6 +6,7 @@ A shell dies with its profile: once a named home is missing or deleted (main's
 tombstone rule, ``hermes_constants.assert_named_profile_home_live``) its input is
 refused and the reaper closes it.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -21,8 +22,15 @@ import time
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from hermes_cli.pty_session import (
-    _VIEWER_SEND_ERRORS, _VIEWER_SEND_TIMEOUT_SECONDS, WS_CLOSE_VIEWER_STALLED,
-    WS_CLOSE_VIEWER_STALLED_REASON, PtySession, PtySessionRegistry, RegistryFull, _close_ws, run_reaper,
+    _VIEWER_SEND_ERRORS,
+    _VIEWER_SEND_TIMEOUT_SECONDS,
+    WS_CLOSE_VIEWER_STALLED,
+    WS_CLOSE_VIEWER_STALLED_REASON,
+    PtySession,
+    PtySessionRegistry,
+    RegistryFull,
+    _close_ws,
+    run_reaper,
 )
 from hermes_cli.web_host_terminal import META_PREFIX
 from hermes_constants import assert_named_profile_home_live, get_hermes_home
@@ -79,8 +87,10 @@ class HostOwner:
         return _home_live(self.home)
 
     def matches(self, ws: WebSocket) -> bool:
-        return (getattr(ws.state, "ssh_terminal", None) is None
-                and _request_home(ws.query_params.get("profile")) == self.home)
+        return (
+            getattr(ws.state, "ssh_terminal", None) is None
+            and _request_home(ws.query_params.get("profile")) == self.home
+        )
 
     def admit(self, write):
         """Run ``write`` while this owner's profile home is live, or raise ``TerminalExpired``.
@@ -97,17 +107,24 @@ def _request_identity(ws: WebSocket) -> tuple[str, str]:
     """``(provider, user)`` from the admitted host-terminal ticket, or relay ticket for SSH."""
     identity = getattr(ws, "_hermes_auth_identity", None) or {}
     user, provider = identity.get("user_id"), identity.get("provider")
-    if not isinstance(user, str) or not user or not isinstance(provider, str) or not provider:
+    if (
+        not isinstance(user, str)
+        or not user
+        or not isinstance(provider, str)
+        or not provider
+    ):
         raise TerminalDenied()
     return provider, user
 
 
 def _request_home(profile: str | None) -> Path:
     from hermes_cli.web_server_profiles import _resolve_profile_dir
+
     requested = (profile or "").strip()
     return (
         _resolve_profile_dir(requested)
-        if requested and requested.lower() != "current" else get_hermes_home()
+        if requested and requested.lower() != "current"
+        else get_hermes_home()
     ).resolve()
 
 
@@ -121,8 +138,14 @@ class HostTerminalRegistry(PtySessionRegistry):
         # shells would queue the keystroke fences, ownership checks, uploads and SessionDB
         # hops that share it; a pool sized to capacity gives each shell its own reader.
         super().__init__(
-            ttl=RETENTION_SECONDS, max_sessions=_MAX_SHELLS, buffer_cap=1024 * 1024, read_timeout=0.2,
-            drain_executor=ThreadPoolExecutor(_MAX_SHELLS, thread_name_prefix="host-pty-drain"))
+            ttl=RETENTION_SECONDS,
+            max_sessions=_MAX_SHELLS,
+            buffer_cap=1024 * 1024,
+            read_timeout=0.2,
+            drain_executor=ThreadPoolExecutor(
+                _MAX_SHELLS, thread_name_prefix="host-pty-drain"
+            ),
+        )
         self.owners: dict[str, HostOwner] = {}
         # Token -> (owner identity, when it was reaped) of shells that exited by themselves, for
         # the retention TTL.
@@ -136,6 +159,7 @@ class HostTerminalRegistry(PtySessionRegistry):
     async def create(self, ws: WebSocket, identity: tuple[str, str]):
         from hermes_cli.web_host_terminal import query_dimension, resolve_argv
         from hermes_cli.web_server_chat import PtyBridge
+
         token = secrets.token_urlsafe(32)
         owner = None
 
@@ -143,21 +167,28 @@ class HostTerminalRegistry(PtySessionRegistry):
             nonlocal owner
             if getattr(ws.state, "ssh_terminal", None) is not None:
                 from hermes_cli.web_host_terminal_ssh import prepare_shell
+
                 owner, argv, cwd, env = prepare_shell(ws, identity)
             else:
                 home = _request_home(ws.query_params.get("profile"))
                 if not _home_live(home):
                     raise TerminalExpired()
-                argv, cwd, env, shell = resolve_argv(home=home, requested_cwd=ws.query_params.get("cwd"))
+                argv, cwd, env, shell = resolve_argv(
+                    home=home, requested_cwd=ws.query_params.get("cwd")
+                )
                 owner = HostOwner(identity, home, shell, cwd)
             bridge = PtyBridge.spawn(
-                argv, cwd=cwd, env=env,
+                argv,
+                cwd=cwd,
+                env=env,
                 cols=query_dimension(ws.query_params.get("cols"), 80, 2000),
-                rows=query_dimension(ws.query_params.get("rows"), 24, 1000))
+                rows=query_dimension(ws.query_params.get("rows"), 24, 1000),
+            )
             return bridge
 
         if getattr(ws.state, "ssh_terminal", None) is not None:
             from hermes_cli.web_host_terminal_ssh import warm_tunnel
+
             await asyncio.to_thread(warm_tunnel, ws)
         session, _ = await self.attach_or_spawn(token, spawn=spawn)
         assert owner is not None  # spawn completed
@@ -167,7 +198,9 @@ class HostTerminalRegistry(PtySessionRegistry):
             raise TerminalExpired()
         return session, owner
 
-    async def resolve(self, token: str, ws: WebSocket, identity: tuple[str, str], *, closing=False):
+    async def resolve(
+        self, token: str, ws: WebSocket, identity: tuple[str, str], *, closing=False
+    ):
         session = self._sessions.get(token)
         owner = self.owners.get(token)
         if session is None or owner is None:
@@ -196,7 +229,11 @@ class HostTerminalRegistry(PtySessionRegistry):
         """The refusal of a token with no registered shell: ``TerminalExited`` if *identity*'s shell
         exited by itself, else ``TerminalExpired``."""
         gone = self.exits.get(token)
-        return TerminalExited() if gone is not None and gone[0] == identity else TerminalExpired()
+        return (
+            TerminalExited()
+            if gone is not None and gone[0] == identity
+            else TerminalExpired()
+        )
 
     async def remove(self, token: str):
         session = self._sessions.pop(token, None)
@@ -209,18 +246,24 @@ class HostTerminalRegistry(PtySessionRegistry):
         # viewers do not exempt a deleted profile.
         # One thread hop per tick keeps every shell's marker reads off the loop.
         owners = list(self.owners.items())
-        retired = await asyncio.to_thread(lambda: {token for token, owner in owners if not owner.current()})
+        retired = await asyncio.to_thread(
+            lambda: {token for token, owner in owners if not owner.current()}
+        )
         now = time.monotonic() if now is None else now
         for token, owner in owners:
             session = self._sessions.get(token)
-            if session is not None and (token in retired or self._reapable(session, now)):
+            if session is not None and (
+                token in retired or self._reapable(session, now)
+            ):
                 if token not in retired and _exited(session):
                     self._remember_exit(token, owner, now)
                 await self.remove(token)
         for token in list(self.owners):
             if token not in self._sessions:
                 self.owners.pop(token, None)
-        for token in [token for token, (_, at) in self.exits.items() if now - at > self._ttl]:
+        for token in [
+            token for token, (_, at) in self.exits.items() if now - at > self._ttl
+        ]:
             del self.exits[token]
 
     def _remember_exit(self, token: str, owner: HostOwner, now: float) -> None:
@@ -246,7 +289,9 @@ def _exited(session: PtySession) -> bool:
 def get_host_terminals(app) -> HostTerminalRegistry:
     registry = getattr(app.state, "host_terminals", None)
     if registry is None or registry._closed:
-        raise RuntimeError("Host terminal service is not running; start the application lifespan first.")
+        raise RuntimeError(
+            "Host terminal service is not running; start the application lifespan first."
+        )
     return registry
 
 
@@ -280,11 +325,17 @@ async def host_terminal_lifespan(app):
 
 
 def _metadata(token, owner, registry, *, reconnected, truncated):
-    return META_PREFIX + json.dumps({
-        "shell": owner.shell, "terminalId": token, "cwd": owner.cwd,
-        "reconnected": reconnected, "retentionSeconds": registry._ttl,
-        "truncated": truncated,
-    }, separators=(",", ":"))
+    return META_PREFIX + json.dumps(
+        {
+            "shell": owner.shell,
+            "terminalId": token,
+            "cwd": owner.cwd,
+            "reconnected": reconnected,
+            "retentionSeconds": registry._ttl,
+            "truncated": truncated,
+        },
+        separators=(",", ":"),
+    )
 
 
 async def _send_closed(ws: WebSocket, token: str) -> None:
@@ -311,7 +362,9 @@ async def _admit(ws: WebSocket, registry: HostTerminalRegistry):
         return None
     if token is None:
         return await registry.create(ws, identity)
-    session, owner = await registry.resolve(token, ws, identity, closing=action == "close")
+    session, owner = await registry.resolve(
+        token, ws, identity, closing=action == "close"
+    )
     if action == "close":
         await registry.remove(token)
         await _send_closed(ws, token)
@@ -328,7 +381,9 @@ def _frame_payload(msg: dict) -> bytes:
 
 def _frame_cost(item) -> int:
     """What a queued item counts against ``_INPUT_QUEUE_BYTES``: its payload and the per-frame overhead."""
-    if not isinstance(item, dict):  # the reader's last item: None or the error that ended reading
+    if not isinstance(
+        item, dict
+    ):  # the reader's last item: None or the error that ended reading
         return _FRAME_OVERHEAD_BYTES
     # The bytes ``_input_runs`` writes, not characters: a CJK or emoji paste is 3-4 bytes each.
     return len(_frame_payload(item)) + _FRAME_OVERHEAD_BYTES
@@ -369,7 +424,9 @@ class _InputQueue(asyncio.Queue):
         return item
 
 
-async def _queue_frame(ws: WebSocket, inbox: asyncio.Queue, ended: asyncio.Future, msg) -> None:
+async def _queue_frame(
+    ws: WebSocket, inbox: asyncio.Queue, ended: asyncio.Future, msg
+) -> None:
     """``inbox.put(msg)``, checking that the tab is still there while the inbox stays full.
 
     A full inbox stops the reader taking frames. That backpressure bounds what a tab can queue, but
@@ -392,7 +449,9 @@ async def _queue_frame(ws: WebSocket, inbox: asyncio.Queue, ended: asyncio.Futur
     await inbox.put(msg)
 
 
-async def _read_frames(ws: WebSocket, inbox: asyncio.Queue, ended: asyncio.Future) -> None:
+async def _read_frames(
+    ws: WebSocket, inbox: asyncio.Queue, ended: asyncio.Future
+) -> None:
     """Queue inbound frames. The last item is None, or the error that ended reading
     (re-raised by ``_pump_input`` so the route's handlers still see it). ``ended`` gets the same
     item as soon as reading ends, before it is queued, or None as soon as a full inbox finds the
@@ -412,8 +471,9 @@ async def _read_frames(ws: WebSocket, inbox: asyncio.Queue, ended: asyncio.Futur
     await inbox.put(end)
 
 
-async def _write_while_open(session: PtySession, ws: WebSocket, data: bytes, fence,
-                            ended: asyncio.Future) -> bool | None:
+async def _write_while_open(
+    session: PtySession, ws: WebSocket, data: bytes, fence, ended: asyncio.Future
+) -> bool | None:
     """``session.write`` of *data* with no deadline while the socket is open, or None once the
     socket has ended and the write has to wait for the program to read.
 
@@ -485,8 +545,13 @@ async def _resize(session: PtySession, ws: WebSocket, size: tuple[int, int], und
     return (before, session.outputs) if before is not None and before != size else None
 
 
-async def _pump_input(ws: WebSocket, registry: HostTerminalRegistry, token: str,
-                      session: PtySession, owner: HostOwner) -> None:
+async def _pump_input(
+    ws: WebSocket,
+    registry: HostTerminalRegistry,
+    token: str,
+    session: PtySession,
+    owner: HostOwner,
+) -> None:
     """Forward keystrokes and resizes while ``ws`` is the attached viewer.
 
     Keystrokes reach the shell only inside ``owner.admit``, so input sent after the
@@ -504,6 +569,7 @@ async def _pump_input(ws: WebSocket, registry: HostTerminalRegistry, token: str,
     buffers input itself, so Windows writes land at once and keep the bridge's deadline.
     """
     from hermes_cli.web_server_chat import _RESIZE_RE
+
     inbox: asyncio.Queue = _InputQueue()
     ended = asyncio.get_running_loop().create_future()
     reader = asyncio.create_task(_read_frames(ws, inbox, ended))
@@ -520,7 +586,9 @@ async def _pump_input(ws: WebSocket, registry: HostTerminalRegistry, token: str,
                     undo = await _resize(session, ws, item, undo)
                     continue
                 try:
-                    delivered = await _write_while_open(session, ws, item, owner.admit, ended)
+                    delivered = await _write_while_open(
+                        session, ws, item, owner.admit, ended
+                    )
                 except (TerminalExpired, FileNotFoundError):
                     await registry.remove(token)
                     return
@@ -550,8 +618,12 @@ async def _pump_input(ws: WebSocket, registry: HostTerminalRegistry, token: str,
 
 async def host_terminal(ws: WebSocket) -> None:
     """Called only after both the existing WS gate and host policy have passed."""
-    from hermes_cli.pty_session import WS_CLOSE_PROCESS_EXITED, WS_CLOSE_PROCESS_EXITED_REASON
+    from hermes_cli.pty_session import (
+        WS_CLOSE_PROCESS_EXITED,
+        WS_CLOSE_PROCESS_EXITED_REASON,
+    )
     from hermes_cli.web_server_chat import _pty_fail
+
     session = None
     try:
         registry = get_host_terminals(ws.app)
@@ -564,22 +636,34 @@ async def host_terminal(ws: WebSocket) -> None:
 
         def initial_text(truncated: bool) -> str:
             # Says whether the replay that follows leaves out older output.
-            return _metadata(token, owner, registry, reconnected=reconnected, truncated=truncated)
+            return _metadata(
+                token, owner, registry, reconnected=reconnected, truncated=truncated
+            )
 
         if not await session.attach(ws, initial_text=initial_text):
             if session._ws is None:
-                await _close_ws(ws, WS_CLOSE_VIEWER_STALLED, WS_CLOSE_VIEWER_STALLED_REASON)
+                await _close_ws(
+                    ws, WS_CLOSE_VIEWER_STALLED, WS_CLOSE_VIEWER_STALLED_REASON
+                )
             return
         await _pump_input(ws, registry, token, session, owner)
     except TerminalDenied:
-        await ws.close(code=4403, reason="Terminal belongs to another identity or profile")
+        await ws.close(
+            code=4403, reason="Terminal belongs to another identity or profile"
+        )
     except TerminalExited:
         # The same close an attached tab gets when its shell exits: the tab closes too.
-        await ws.close(code=WS_CLOSE_PROCESS_EXITED, reason=WS_CLOSE_PROCESS_EXITED_REASON)
+        await ws.close(
+            code=WS_CLOSE_PROCESS_EXITED, reason=WS_CLOSE_PROCESS_EXITED_REASON
+        )
     except (TerminalExpired, FileNotFoundError, HTTPException):
-        await ws.close(code=4410, reason="Terminal or profile expired; open a new terminal")
+        await ws.close(
+            code=4410, reason="Terminal or profile expired; open a new terminal"
+        )
     except RegistryFull:
-        await ws.close(code=1013, reason="Terminal capacity reached; close a terminal and retry")
+        await ws.close(
+            code=1013, reason="Terminal capacity reached; close a terminal and retry"
+        )
     except WebSocketDisconnect:
         pass
     except (OSError, RuntimeError) as exc:

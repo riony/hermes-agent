@@ -23,9 +23,9 @@ from hermes_time import get_timezone
 _MARKER_TOKEN_RE = re.compile(r"SCHEDULED_UNTIL")
 _MARKER_SEP_RE = re.compile(r"\s*[=:]\s*")
 _MARKER_INSTANT_RE = re.compile(
-    r"\d{4}-\d{2}-\d{2}"                                # date
-    r"(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:[.,]\d{1,6})?"     # optional time
-    r"(?:Z|z|[+-]\d{2}:?\d{2})?)?"                      # optional offset
+    r"\d{4}-\d{2}-\d{2}"  # date
+    r"(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:[.,]\d{1,6})?"  # optional time
+    r"(?:Z|z|[+-]\d{2}:?\d{2})?)?"  # optional offset
 )
 # What may follow the instant without changing it (``... - <why>``, quotes).
 _MARKER_UNREAD_RE = re.compile(r"[.,:]?\d|:|[Tt]\d")
@@ -63,15 +63,15 @@ def parse_scheduled_marker(text: Optional[str]) -> tuple[Optional[str], Optional
     token = _MARKER_TOKEN_RE.search(text)
     if token is None:
         return None, None
-    rest = text[token.end():]
+    rest = text[token.end() :]
     sep = _MARKER_SEP_RE.match(rest)
     if sep is None:
         return _marker_token(rest), None
-    value = rest[sep.end():].lstrip(_MARKER_LEAD_PUNCT)
+    value = rest[sep.end() :].lstrip(_MARKER_LEAD_PUNCT)
     instant = _MARKER_INSTANT_RE.match(value)
     if instant is None:
         return _marker_token(value), None
-    tail = value[instant.end():]
+    tail = value[instant.end() :]
     if tail and not tail[0].isspace() and tail[0] not in _MARKER_TAIL_PUNCT:
         return _marker_token(value), None
     after = tail.lstrip()
@@ -94,13 +94,15 @@ def resolve_deadline(reason: Optional[str], until: Optional[str]) -> Optional[in
         deadline = parse_until_iso(until)
         if deadline is None:
             raise ValueError(
-                f"unparseable until {until!r}: expected ISO8601, e.g. 2026-10-14T09:30:00+03:00")
+                f"unparseable until {until!r}: expected ISO8601, e.g. 2026-10-14T09:30:00+03:00"
+            )
         return deadline
     raw, deadline = parse_scheduled_marker(reason)
     if raw is not None and deadline is None:
         raise ValueError(
             f"unreadable SCHEDULED_UNTIL marker {raw!r}: expected "
-            "SCHEDULED_UNTIL=<ISO8601>, e.g. SCHEDULED_UNTIL=2026-10-14T09:30:00+03:00")
+            "SCHEDULED_UNTIL=<ISO8601>, e.g. SCHEDULED_UNTIL=2026-10-14T09:30:00+03:00"
+        )
     return deadline
 
 
@@ -121,9 +123,13 @@ def backfill_scheduled_deadlines(conn: sqlite3.Connection) -> None:
             reason = (json.loads(payload or "{}") or {}).get("reason")
         except (ValueError, AttributeError):
             continue
-        _raw, deadline = parse_scheduled_marker(reason if isinstance(reason, str) else None)
+        _raw, deadline = parse_scheduled_marker(
+            reason if isinstance(reason, str) else None
+        )
         if deadline is not None:
-            conn.execute("UPDATE tasks SET scheduled_until = ? WHERE id = ?", (deadline, task_id))
+            conn.execute(
+                "UPDATE tasks SET scheduled_until = ? WHERE id = ?", (deadline, task_id)
+            )
 
 
 def wake_due_scheduled(conn: sqlite3.Connection, now: int) -> int:
@@ -133,29 +139,44 @@ def wake_due_scheduled(conn: sqlite3.Connection, now: int) -> int:
 
     rows = conn.execute(
         "SELECT id, scheduled_until FROM tasks WHERE status = 'scheduled' "
-        "AND scheduled_until <= ?", (now,),
+        "AND scheduled_until <= ?",
+        (now,),
     ).fetchall()
     for row in rows:
         task_id = row["id"]
         _kb._reclaim_dangling_run(
-            conn, task_id, statuses=("scheduled",), now=now,
+            conn,
+            task_id,
+            statuses=("scheduled",),
+            now=now,
             note="invariant recovery on scheduled wake",
         )
         landing = _kb._landing_status_after_parents(conn, task_id)
         conn.execute(
             "UPDATE tasks SET status = ?, scheduled_until = NULL, current_run_id = NULL, "
-            "consecutive_failures = 0, last_failure_error = NULL WHERE id = ?", (landing, task_id),
+            "consecutive_failures = 0, last_failure_error = NULL WHERE id = ?",
+            (landing, task_id),
         )
-        _kb._append_event(conn, task_id, "unblocked", {
-            "reason": "scheduled deadline elapsed", "status": landing,
-            "deadline": row["scheduled_until"],
-        })
+        _kb._append_event(
+            conn,
+            task_id,
+            "unblocked",
+            {
+                "reason": "scheduled deadline elapsed",
+                "status": landing,
+                "deadline": row["scheduled_until"],
+            },
+        )
     return len(rows)
 
 
 def schedule_task(
-    conn: sqlite3.Connection, task_id: str, *, reason: Optional[str] = None,
-    expected_run_id: Optional[int] = None, until: Optional[str] = None,
+    conn: sqlite3.Connection,
+    task_id: str,
+    *,
+    reason: Optional[str] = None,
+    expected_run_id: Optional[int] = None,
+    until: Optional[str] = None,
 ) -> bool:
     """Park in ``scheduled`` (waiting on time, not a human; not dispatchable).
 
@@ -186,8 +207,15 @@ def schedule_task(
         if conn.execute(sql, params).rowcount != 1:
             return False
         run_id = _kb._end_or_synthesize_run(
-            conn, task_id, outcome="scheduled", status="scheduled", summary=reason, synthesize=bool(reason),
+            conn,
+            task_id,
+            outcome="scheduled",
+            status="scheduled",
+            summary=reason,
+            synthesize=bool(reason),
         )
         extra = {"scheduled_until": deadline} if deadline is not None else {}
-        _kb._append_event(conn, task_id, "scheduled", {"reason": reason, **extra}, run_id=run_id)
+        _kb._append_event(
+            conn, task_id, "scheduled", {"reason": reason, **extra}, run_id=run_id
+        )
         return True

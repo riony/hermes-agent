@@ -12,7 +12,13 @@ from rich.table import Table
 from hermes_cli.cli_output import line_input
 
 from agent.skill_bundles import (
-    _bundles_dir, delete_bundle, get_bundle, list_bundles, reload_bundles, save_bundle, scan_bundles
+    _bundles_dir,
+    delete_bundle,
+    get_bundle,
+    list_bundles,
+    reload_bundles,
+    save_bundle,
+    scan_bundles,
 )
 
 
@@ -32,7 +38,8 @@ def _cmd_list(args) -> None:
         c.print(
             f"[dim]No bundles installed yet. Create one with:\n"
             f"  hermes bundles create <name> --skill skill1 --skill skill2[/]\n"
-            f"Bundles directory: [bold]{_bundles_dir()}[/]")
+            f"Bundles directory: [bold]{_bundles_dir()}[/]"
+        )
         return
 
     table = Table(title=f"Skill Bundles ({len(bundles)})", show_lines=False)
@@ -46,7 +53,8 @@ def _cmd_list(args) -> None:
             f"/{info['slug']}",
             info["name"],
             str(len(info.get("skills", []))),
-            info.get("description") or "")
+            info.get("description") or "",
+        )
     c.print(table)
     c.print(f"\n[dim]Bundles directory: {_bundles_dir()}[/]")
 
@@ -75,7 +83,8 @@ def _cmd_create(args) -> None:
         # Interactive prompt for skills if none were passed on the CLI.
         c.print(
             "[dim]No skills passed via --skill. Enter one skill name per line.\n"
-            "Submit an empty line to finish.[/]")
+            "Submit an empty line to finish.[/]"
+        )
         try:
             while True:
                 line = line_input("skill> ").strip()
@@ -89,8 +98,12 @@ def _cmd_create(args) -> None:
 
     try:
         path = save_bundle(
-            name, skills, description=args.description or "", instruction=args.instruction or "",
-            overwrite=bool(args.force))
+            name,
+            skills,
+            description=args.description or "",
+            instruction=args.instruction or "",
+            overwrite=bool(args.force),
+        )
     except FileExistsError as exc:
         _fail(c, f"[bold red]{exc}[/]\n[dim]Pass --force to overwrite.[/]")
     except ValueError as exc:
@@ -101,7 +114,8 @@ def _cmd_create(args) -> None:
     if info:
         c.print(
             f"  Invoke with: [bold cyan]/{info['slug']}[/]  "
-            f"(loads {len(info['skills'])} skills)")
+            f"(loads {len(info['skills'])} skills)"
+        )
 
 
 def _cmd_delete(args) -> None:

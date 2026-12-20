@@ -19,20 +19,27 @@ def _run_state_db_auto_maintenance(session_db) -> None:
         return
     try:
         from hermes_cli.config import load_config as _load_full_config
-        from hermes_constants import get_hermes_home as _get_hermes_home  # lazy: tests patch it
+        from hermes_constants import (
+            get_hermes_home as _get_hermes_home,
+        )  # lazy: tests patch it
+
         _hermes_home_maint = _get_hermes_home()
 
         # One-time repairs, each latched in state_meta once it has run.
         for meta_key, repair, done_msg, skip_msg in (
             (
                 "ghost_session_prune_v1",
-                lambda: session_db.prune_empty_ghost_sessions(sessions_dir=_hermes_home_maint / "sessions"),
-                "Pruned %d empty TUI ghost sessions", "Ghost session prune skipped: %s",
+                lambda: session_db.prune_empty_ghost_sessions(
+                    sessions_dir=_hermes_home_maint / "sessions"
+                ),
+                "Pruned %d empty TUI ghost sessions",
+                "Ghost session prune skipped: %s",
             ),
             (
                 "orphaned_compression_finalize_v1",
                 session_db.finalize_orphaned_compression_sessions,
-                "Finalized %d orphaned compression sessions", "Orphan compression finalize skipped: %s",
+                "Finalized %d orphaned compression sessions",
+                "Orphan compression finalize skipped: %s",
             ),
         ):
             if session_db.get_meta(meta_key):
@@ -50,7 +57,7 @@ def _run_state_db_auto_maintenance(session_db) -> None:
             if count:
                 logger.info(done_msg, count)
 
-        cfg = (_load_full_config().get("sessions") or {})
+        cfg = _load_full_config().get("sessions") or {}
 
         # Auto-archive is independent of auto_prune: run it before prune's early return.
         if cfg.get("auto_archive", False):
@@ -70,4 +77,3 @@ def _run_state_db_auto_maintenance(session_db) -> None:
         )
     except Exception as exc:
         logger.debug("state.db auto-maintenance skipped: %s", exc)
-

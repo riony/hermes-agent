@@ -1,4 +1,5 @@
 """Stdlib-only recovery and lifetime protection for dependency generations."""
+
 from __future__ import annotations
 
 import atexit
@@ -15,6 +16,7 @@ import time
 import uuid
 
 from pm.environments import dependency_home_root, install_state_dir, runtime_facts_path
+
 # Private aliases: this module calls them through its globals (tests patch ``_atomic_bytes``
 # here) and updaters shipped before PM import them by these names mid-swap
 # (tests/compat/old_updater_surface.json). New code imports the pm.filesystem names.
@@ -41,10 +43,13 @@ INSTALL_LOCK_TIMEOUT_SECONDS = 10.0
 # service reads it to learn whether it pins a generation the install has since replaced.
 _HELD: dict[Path, int] = {}
 
+
 # A lease file younger than this is never a prune candidate: its creator may still sit between
 # ``O_CREAT|O_EXCL`` and ``flock`` (two syscalls; the window is microseconds, the margin generous).
 @contextmanager
-def runtime_lock(project: Path, *, timeout: float | None = INSTALL_LOCK_TIMEOUT_SECONDS):
+def runtime_lock(
+    project: Path, *, timeout: float | None = INSTALL_LOCK_TIMEOUT_SECONDS
+):
     """Hold the per-install dependency lock; yields True when held, False when the wait expired.
 
     Callers decide what a lost race means: readers skip the work the lock guards and carry on
@@ -55,7 +60,11 @@ def runtime_lock(project: Path, *, timeout: float | None = INSTALL_LOCK_TIMEOUT_
     old, new = install_lock_paths(install_state_dir(project))
     with moved_lock(old, new, timeout=timeout) as held:
         if not held:
-            LOG.warning("dependency lock still held after %ss; continuing without it (%s)", timeout, new)
+            LOG.warning(
+                "dependency lock still held after %ss; continuing without it (%s)",
+                timeout,
+                new,
+            )
         yield held
 
 
@@ -67,22 +76,37 @@ def install_lock_paths(state: Path) -> tuple[Path, Path]:
 def _recover_plugin_publication(project: Path, row: dict, journal: Path) -> None:
     from hermes_cli.fs_utils import rmtree_force
 
-    target, backup, metadata = (Path(row[key]) for key in ("target", "backup", "metadata"))
+    target, backup, metadata = (
+        Path(row[key]) for key in ("target", "backup", "metadata")
+    )
     home = dependency_home_root().resolve()
-    if (not target.resolve().is_relative_to(home) or target.parent.name != "plugins"
-            or backup.parent != target.parent or not backup.name.startswith(".previous-")
-            or metadata != target.parent / ".install-metadata.json"):
+    if (
+        not target.resolve().is_relative_to(home)
+        or target.parent.name != "plugins"
+        or backup.parent != target.parent
+        or not backup.name.startswith(".previous-")
+        or metadata != target.parent / ".install-metadata.json"
+    ):
         raise ValueError("plugin publication paths escape their home")
-    committed = row.get("committed") or _digest(runtime_facts_path(project)) != row["facts_before"]
+    committed = (
+        row.get("committed")
+        or _digest(runtime_facts_path(project)) != row["facts_before"]
+    )
     if committed:
         if backup.exists():
             rmtree_force(long_root(backup))
     else:
-        old = base64.b64decode(row["metadata_before"], validate=True) if row["metadata_before"] is not None else None
+        old = (
+            base64.b64decode(row["metadata_before"], validate=True)
+            if row["metadata_before"] is not None
+            else None
+        )
         current = _bytes(metadata)
         new = base64.b64decode(row["metadata_after"], validate=True)
         if current not in (old, new):
-            raise ValueError("plugin metadata changed after publication; preserve it for manual recovery")
+            raise ValueError(
+                "plugin metadata changed after publication; preserve it for manual recovery"
+            )
         if backup.exists():
             if target.exists():
                 rmtree_force(long_root(target))
@@ -113,18 +137,27 @@ def config_write_locks(configs: Iterable[Path]):
         return entry, current, replacement
 
     expected = {config: identity(config) for config in configs}
-    locks = {lock for _, current, replacement in expected.values() for lock in (current, replacement)}
+    locks = {
+        lock
+        for _, current, replacement in expected.values()
+        for lock in (current, replacement)
+    }
     with ExitStack() as stack:
         held: dict[Path, int] = {}
         for path in sorted(locks):
             handle = stack.enter_context(open_lock_file(path, "a+"))
-            if not _lock(handle.fileno(), wait=True, timeout=INSTALL_LOCK_TIMEOUT_SECONDS):
-                raise TimeoutError(f"Timed out waiting for the config file lock ({path})")
+            if not _lock(
+                handle.fileno(), wait=True, timeout=INSTALL_LOCK_TIMEOUT_SECONDS
+            ):
+                raise TimeoutError(
+                    f"Timed out waiting for the config file lock ({path})"
+                )
             held[path] = handle.fileno()
         # A profile can redirect to another locked home, or a new directory can take
         # the same name while we wait for a later lock. Check the entire set here.
-        if (any(identity(config) != original for config, original in expected.items())
-                or any(not lock_matches_path(fd, path) for path, fd in held.items())):
+        if any(
+            identity(config) != original for config, original in expected.items()
+        ) or any(not lock_matches_path(fd, path) for path, fd in held.items()):
             raise OSError("config lock path changed while waiting; retry")
         yield
 
@@ -135,7 +168,9 @@ def _rollback_configs(configs: list[tuple[Path, bytes | None, str | None]]) -> N
         current = _digest(config)
         prior = hashlib.sha256(previous).hexdigest() if previous is not None else None
         if current not in (prior, after):
-            raise ValueError("config changed after publication began; preserve it for manual recovery")
+            raise ValueError(
+                "config changed after publication began; preserve it for manual recovery"
+            )
         if current != prior:
             rollback.append((config, previous, after))
     # Untouched (possibly read-only) homes need no lock file. Check every target again after waiting.
@@ -143,10 +178,14 @@ def _rollback_configs(configs: list[tuple[Path, bytes | None, str | None]]) -> N
         restore_configs_locked(rollback)
 
 
-def restore_configs_locked(rollback: list[tuple[Path, bytes | None, str | None]]) -> None:
+def restore_configs_locked(
+    rollback: list[tuple[Path, bytes | None, str | None]],
+) -> None:
     """Undo only our own writes while still holding every affected config lock."""
     if any(_digest(config) != after for config, _, after in rollback):
-        raise ValueError("config changed during rollback; preserve it for manual recovery")
+        raise ValueError(
+            "config changed during rollback; preserve it for manual recovery"
+        )
     for config, previous, _ in rollback:
         if previous is None:
             config.unlink(missing_ok=True)
@@ -170,15 +209,26 @@ def recover_publication(project: Path) -> None:
         configs = []
         for entry in entries:
             config = Path(entry["config"])
-            if config.name != "config.yaml" or not config.resolve().is_relative_to(dependency_home_root().resolve()):
+            if config.name != "config.yaml" or not config.resolve().is_relative_to(
+                dependency_home_root().resolve()
+            ):
                 raise ValueError("config path is outside Hermes state")
-            previous = base64.b64decode(entry["previous"], validate=True) if entry["previous"] is not None else None
+            previous = (
+                base64.b64decode(entry["previous"], validate=True)
+                if entry["previous"] is not None
+                else None
+            )
             configs.append((config, previous, entry.get("config_after")))
-        if not row.get("committed") and _digest(runtime_facts_path(project)) == row["facts_before"]:
+        if (
+            not row.get("committed")
+            and _digest(runtime_facts_path(project)) == row["facts_before"]
+        ):
             _rollback_configs(configs)
         journal.unlink()
     except (ValueError, KeyError, TypeError, OSError) as exc:
-        raise RuntimeError(f"cannot recover dependency publication: {journal}: {exc}") from exc
+        raise RuntimeError(
+            f"cannot recover dependency publication: {journal}: {exc}"
+        ) from exc
 
 
 def finish_publication(project: Path) -> None:
@@ -219,7 +269,9 @@ def lease_dirs(generation: Path) -> list[Path]:
 def lease_directory(generation: Path) -> Callable[[], None]:
     """Pin a lease-managed generation directory for this process's lifetime."""
     if not (generation / ".lease-managed").is_file():
-        return lambda: None  # Generations produced before leases stay conservatively retained.
+        return lambda: (
+            None
+        )  # Generations produced before leases stay conservatively retained.
     leases = lease_dirs(generation)[0]
     leases.mkdir(parents=True, exist_ok=True)
     _prune_unlocked_leases(leases)
@@ -262,7 +314,10 @@ def held_generations() -> list[Path]:
 
 
 def collect_generations(
-    project: Path, *, min_age_seconds: float = 86400, leased_generations: list[Path] | None = None
+    project: Path,
+    *,
+    min_age_seconds: float = 86400,
+    leased_generations: list[Path] | None = None,
 ) -> list[Path]:
     """Remove unselected lease-managed generations after their readers exit.
 
@@ -274,6 +329,7 @@ def collect_generations(
     its to reclaim, and the journal the collector replays first would come from a folder the process
     itself can write (``pm.environments.named_install_state_dir``)."""
     from pm.environments import named_install_state_dir, selected_venv
+
     removed = []
     root = install_state_dir(project)
     if named_install_state_dir() is not None or not root.exists():
@@ -287,7 +343,11 @@ def collect_generations(
         if not generations.is_dir():
             return removed
         for generation in generations.iterdir():
-            if generation.is_symlink() or not generation.is_dir() or generation.resolve() == selected:
+            if (
+                generation.is_symlink()
+                or not generation.is_dir()
+                or generation.resolve() == selected
+            ):
                 continue
             marker = generation / ".lease-managed"
             if not marker.is_file():
@@ -314,7 +374,9 @@ def collect_lease_dirs(leases: Path, generations: Path) -> None:
     if not leases.is_dir():
         return
     for directory in leases.iterdir():
-        if not (generations / directory.name).exists() and not _prune_unlocked_leases(directory):
+        if not (generations / directory.name).exists() and not _prune_unlocked_leases(
+            directory
+        ):
             with suppress(OSError):
                 directory.rmdir()  # a lease taken since the prune keeps it
 
@@ -334,8 +396,13 @@ def _open_lease_probe(lease: Path) -> int:
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateFileW.argtypes = [
-        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
-        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
     ]
     kernel32.CreateFileW.restype = wintypes.HANDLE
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]

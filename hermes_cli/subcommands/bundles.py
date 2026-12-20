@@ -23,19 +23,34 @@ def attach_bundles_subcommands(subparser) -> None:
         help="Create a new skill bundle",
         description=(
             "Create a new bundle. Skills can be passed via --skill (repeat for "
-            "multiple) or entered interactively when omitted."))
+            "multiple) or entered interactively when omitted."
+        ),
+    )
     p_create.add_argument("name", help="Bundle name (becomes the /slash command)")
     p_create.add_argument(
-        "--skill", "-s", action="append", default=[],
-        help="Skill name to include (repeat for multiple)")
+        "--skill",
+        "-s",
+        action="append",
+        default=[],
+        help="Skill name to include (repeat for multiple)",
+    )
     p_create.add_argument(
-        "--description", "-d", default="",
-        help="Human-readable description shown in /help and `hermes bundles list`")
+        "--description",
+        "-d",
+        default="",
+        help="Human-readable description shown in /help and `hermes bundles list`",
+    )
     p_create.add_argument(
-        "--instruction", "-i", default="",
-        help="Extra guidance prepended to the loaded skill content")
+        "--instruction",
+        "-i",
+        default="",
+        help="Extra guidance prepended to the loaded skill content",
+    )
     p_create.add_argument(
-        "--force", "-f", action="store_true", help="Overwrite an existing bundle with the same name"
+        "--force",
+        "-f",
+        action="store_true",
+        help="Overwrite an existing bundle with the same name",
     )
 
     p_delete = subs.add_parser("delete", help="Delete a skill bundle")
@@ -47,9 +62,11 @@ def attach_bundles_subcommands(subparser) -> None:
 def build_bundles_parser(subparsers) -> None:
     """Attach the ``bundles`` subcommand to ``subparsers``."""
     bundles_parser = subparsers.add_parser(
-        "bundles", help="Create, list, and manage skill bundles (aliases for multiple skills)",
+        "bundles",
+        help="Create, list, and manage skill bundles (aliases for multiple skills)",
         description="Skill bundles let you load several skills under one slash "
-            "command. `/<bundle>` from the CLI or gateway loads every "
-            "referenced skill at once.")
+        "command. `/<bundle>` from the CLI or gateway loads every "
+        "referenced skill at once.",
+    )
     attach_bundles_subcommands(bundles_parser)
     bundles_parser.set_defaults(func=_cmd_bundles)

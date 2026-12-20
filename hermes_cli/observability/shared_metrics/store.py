@@ -30,8 +30,16 @@ from ..shared_metrics_contract import (
     client_resource_is_valid,
     counter_dimensions_are_valid,
 )
-from .delivery import DELIVERY_METRIC, CounterWrite, bound_deferred_writes, delivery_dimensions
-from ..shared_metrics_drift import conform_counter_dimensions, counter_dimensions_shape_is_known
+from .delivery import (
+    DELIVERY_METRIC,
+    CounterWrite,
+    bound_deferred_writes,
+    delivery_dimensions,
+)
+from ..shared_metrics_drift import (
+    conform_counter_dimensions,
+    counter_dimensions_shape_is_known,
+)
 
 
 _PACKAGE_SCHEMA_VERSION = "hermes.shared_metrics.v4"
@@ -194,7 +202,9 @@ def drain_deferring_stores(deadline: float) -> None:
     for store in stores:
         with _DEFERRING_STORES_LOCK:
             if store in _IN_FLIGHT:
-                _DEFERRING_STORES_LOCK.wait_for(lambda: store not in _IN_FLIGHT, deadline - time.monotonic())
+                _DEFERRING_STORES_LOCK.wait_for(
+                    lambda: store not in _IN_FLIGHT, deadline - time.monotonic()
+                )
         remaining_ms = int((deadline - time.monotonic()) * 1000)
         if remaining_ms <= 0:
             return
@@ -249,7 +259,9 @@ class SharedMetricsStore:
         self._overflow_lost = 0
         self._overflow_resource: dict[str, str] | None = None
 
-    def record_model_call(self, dimensions: dict[str, str], resource: dict[str, str]) -> None:
+    def record_model_call(
+        self, dimensions: dict[str, str], resource: dict[str, str]
+    ) -> None:
         """Increment the terminal model-call counter for the current UTC day."""
         self.record_counter(MODEL_ROUTE_METRIC, dimensions, resource)
 
@@ -259,7 +271,9 @@ class SharedMetricsStore:
             _ACTIVE_INSTALL_STATE_KEY, CLIENT_ACTIVE_METRIC, {}, resource
         )
 
-    def record_install_snapshot(self, dimensions: dict[str, str], resource: dict[str, str]) -> bool:
+    def record_install_snapshot(
+        self, dimensions: dict[str, str], resource: dict[str, str]
+    ) -> bool:
         """Record the configuration snapshot at most once in any rolling 24-hour window."""
         return self._record_once_per_interval(
             _INSTALL_SNAPSHOT_STATE_KEY, INSTALL_SNAPSHOT_METRIC, dimensions, resource
@@ -269,14 +283,18 @@ class SharedMetricsStore:
         """Cheap read so the producer skips collecting a snapshot the latch would drop."""
         with self._connection() as connection:
             row = connection.execute(
-                "SELECT value FROM telemetry_state WHERE key = ?", (_INSTALL_SNAPSHOT_STATE_KEY,)
+                "SELECT value FROM telemetry_state WHERE key = ?",
+                (_INSTALL_SNAPSHOT_STATE_KEY,),
             ).fetchone()
         last = self._parse_state_timestamp(row["value"]) if row is not None else None
         now = _utc_now()
         return last is None or last > now or now >= last + _ACTIVE_INSTALL_INTERVAL
 
     def _record_once_per_interval(
-        self, state_key: str, metric_name: str, dimensions: dict[str, str],
+        self,
+        state_key: str,
+        metric_name: str,
+        dimensions: dict[str, str],
         resource: dict[str, str],
     ) -> bool:
         """Transactional compare-and-set latch shared by concurrent Hermes processes."""
@@ -286,7 +304,9 @@ class SharedMetricsStore:
             row = connection.execute(
                 "SELECT value FROM telemetry_state WHERE key = ?", (state_key,)
             ).fetchone()
-            last_recorded = self._parse_state_timestamp(row["value"]) if row is not None else None
+            last_recorded = (
+                self._parse_state_timestamp(row["value"]) if row is not None else None
+            )
             if last_recorded is not None and last_recorded > now:
                 # A wall-clock correction must not suppress activity until the stale future
                 # timestamp plus another full interval.
@@ -295,7 +315,10 @@ class SharedMetricsStore:
                     (_isoformat(now), state_key),
                 )
                 return False
-            if last_recorded is not None and now < last_recorded + _ACTIVE_INSTALL_INTERVAL:
+            if (
+                last_recorded is not None
+                and now < last_recorded + _ACTIVE_INSTALL_INTERVAL
+            ):
                 return False
             self._install_id(connection)
             self._record_counter_in_transaction(
@@ -309,39 +332,69 @@ class SharedMetricsStore:
         return True
 
     def record_counter(
-        self, metric_name: str, dimensions: dict[str, str], resource: dict[str, str],
+        self,
+        metric_name: str,
+        dimensions: dict[str, str],
+        resource: dict[str, str],
         amount: int = 1,
     ) -> None:
         """Add ``amount`` (1 for event counters, a token count for sums) for the current UTC day."""
         self._validate_counter(metric_name, dimensions, resource)
-        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1 or (
-            amount != 1 and metric_name not in SUM_METRICS
+        if (
+            isinstance(amount, bool)
+            or not isinstance(amount, int)
+            or amount < 1
+            or (amount != 1 and metric_name not in SUM_METRICS)
         ):
             raise ValueError(f"Unsupported amount for shared metric: {metric_name}")
         period_start = _utc_now().date().isoformat()
         self._overflow_resource = resource
-        self._write_or_defer(CounterWrite(
-            lambda connection, total: self._record_counter_in_transaction(
-                connection, metric_name, dimensions, resource, period_start, total
-            ),
-            (period_start, metric_name, _compact_json(dimensions), *(resource[c] for c in _RESOURCE_COLUMNS)),
-            amount,
-        ))
+        self._write_or_defer(
+            CounterWrite(
+                lambda connection, total: self._record_counter_in_transaction(
+                    connection, metric_name, dimensions, resource, period_start, total
+                ),
+                (
+                    period_start,
+                    metric_name,
+                    _compact_json(dimensions),
+                    *(resource[c] for c in _RESOURCE_COLUMNS),
+                ),
+                amount,
+            )
+        )
 
     def update_rollup_state(
-        self, state_key: str,
-        update: Callable[[dict[str, Any] | None], tuple[dict[str, Any], list[tuple[str, dict, dict, str] | tuple[str, dict, dict, str, int]]]],
+        self,
+        state_key: str,
+        update: Callable[
+            [dict[str, Any] | None],
+            tuple[
+                dict[str, Any],
+                list[tuple[str, dict, dict, str] | tuple[str, dict, dict, str, int]],
+            ],
+        ],
     ) -> None:
         """Read-modify-write one JSON rollup state and record the ``(metric, dimensions, resource,
         period_start[, amount])`` rows (an amount only for ``SUM_METRICS``) ``update`` closes, in one write transaction: every process of the profile
         serializes here, so a closed period is emitted exactly once. Rows the contract rejects are
         dropped (never retried) so one bad row cannot wedge the rollup. A busy store defers the update
         to the next write (it then runs with that write's clock)."""
-        self._write_or_defer(lambda connection: self._update_rollup_state(connection, state_key, update))
+        self._write_or_defer(
+            lambda connection: self._update_rollup_state(connection, state_key, update)
+        )
 
     def _update_rollup_state(
-        self, connection: sqlite3.Connection, state_key: str,
-        update: Callable[[dict[str, Any] | None], tuple[dict[str, Any], list[tuple[str, dict, dict, str] | tuple[str, dict, dict, str, int]]]],
+        self,
+        connection: sqlite3.Connection,
+        state_key: str,
+        update: Callable[
+            [dict[str, Any] | None],
+            tuple[
+                dict[str, Any],
+                list[tuple[str, dict, dict, str] | tuple[str, dict, dict, str, int]],
+            ],
+        ],
     ) -> None:
         row = connection.execute(
             "SELECT value FROM telemetry_state WHERE key = ?", (state_key,)
@@ -352,14 +405,22 @@ class SharedMetricsStore:
             state = None
         new_state, rows = update(state if isinstance(state, dict) else None)
         valid = [
-            r for r in rows
-            if counter_dimensions_are_valid(r[0], r[1]) and client_resource_is_valid(r[2])
-            and (len(r) == 4 or r[4] == 1 or (r[0] in SUM_METRICS and type(r[4]) is int and r[4] > 1))
+            r
+            for r in rows
+            if counter_dimensions_are_valid(r[0], r[1])
+            and client_resource_is_valid(r[2])
+            and (
+                len(r) == 4
+                or r[4] == 1
+                or (r[0] in SUM_METRICS and type(r[4]) is int and r[4] > 1)
+            )
         ]
         if valid:
             self._install_id(connection)
         for metric_name, dimensions, resource, period_start, *amount in valid:
-            self._record_counter_in_transaction(connection, metric_name, dimensions, resource, period_start, *amount)
+            self._record_counter_in_transaction(
+                connection, metric_name, dimensions, resource, period_start, *amount
+            )
         connection.execute(
             "INSERT INTO telemetry_state(key, value) VALUES (?, ?)"
             " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -369,21 +430,37 @@ class SharedMetricsStore:
     def recorded_milestones(self) -> frozenset[str]:
         return self._latched(_MILESTONE_STATE_PREFIX)
 
-    def record_milestone(self, milestone: str, install_age_bucket: str, resource: dict[str, str]) -> bool:
+    def record_milestone(
+        self, milestone: str, install_age_bucket: str, resource: dict[str, str]
+    ) -> bool:
         """Record an install milestone at most once, ever (compare-and-set across processes)."""
         dimensions = {"install_age_bucket": install_age_bucket, "milestone": milestone}
-        return self._record_once_ever(f"{_MILESTONE_STATE_PREFIX}{milestone}", MILESTONE_METRIC, dimensions, resource)
+        return self._record_once_ever(
+            f"{_MILESTONE_STATE_PREFIX}{milestone}",
+            MILESTONE_METRIC,
+            dimensions,
+            resource,
+        )
 
     # ---- v5 signals ----
     def recorded_features(self) -> frozenset[str]:
         return self._latched(_FEATURE_STATE_PREFIX)
 
-    def record_feature_adoption(self, feature: str, days_bucket: str, resource: dict[str, str]) -> bool:
+    def record_feature_adoption(
+        self, feature: str, days_bucket: str, resource: dict[str, str]
+    ) -> bool:
         """Record a feature's first use at most once per install, ever (same latch as milestones)."""
         dimensions = {"days_since_install_bucket": days_bucket, "feature": feature}
-        return self._record_once_ever(f"{_FEATURE_STATE_PREFIX}{feature}", FEATURE_ADOPTION_METRIC, dimensions, resource)
+        return self._record_once_ever(
+            f"{_FEATURE_STATE_PREFIX}{feature}",
+            FEATURE_ADOPTION_METRIC,
+            dimensions,
+            resource,
+        )
 
-    def record_counter_once_per_day(self, metric_name: str, dimensions: dict[str, str], resource: dict[str, str]) -> bool:
+    def record_counter_once_per_day(
+        self, metric_name: str, dimensions: dict[str, str], resource: dict[str, str]
+    ) -> bool:
         """Count at most once per UTC day per dimension set, whatever the surface (``surface`` is
         attribution of the first one that day). The latch is one state row per (dimension set, day),
         so a write is judged only against its own day: a write queued behind another writer, or a
@@ -393,7 +470,8 @@ class SharedMetricsStore:
         self._validate_counter(metric_name, dimensions, resource)
         today = _utc_now().date()
         base = f"{_DAILY_ONCE_STATE_PREFIX}{metric_name}:" + _compact_json(
-            {k: v for k, v in dimensions.items() if k != "surface"})
+            {k: v for k, v in dimensions.items() if k != "surface"}
+        )
         recorded: list[bool] = []
 
         def write(connection: sqlite3.Connection) -> None:
@@ -403,22 +481,27 @@ class SharedMetricsStore:
             # it with the days past the local history.
             connection.execute(
                 "INSERT OR IGNORE INTO telemetry_state(key, value)"
-                " SELECT ? || '@' || value, value FROM telemetry_state WHERE key = ?", (base, base),
+                " SELECT ? || '@' || value, value FROM telemetry_state WHERE key = ?",
+                (base, base),
             )
             connection.execute(
                 "DELETE FROM telemetry_state WHERE key = ? OR (key > ? AND key < ? AND value < ?)",
                 (base, f"{base}@", f"{base}@\uffff", cutoff),
             )
             if connection.execute(
-                "INSERT OR IGNORE INTO telemetry_state(key, value) VALUES (?, ?)", (f"{base}@{day}", day),
+                "INSERT OR IGNORE INTO telemetry_state(key, value) VALUES (?, ?)",
+                (f"{base}@{day}", day),
             ).rowcount:
                 self._install_id(connection)
-                self._record_counter_in_transaction(connection, metric_name, dimensions, resource, day)
+                self._record_counter_in_transaction(
+                    connection, metric_name, dimensions, resource, day
+                )
                 recorded.append(True)
 
         # A store another writer holds keeps the write queued instead of losing the day's row.
         self._write_or_defer(write)
         return bool(recorded)
+
     # ---- end v5 signals ----
 
     def _latched(self, prefix: str) -> frozenset[str]:
@@ -426,10 +509,14 @@ class SharedMetricsStore:
             rows = connection.execute(
                 "SELECT key FROM telemetry_state WHERE key LIKE ?", (f"{prefix}%",)
             ).fetchall()
-        return frozenset(row["key"][len(prefix):] for row in rows)
+        return frozenset(row["key"][len(prefix) :] for row in rows)
 
     def record_once_ever(
-        self, state_key: str, metric_name: str, dimensions: dict[str, str], resource: dict[str, str],
+        self,
+        state_key: str,
+        metric_name: str,
+        dimensions: dict[str, str],
+        resource: dict[str, str],
     ) -> bool:
         """Claim ``state_key`` and record the row in ONE transaction (never deferred: a busy store
         raises, so the caller can retry). True when this call recorded it, False if already claimed."""
@@ -438,10 +525,16 @@ class SharedMetricsStore:
     def forget_latches(self, prefix: str) -> None:
         """Drop every once-ever claim under ``prefix`` (collection turned off for this profile)."""
         with self._write() as connection:
-            connection.execute("DELETE FROM telemetry_state WHERE key LIKE ?", (f"{prefix}%",))
+            connection.execute(
+                "DELETE FROM telemetry_state WHERE key LIKE ?", (f"{prefix}%",)
+            )
 
     def _record_once_ever(
-        self, state_key: str, metric_name: str, dimensions: dict[str, str], resource: dict[str, str],
+        self,
+        state_key: str,
+        metric_name: str,
+        dimensions: dict[str, str],
+        resource: dict[str, str],
     ) -> bool:
         self._validate_counter(metric_name, dimensions, resource)
         now = _utc_now()
@@ -481,8 +574,11 @@ class SharedMetricsStore:
         connection.execute(
             _INCREMENT_COUNTER_SQL,
             (
-                period_start, metric_name, *(resource[column] for column in _RESOURCE_COLUMNS),
-                _compact_json(dimensions), amount,
+                period_start,
+                metric_name,
+                *(resource[column] for column in _RESOURCE_COLUMNS),
+                _compact_json(dimensions),
+                amount,
             ),
         )
 
@@ -513,7 +609,9 @@ class SharedMetricsStore:
                         item(connection)
                     self._record_overflow(connection, claimed, resource)
             except BaseException:
-                self._restore_overflow(claimed)  # rolled back: the batch was not recorded
+                self._restore_overflow(
+                    claimed
+                )  # rolled back: the batch was not recorded
                 raise
         except sqlite3.OperationalError as exc:
             busy = "locked" in str(exc) or "busy" in str(exc)
@@ -534,7 +632,9 @@ class SharedMetricsStore:
         self._deferred, lost = bound_deferred_writes(pending, _DEFERRED_WRITES_MAX)
         if lost:
             self._overflow_lost += lost
-            logger.warning("Shared-metrics store stayed busy; dropped %d deferred updates", lost)
+            logger.warning(
+                "Shared-metrics store stayed busy; dropped %d deferred updates", lost
+            )
 
     def _claim_overflow(self) -> tuple[int, dict[str, str] | None]:
         """Take the whole uncounted overflow batch (and the resource it is counted under) under
@@ -558,25 +658,38 @@ class SharedMetricsStore:
                 self._overflow_lost += claimed
 
     def _record_overflow(
-        self, connection: sqlite3.Connection, claimed: int, resource: dict[str, str] | None
+        self,
+        connection: sqlite3.Connection,
+        claimed: int,
+        resource: dict[str, str] | None,
     ) -> None:
         """Count a claimed batch of dropped deferred operations inside a write that commits anyway."""
         if claimed <= 0 or resource is None:
             return
         self._record_counter_in_transaction(
-            connection, DELIVERY_METRIC, delivery_dimensions("overflow"), resource,
-            _utc_now().date().isoformat(), claimed,
+            connection,
+            DELIVERY_METRIC,
+            delivery_dimensions("overflow"),
+            resource,
+            _utc_now().date().isoformat(),
+            claimed,
         )
 
     def record_delivery(
-        self, connection: sqlite3.Connection, event: str, resource: dict[str, str] | None
+        self,
+        connection: sqlite3.Connection,
+        event: str,
+        resource: dict[str, str] | None,
     ) -> None:
         """Count one delivery outcome inside the caller's transaction (the send-state change it
         describes commits with it, so a superseded claimant records nothing)."""
         if resource is None or not client_resource_is_valid(resource):
             return
         self._record_counter_in_transaction(
-            connection, DELIVERY_METRIC, delivery_dimensions(event), resource,
+            connection,
+            DELIVERY_METRIC,
+            delivery_dimensions(event),
+            resource,
             _utc_now().date().isoformat(),
         )
 
@@ -598,14 +711,24 @@ class SharedMetricsStore:
                         item(connection)
                     self._record_overflow(connection, claimed, resource)
             except BaseException:
-                self._restore_overflow(claimed)  # rolled back: the batch was not recorded
+                self._restore_overflow(
+                    claimed
+                )  # rolled back: the batch was not recorded
                 raise
         except Exception as exc:
-            if isinstance(exc, sqlite3.OperationalError) and ("locked" in str(exc) or "busy" in str(exc)):
-                with self._deferred_lock:  # still contended: keep them for the next write or exit drain
+            if isinstance(exc, sqlite3.OperationalError) and (
+                "locked" in str(exc) or "busy" in str(exc)
+            ):
+                with (
+                    self._deferred_lock
+                ):  # still contended: keep them for the next write or exit drain
                     self._requeue([*pending, *self._deferred])
                 return
-            logger.warning("Unable to write %d deferred shared-metrics updates", len(pending), exc_info=True)
+            logger.warning(
+                "Unable to write %d deferred shared-metrics updates",
+                len(pending),
+                exc_info=True,
+            )
 
     def create_and_export_package_if_due(self) -> list[Path]:
         """Create pending packages at most once per UTC day, then export them."""
@@ -618,7 +741,9 @@ class SharedMetricsStore:
         try:
             self._prune_expired_history()
         except Exception:
-            logger.warning("Unable to prune expired shared-metrics history", exc_info=True)
+            logger.warning(
+                "Unable to prune expired shared-metrics history", exc_info=True
+            )
         return exported
 
     def counter_snapshot(self) -> list[dict[str, Any]]:
@@ -635,9 +760,12 @@ class SharedMetricsStore:
             ).fetchall()
         return [
             {
-                "period_start": row["period_start"], "metric_name": row["metric_name"],
-                "resource": _row_resource(row), "dimensions": json.loads(row["dimensions_json"]),
-                "value": row["value"], "packaged_value": row["packaged_value"],
+                "period_start": row["period_start"],
+                "metric_name": row["metric_name"],
+                "resource": _row_resource(row),
+                "dimensions": json.loads(row["dimensions_json"]),
+                "value": row["value"],
+                "packaged_value": row["packaged_value"],
             }
             for row in rows
         ]
@@ -656,7 +784,9 @@ class SharedMetricsStore:
             connection.close()
 
     @contextmanager
-    def _write(self, *, busy_timeout_ms: int = _BUSY_TIMEOUT_MS) -> Iterator[sqlite3.Connection]:
+    def _write(
+        self, *, busy_timeout_ms: int = _BUSY_TIMEOUT_MS
+    ) -> Iterator[sqlite3.Connection]:
         """A connection inside one write transaction."""
         with self._connection(busy_timeout_ms=busy_timeout_ms) as connection:
             with write_txn(connection):
@@ -669,7 +799,9 @@ class SharedMetricsStore:
             schema_row = connection.execute(
                 "SELECT value FROM telemetry_state WHERE key = 'schema_version'"
             ).fetchone()
-            schema_version = str(schema_row["value"]) if schema_row is not None else None
+            schema_version = (
+                str(schema_row["value"]) if schema_row is not None else None
+            )
             if schema_version == "1":
                 for statement in _MIGRATE_V1_SQL:
                     connection.execute(statement)
@@ -690,7 +822,9 @@ class SharedMetricsStore:
             }
             for column, declaration in _SEND_COLUMNS:
                 if column not in existing:
-                    add_column_if_missing(connection, "package_outbox", column, f"{column} {declaration}")
+                    add_column_if_missing(
+                        connection, "package_outbox", column, f"{column} {declaration}"
+                    )
             for statement in _CREATE_CONSENT_TABLES_SQL:
                 connection.execute(statement)
             connection.execute(
@@ -787,8 +921,11 @@ class SharedMetricsStore:
             "INSERT INTO package_outbox( package_id, period_start, period_end, payload_json,"
             " created_at ) VALUES (?, ?, ?, ?, ?)",
             (
-                payload["package_id"], payload["period_start"], payload["period_end"],
-                _compact_json(payload), payload["generated_at"],
+                payload["package_id"],
+                payload["period_start"],
+                payload["period_end"],
+                _compact_json(payload),
+                payload["generated_at"],
             ),
         )
         # Advance the data high-water mark. This is the ONLY writer of the 'data' mark:
@@ -804,7 +941,10 @@ class SharedMetricsStore:
 
     @staticmethod
     def _mark_packaged(
-        connection: sqlite3.Connection, rows: list[sqlite3.Row], period_value: str, resource_values: tuple,
+        connection: sqlite3.Connection,
+        rows: list[sqlite3.Row],
+        period_value: str,
+        resource_values: tuple,
     ) -> None:
         for row in rows:
             connection.execute(
@@ -814,7 +954,12 @@ class SharedMetricsStore:
                       AND os_family = ? AND architecture = ? AND install_method = ?
                       AND dimensions_json = ?
                     """,
-                (period_value, row["metric_name"], *resource_values, row["dimensions_json"]),
+                (
+                    period_value,
+                    row["metric_name"],
+                    *resource_values,
+                    row["dimensions_json"],
+                ),
             )
 
     @classmethod
@@ -840,20 +985,29 @@ class SharedMetricsStore:
         # shape whose values fell out of the contract was recorded by an earlier build or catalog
         # (#133017): re-bucket it inside the closed enum, or leave the row out when its field has no
         # bucket, rather than abort the whole period's package. Either way no stale value leaves.
-        if not isinstance(dimensions, dict) or not counter_dimensions_shape_is_known(metric_name, dimensions):
+        if not isinstance(dimensions, dict) or not counter_dimensions_shape_is_known(
+            metric_name, dimensions
+        ):
             raise ValueError(f"Unsupported dimensions for shared metric: {metric_name}")
         if not counter_dimensions_are_valid(metric_name, dimensions):
             conformed = conform_counter_dimensions(metric_name, dimensions)
             if conformed is None:
-                logger.info("Shared-metric %s row holds a retired value with no bucket; not packaged", metric_name)
+                logger.info(
+                    "Shared-metric %s row holds a retired value with no bucket; not packaged",
+                    metric_name,
+                )
                 return None
             logger.info(
                 "Shared-metric %s row drifted out of the contract since it was recorded; "
-                "packaged with bucketed dimensions %s", metric_name, _compact_json(conformed),
+                "packaged with bucketed dimensions %s",
+                metric_name,
+                _compact_json(conformed),
             )
             dimensions = conformed
         return {
-            "name": metric_name, "type": "counter", "dimensions": dimensions,
+            "name": metric_name,
+            "type": "counter",
+            "dimensions": dimensions,
             "value": row["value"] - row["packaged_value"],
         }
 
@@ -869,8 +1023,12 @@ class SharedMetricsStore:
             package_id = str(row["package_id"])
             path = self.outbox_directory / f"{package_id}.json"
             atomic_json_write(
-                path, json.loads(row["payload_json"]), indent=None, separators=(",", ":"),
-                sort_keys=True, mode=0o600,
+                path,
+                json.loads(row["payload_json"]),
+                indent=None,
+                separators=(",", ":"),
+                sort_keys=True,
+                mode=0o600,
             )
             with self._connection() as connection:
                 connection.execute(
@@ -901,12 +1059,16 @@ class SharedMetricsStore:
                 removable_package_ids.append(package_id)
             except OSError:
                 logger.warning(
-                    "Unable to prune expired shared-metrics package %s", package_id, exc_info=True
+                    "Unable to prune expired shared-metrics package %s",
+                    package_id,
+                    exc_info=True,
                 )
 
         with self._write() as connection:
             if removable_package_ids:
-                self._count_expired_unsent(connection, removable_package_ids, cutoff_timestamp)
+                self._count_expired_unsent(
+                    connection, removable_package_ids, cutoff_timestamp
+                )
             # A package the ingest accepted or refused is never sent again, and its outbox file is
             # the local history copy, so the database drops its duplicate of the body.
             connection.execute(
@@ -933,7 +1095,10 @@ class SharedMetricsStore:
             )
 
     def _count_expired_unsent(
-        self, connection: sqlite3.Connection, package_ids: list[str], cutoff_timestamp: str
+        self,
+        connection: sqlite3.Connection,
+        package_ids: list[str],
+        cutoff_timestamp: str,
     ) -> None:
         """Record ``expired`` for each package retention removes while it was still owed to the
         service: never sent, never refused, and inside a send-consent window (a package the user
@@ -944,7 +1109,8 @@ class SharedMetricsStore:
         rows = connection.execute(
             f"SELECT payload_json FROM package_outbox WHERE package_id IN ({placeholders})"
             " AND exported_at IS NOT NULL AND exported_at < ?"
-            " AND (send_state IS NULL OR send_state = 'pending') AND " + CONSENT_GATE_SQL,
+            " AND (send_state IS NULL OR send_state = 'pending') AND "
+            + CONSENT_GATE_SQL,
             (*package_ids, cutoff_timestamp),
         ).fetchall()
         resource = self._overflow_resource

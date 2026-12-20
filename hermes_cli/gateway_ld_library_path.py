@@ -26,7 +26,9 @@ def _durable_components(raw: str) -> list[str]:
     return [p for p in raw.split(":") if p and not is_appimage_mount_path(p)]
 
 
-def durable_ld_library_path(env_value: str, installed_value: Callable[[], str]) -> list[str]:
+def durable_ld_library_path(
+    env_value: str, installed_value: Callable[[], str]
+) -> list[str]:
     """The env's components, else the installed unit's, minus AppImage FUSE mount dirs: the mount
     vanishes when the app quits, so persisting it only hands the gateway a dead library dir, and an
     AppImage-only export must not shadow the installed unit's real value."""

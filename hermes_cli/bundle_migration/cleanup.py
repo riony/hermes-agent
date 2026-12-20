@@ -19,9 +19,16 @@ from typing import Callable
 from hermes_cli.bundle_migration._paths import _norm_path_key
 from hermes_cli.bundle_migration.inspect import inspect_source_install
 from hermes_cli.bundle_migration.launchers import is_valid_source_checkout
-from hermes_cli.bundle_migration.models import MigrationResult, SourceInstallInspection, SourceServiceRef
+from hermes_cli.bundle_migration.models import (
+    MigrationResult,
+    SourceInstallInspection,
+    SourceServiceRef,
+)
 from hermes_cli.bundle_migration.pending_state import bundle_migration_lock
-from hermes_cli.bundle_migration.profile_wrappers import bundled_hermes_command, repoint_source_profile_wrappers
+from hermes_cli.bundle_migration.profile_wrappers import (
+    bundled_hermes_command,
+    repoint_source_profile_wrappers,
+)
 from hermes_cli.bundle_migration.service_handoff import (
     _collect_handoff_failures,
     _preflight_service_removability,
@@ -29,7 +36,10 @@ from hermes_cli.bundle_migration.service_handoff import (
     _reregister_bundled_services,
     _stop_source_gateway_pids,
 )
-from hermes_cli.bundle_migration.shim_repair import desktop_launcher_blocker, switch_desktop_launcher
+from hermes_cli.bundle_migration.shim_repair import (
+    desktop_launcher_blocker,
+    switch_desktop_launcher,
+)
 
 
 def _remove_path_safe(path: Path) -> bool:
@@ -46,12 +56,18 @@ def _remove_path_safe(path: Path) -> bool:
 
 
 def _remove_source_shims(
-    shim_paths: tuple[str, ...], *, platform: str, warnings: list[str], desktop_home: Path | None = None,
+    shim_paths: tuple[str, ...],
+    *,
+    platform: str,
+    warnings: list[str],
+    desktop_home: Path | None = None,
 ) -> list[str]:
     removed: list[str] = []
     for index, raw in enumerate(shim_paths):
         if desktop_home is not None:
-            if reason := switch_desktop_launcher(Path(raw), desktop_home, platform, shim_paths[index + 1:]):
+            if reason := switch_desktop_launcher(
+                Path(raw), desktop_home, platform, shim_paths[index + 1 :]
+            ):
                 warnings.append(reason)
             else:
                 removed.append(raw)
@@ -81,13 +97,19 @@ def _remove_source_shims(
     return removed
 
 
-def _source_path_matcher(source_root: Path, hermes_home: Path, deleting: bool) -> Callable[[str], bool]:
+def _source_path_matcher(
+    source_root: Path, hermes_home: Path, deleting: bool
+) -> Callable[[str], bool]:
     raw_targets = {str(source_root).rstrip("/"), str(source_root.resolve()).rstrip("/")}
     if deleting:
         raw_targets.add(str((hermes_home / "node").resolve()).rstrip("/"))
     else:
         # Retaining the tree also retains its tools and the separately installed Node runtime.
-        raw_targets = {f"{root}/{env}/bin" for root in raw_targets for env in (".hermes", "venv", ".venv")}
+        raw_targets = {
+            f"{root}/{env}/bin"
+            for root in raw_targets
+            for env in (".hermes", "venv", ".venv")
+        }
     home_str = str(Path.home().resolve()).rstrip("/")
     expanded: set[str] = set()
     for target in raw_targets:
@@ -103,7 +125,9 @@ def _source_path_matcher(source_root: Path, hermes_home: Path, deleting: bool) -
 
     def matches(entry: str) -> bool:
         norm = os.path.normcase(entry.strip().strip("\"'").rstrip("/"))
-        return norm in paths or (deleting and any(norm.startswith(p + "/") for p in paths))
+        return norm in paths or (
+            deleting and any(norm.startswith(p + "/") for p in paths)
+        )
 
     return matches
 
@@ -142,7 +166,11 @@ def _rewrite_fish_path_line(line: str, matches: Callable[[str], bool]) -> str | 
 
     stripped = line.strip()
     lowered = stripped.lower()
-    if not (lowered.startswith("fish_add_path ") or lowered.startswith("set -gx path ") or lowered.startswith("set -x path ")):
+    if not (
+        lowered.startswith("fish_add_path ")
+        or lowered.startswith("set -gx path ")
+        or lowered.startswith("set -x path ")
+    ):
         return line
     try:
         tokens = shlex.split(stripped)
@@ -161,14 +189,24 @@ def _rewrite_fish_path_line(line: str, matches: Callable[[str], bool]) -> str | 
             kept.append(tok)
     if not removed_any:
         return line
-    remaining_paths = [tok for tok in kept if not tok.startswith("-") and tok not in {"$PATH", "$fish_user_paths"}]
+    remaining_paths = [
+        tok
+        for tok in kept
+        if not tok.startswith("-") and tok not in {"$PATH", "$fish_user_paths"}
+    ]
     if not remaining_paths:
         return None
-    return indent + " ".join(shlex.quote(t) if " " in t else t for t in (*header, *kept))
+    return indent + " ".join(
+        shlex.quote(t) if " " in t else t for t in (*header, *kept)
+    )
 
 
 def _strip_source_only_shell_path_lines(
-    source_root: Path, hermes_home: Path, warnings: list[str], *, deleting: bool,
+    source_root: Path,
+    hermes_home: Path,
+    warnings: list[str],
+    *,
+    deleting: bool,
 ) -> list[str]:
     """Remove source launcher directories, or entire subtrees only during a full uninstall."""
     from hermes_cli.uninstall import find_shell_configs
@@ -192,7 +230,9 @@ def _strip_source_only_shell_path_lines(
         is_fish = cfg_path.suffix == ".fish"
         for line in original.splitlines():
             rewritten = (
-                _rewrite_fish_path_line(line, matches) if is_fish else _rewrite_posix_path_line(line, matches)
+                _rewrite_fish_path_line(line, matches)
+                if is_fish
+                else _rewrite_posix_path_line(line, matches)
             )
             if rewritten != line:
                 changed = True
@@ -215,7 +255,9 @@ def _normalize_windows_path_entry(raw: str) -> str:
 
 
 def _path_is_same_or_inside(entry_norm: str, removed_norm: str) -> bool:
-    return bool(removed_norm) and (entry_norm == removed_norm or entry_norm.startswith(f"{removed_norm}\\"))
+    return bool(removed_norm) and (
+        entry_norm == removed_norm or entry_norm.startswith(f"{removed_norm}\\")
+    )
 
 
 def _clean_windows_source_env(
@@ -234,6 +276,7 @@ def _clean_windows_source_env(
     ]
     cleaned: list[str] = []
     if targets:
+
         def _strip_removed_dirs(winreg, key, removed):
             try:
                 path_value, path_type = winreg.QueryValueEx(key, "Path")
@@ -242,15 +285,22 @@ def _clean_windows_source_env(
             kept: list[str] = []
             for entry in (e for e in path_value.split(";") if e):
                 norm_entry = _normalize_windows_path_entry(entry)
-                if any(_path_is_same_or_inside(norm_entry, target) for target in targets):
+                if any(
+                    _path_is_same_or_inside(norm_entry, target) for target in targets
+                ):
                     removed.append(entry)
                 else:
                     kept.append(entry)
             if removed:
                 winreg.SetValueEx(key, "Path", 0, path_type, ";".join(kept))
 
-        cleaned.extend(_edit_user_environment(_strip_removed_dirs, warn_label="Could not edit User PATH in registry"))
+        cleaned.extend(
+            _edit_user_environment(
+                _strip_removed_dirs, warn_label="Could not edit User PATH in registry"
+            )
+        )
     if removed_portable_git:
+
         def _drop_git_bash(winreg, key, removed):
             try:
                 winreg.QueryValueEx(key, "HERMES_GIT_BASH_PATH")
@@ -259,7 +309,11 @@ def _clean_windows_source_env(
             except OSError:
                 return
 
-        cleaned.extend(_edit_user_environment(_drop_git_bash, warn_label="Could not clear HERMES_GIT_BASH_PATH"))
+        cleaned.extend(
+            _edit_user_environment(
+                _drop_git_bash, warn_label="Could not clear HERMES_GIT_BASH_PATH"
+            )
+        )
     return cleaned
 
 
@@ -328,7 +382,10 @@ def _remove_source_runtime_trees(
                 except OSError as exc:
                     warnings.append(f"Could not remove {target}: {exc}")
     else:
-        from hermes_cli.uninstall import remove_legacy_runtime_trees, remove_node_symlinks
+        from hermes_cli.uninstall import (
+            remove_legacy_runtime_trees,
+            remove_node_symlinks,
+        )
 
         for path in remove_node_symlinks(hermes_home):
             removed.append(str(path))
@@ -358,9 +415,14 @@ def _generated_source_entry(entry: Path, source_root: Path) -> bool:
     except (OSError, UnicodeError):
         return False
     render = (
-        menu._render_legacy_alias_entry if entry.name == menu.LEGACY_DESKTOP_ENTRY_NAME else menu.render_desktop_entry
+        menu._render_legacy_alias_entry
+        if entry.name == menu.LEGACY_DESKTOP_ENTRY_NAME
+        else menu.render_desktop_entry
     )
-    commands = (source_root / folder / "bin" / "hermes" for folder in (".hermes", "venv", ".venv"))
+    commands = (
+        source_root / folder / "bin" / "hermes"
+        for folder in (".hermes", "venv", ".venv")
+    )
     return any(
         text == render(f"{menu._quote_exec_arg(str(command))} {tail}", icon)
         for command in commands
@@ -377,7 +439,9 @@ def _remove_gui_leftovers(
     warnings: list[str],
 ) -> list[str]:
     removed_gui: list[str] = []
-    running_key = _norm_path_key(running_app_path) if running_app_path is not None else None
+    running_key = (
+        _norm_path_key(running_app_path) if running_app_path is not None else None
+    )
     for raw_gui in gui_leftovers:
         gui_path = Path(raw_gui)
         if running_key is not None and _norm_path_key(gui_path) == running_key:
@@ -446,7 +510,9 @@ def _cleanup_dangling_artifacts_only(
     # Verify every OS service definition can actually be removed BEFORE signaling any live gateway,
     # so a non-root user never kills a system-unit gateway whose unit cannot be removed or replaced.
     if remove_service_fn is None:
-        unremovable = _preflight_service_removability(inspection.services, platform=platform, warnings=warnings)
+        unremovable = _preflight_service_removability(
+            inspection.services, platform=platform, warnings=warnings
+        )
         if unremovable:
             return MigrationResult(
                 ok=False,
@@ -463,7 +529,8 @@ def _cleanup_dangling_artifacts_only(
     # Stop and verify any surviving source gateway BEFORE removing dangling units or re-registering replacements,
     # so a failed PID stop leaves the dangling unit intact for the next retry.
     dangling_roots_by_pid = {
-        pid: tuple(Path(r) for r in roots) for pid, roots in inspection.running_gateway_allowed_roots
+        pid: tuple(Path(r) for r in roots)
+        for pid, roots in inspection.running_gateway_allowed_roots
     }
     stopped_pids = (
         stop_pids_fn(inspection.running_gateway_pids, home, warnings)
@@ -478,7 +545,9 @@ def _cleanup_dangling_artifacts_only(
             platform=platform,
         )
     )
-    unstopped_pids = [pid for pid in inspection.running_gateway_pids if pid not in set(stopped_pids)]
+    unstopped_pids = [
+        pid for pid in inspection.running_gateway_pids if pid not in set(stopped_pids)
+    ]
     if unstopped_pids:
         return MigrationResult(
             ok=False,
@@ -510,13 +579,20 @@ def _cleanup_dangling_artifacts_only(
         warnings=warnings,
     )
     removed_shims = _remove_source_shims(
-        inspection.dangling_shims, platform=platform, warnings=warnings, desktop_home=home if desktop_switch else None,
+        inspection.dangling_shims,
+        platform=platform,
+        warnings=warnings,
+        desktop_home=home if desktop_switch else None,
     )
     cleaned_path = (
         _clean_windows_source_env(
             home,
             removed_dirs=_windows_removed_path_dirs(
-                home, target_root=None, deleted_checkout=False, removed_shims=removed_shims, removed_runtimes=[]
+                home,
+                target_root=None,
+                deleted_checkout=False,
+                removed_shims=removed_shims,
+                removed_runtimes=[],
             ),
             removed_portable_git=False,
         )
@@ -546,7 +622,8 @@ def _cleanup_dangling_artifacts_only(
             removed_shims=tuple(removed_shims),
             cleaned_path_entries=tuple(cleaned_path),
             warnings=tuple(warnings),
-            error="Could not finish leftover source service handoff: " + "; ".join(handoff_failures),
+            error="Could not finish leftover source service handoff: "
+            + "; ".join(handoff_failures),
         )
     return MigrationResult(
         ok=True,
@@ -624,7 +701,10 @@ def migrate_from_source(
 
 
 def _desktop_handoff_blocker(
-    inspection: SourceInstallInspection, shims: tuple[str, ...], home: Path, platform: str,
+    inspection: SourceInstallInspection,
+    shims: tuple[str, ...],
+    home: Path,
+    platform: str,
 ) -> str | None:
     # Only gateways have a bundled re-registration path. A dashboard may be serving live requests.
     if any(service.kind == "launchd_dashboard" for service in inspection.services):
@@ -675,11 +755,21 @@ def _migrate_from_source_locked(
     risk = inspection.downgrade_risk
     desktop_switch = require_compatible or confirmed_downgrade
     if desktop_switch and (
-        (inspection.found and (source_root is None or not inspection.git or not inspection.git.safe_to_switch))
+        (
+            inspection.found
+            and (
+                source_root is None
+                or not inspection.git
+                or not inspection.git.safe_to_switch
+            )
+        )
         or "state_db_schema_unavailable" in risk.reasons
     ):
         return MigrationResult(
-            ok=False, status="deferred", source_root=inspection.source_root, deleted_checkout=False,
+            ok=False,
+            status="deferred",
+            source_root=inspection.source_root,
+            deleted_checkout=False,
             error="Could not verify an unmodified managed checkout and compatible data.",
         )
     if require_compatible and (risk.newer_than_bundle or risk.schema_newer):
@@ -688,14 +778,22 @@ def _migrate_from_source_locked(
             status="refused",
             source_root=inspection.source_root,
             deleted_checkout=False,
-            error=risk.warning or "The existing installation or data is newer than this version of Hermes.",
+            error=risk.warning
+            or "The existing installation or data is newer than this version of Hermes.",
             warnings=tuple(warnings),
         )
 
-    all_shims = tuple(dict.fromkeys((*inspection.cli_shims, *inspection.dangling_shims)))
-    if desktop_switch and (reason := _desktop_handoff_blocker(inspection, all_shims, home, plat)):
+    all_shims = tuple(
+        dict.fromkeys((*inspection.cli_shims, *inspection.dangling_shims))
+    )
+    if desktop_switch and (
+        reason := _desktop_handoff_blocker(inspection, all_shims, home, plat)
+    ):
         return MigrationResult(
-            ok=False, status="deferred", source_root=inspection.source_root, deleted_checkout=False,
+            ok=False,
+            status="deferred",
+            source_root=inspection.source_root,
+            deleted_checkout=False,
             error=reason,
         )
 
@@ -725,7 +823,9 @@ def _migrate_from_source_locked(
     assert inspection.source_root is not None
     target_root = Path(inspection.source_root)
 
-    if not is_valid_source_checkout(target_root, hermes_home=home, running_bundle_root=running_bundle_root):
+    if not is_valid_source_checkout(
+        target_root, hermes_home=home, running_bundle_root=running_bundle_root
+    ):
         return MigrationResult(
             ok=False,
             status="refused",
@@ -736,7 +836,11 @@ def _migrate_from_source_locked(
         )
 
     if delete_checkout and not inspection.can_delete_checkout:
-        reasons = ", ".join(inspection.git.keep_reasons) if inspection.git else "unsafe_checkout"
+        reasons = (
+            ", ".join(inspection.git.keep_reasons)
+            if inspection.git
+            else "unsafe_checkout"
+        )
         return MigrationResult(
             ok=False,
             status="refused",
@@ -758,7 +862,9 @@ def _migrate_from_source_locked(
         )
 
     if remove_service_fn is None:
-        unremovable = _preflight_service_removability(inspection.services, platform=plat, warnings=warnings)
+        unremovable = _preflight_service_removability(
+            inspection.services, platform=plat, warnings=warnings
+        )
         if unremovable:
             return MigrationResult(
                 ok=False,
@@ -824,42 +930,61 @@ def _migrate_from_source_locked(
             removed_services=tuple(removed_services),
             reregistered_services=tuple(reregistered),
             warnings=tuple(warnings),
-            error="Preserved source checkout because handoff did not complete: " + "; ".join(handoff_failures),
+            error="Preserved source checkout because handoff did not complete: "
+            + "; ".join(handoff_failures),
         )
 
     # 3. Remove source-owned CLI shims & source-only PATH entries (keeping ~/.local/bin intact).
     removed_shims = _remove_source_shims(
-        all_shims, platform=plat, warnings=warnings, desktop_home=home if desktop_switch else None,
+        all_shims,
+        platform=plat,
+        warnings=warnings,
+        desktop_home=home if desktop_switch else None,
     )
     if desktop_switch and len(removed_shims) != len(all_shims):
         return MigrationResult(
-            ok=False, status="failed", source_root=str(target_root), deleted_checkout=False,
-            stopped_pids=tuple(stopped_pids), removed_services=tuple(removed_services),
-            reregistered_services=tuple(reregistered), removed_shims=tuple(removed_shims),
-            warnings=tuple(warnings), error="Could not replace all source launchers.",
+            ok=False,
+            status="failed",
+            source_root=str(target_root),
+            deleted_checkout=False,
+            stopped_pids=tuple(stopped_pids),
+            removed_services=tuple(removed_services),
+            reregistered_services=tuple(reregistered),
+            removed_shims=tuple(removed_shims),
+            warnings=tuple(warnings),
+            error="Could not replace all source launchers.",
         )
     cleaned_path_entries: list[str] = []
     repointed_wrappers: list[str] = []
     if plat != "win32":
         # Desktop can replace a known shim, but can't prove a new shell will search its directory.
         if not desktop_switch:
-            cleaned_path_entries.extend(_strip_source_only_shell_path_lines(
-                target_root, home, warnings, deleting=delete_checkout and inspection.can_delete_checkout,
-            ))
+            cleaned_path_entries.extend(
+                _strip_source_only_shell_path_lines(
+                    target_root,
+                    home,
+                    warnings,
+                    deleting=delete_checkout and inspection.can_delete_checkout,
+                )
+            )
         # Generated profile aliases froze the source launcher path; follow the stable CLI instead.
         repointed_wrappers = repoint_source_profile_wrappers(
             source_root=target_root,
             hermes_home=home,
             removed_shims=removed_shims,
-            bundled_cli=bundled_cli_fn() if bundled_cli_fn is not None else bundled_hermes_command(),
+            bundled_cli=bundled_cli_fn()
+            if bundled_cli_fn is not None
+            else bundled_hermes_command(),
             warnings=warnings,
         )
 
     # 4. An app's bundle ID, source build stamp and machine-wide records don't
     # identify its checkout. Only explicit CLI cleanup may remove those.
     removed_gui = _remove_gui_leftovers(
-        inspection.gui_leftovers, desktop_root=target_root if desktop_switch else None,
-        running_app_path=running_app_path, warnings=warnings,
+        inspection.gui_leftovers,
+        desktop_root=target_root if desktop_switch else None,
+        running_app_path=running_app_path,
+        warnings=warnings,
     )
 
     # 5. Delete checkout + source-only runtimes (only when clean, confirmed, and handoff succeeded).
@@ -869,8 +994,12 @@ def _migrate_from_source_locked(
         try:
             deleted_checkout = bool(_remove_path_safe(target_root))
         except OSError as exc:
-            warnings.append(f"Could not fully remove source checkout {target_root}: {exc}")
-        removed_runtimes = _remove_source_runtime_trees(target_root, home, platform=plat, warnings=warnings)
+            warnings.append(
+                f"Could not fully remove source checkout {target_root}: {exc}"
+            )
+        removed_runtimes = _remove_source_runtime_trees(
+            target_root, home, platform=plat, warnings=warnings
+        )
 
     if plat == "win32":
         removed_git = any(Path(p).name.lower() == "git" for p in removed_runtimes)
@@ -889,7 +1018,11 @@ def _migrate_from_source_locked(
         )
 
     # A retained checkout still resolves its update channel from this record.
-    pruned_keys = _prune_stale_update_installs(home, inspection.stale_install_keys, warnings) if deleted_checkout else []
+    pruned_keys = (
+        _prune_stale_update_installs(home, inspection.stale_install_keys, warnings)
+        if deleted_checkout
+        else []
+    )
 
     return MigrationResult(
         ok=True,

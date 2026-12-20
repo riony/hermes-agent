@@ -7,10 +7,13 @@ a process serving several profiles, and a deadlock with a config backend whose o
 (no config, no discovery) on the table's first read, and discovery's completion hook adds the
 process-wide plugin providers it registered.
 """
+
 from __future__ import annotations
 
-_STATIC_NAMES: frozenset[str] = frozenset()  # declared in core (config_defaults), known at import
-_PROVIDER_NAMES: set[str] = set()            # added from provider profiles by the fill
+_STATIC_NAMES: frozenset[str] = (
+    frozenset()
+)  # declared in core (config_defaults), known at import
+_PROVIDER_NAMES: set[str] = set()  # added from provider profiles by the fill
 
 
 def arm(table, static_names) -> None:
@@ -20,7 +23,9 @@ def arm(table, static_names) -> None:
     table.arm(_provider_entries, _PROVIDER_NAMES.update)
 
 
-_CATALOG: dict | None = None  # the bundled providers' entries: config-free, computed once
+_CATALOG: dict | None = (
+    None  # the bundled providers' entries: config-free, computed once
+)
 
 
 def _entries_for(profiles, skip) -> dict:
@@ -41,7 +46,8 @@ def _entries_for(profiles, skip) -> dict:
                 "url": pp.signup_url or None,
                 "password": is_key,
                 "category": "provider",
-                "advanced": True}
+                "advanced": True,
+            }
     return entries
 
 
@@ -54,6 +60,7 @@ def _provider_entries() -> dict:
     if _CATALOG is None:
         try:
             from providers import bundled_profiles
+
             profiles = bundled_profiles()
         except Exception:  # health: allow BLE001 -- as before: a broken provider layer must not break config readers
             profiles = []
@@ -69,9 +76,16 @@ def sync_registered_providers() -> None:
     ``$HERMES_HOME`` plugins (per profile) are not process-wide and are left out."""
     import providers
     from hermes_cli.config_defaults import OPTIONAL_ENV_VARS
+
     sources = dict(providers._SOURCES)
-    profiles = [p for name, p in list(providers._REGISTRY.items()) if sources.get(name) != "bundled"]
-    entries = _entries_for(profiles, _STATIC_NAMES | _PROVIDER_NAMES | set(_CATALOG or ()))
+    profiles = [
+        p
+        for name, p in list(providers._REGISTRY.items())
+        if sources.get(name) != "bundled"
+    ]
+    entries = _entries_for(
+        profiles, _STATIC_NAMES | _PROVIDER_NAMES | set(_CATALOG or ())
+    )
     for var, entry in entries.items():
         dict.__setitem__(OPTIONAL_ENV_VARS, var, entry)
     _PROVIDER_NAMES.update(entries)
@@ -81,5 +95,6 @@ def core_declared_env_names() -> frozenset[str]:
     """Names declared in core: config_defaults' plus the provider profiles'. A platform manifest
     never reclassifies one."""
     from hermes_cli.config_defaults import OPTIONAL_ENV_VARS
+
     OPTIONAL_ENV_VARS.get("")  # runs the fill once
     return _STATIC_NAMES | frozenset(_PROVIDER_NAMES)

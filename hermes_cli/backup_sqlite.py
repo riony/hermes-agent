@@ -3,6 +3,7 @@
 Desktop invokes this file before stopping its backend, even when application
 imports cannot load. Full and quick backups use the same SQLite copy operation.
 """
+
 import json
 import logging
 import os
@@ -63,8 +64,13 @@ class _CopyRate:
         return self.pages / max(self.seconds, 1e-6)
 
 
-def _stepped_attempt(conn: sqlite3.Connection, backup_conn: sqlite3.Connection, pages: int,
-                     check_busy, rate: _CopyRate) -> bool:
+def _stepped_attempt(
+    conn: sqlite3.Connection,
+    backup_conn: sqlite3.Connection,
+    pages: int,
+    check_busy,
+    rate: _CopyRate,
+) -> bool:
     """One stepped backup; False when a foreign write restarted it."""
     last_remaining: Optional[int] = None
     last_tick, last_busy = time.monotonic(), False
@@ -74,44 +80,67 @@ def _stepped_attempt(conn: sqlite3.Connection, backup_conn: sqlite3.Connection, 
         check_busy(status, remaining, total)
         now = time.monotonic()
         # Copy time only: drop the sleep sqlite3 takes after a busy step.
-        step_seconds = max(0.0, now - last_tick - (_ROLLBACK_BUSY_SLEEP_SECONDS if last_busy else 0.0))
-        last_tick, last_busy = now, status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+        step_seconds = max(
+            0.0, now - last_tick - (_ROLLBACK_BUSY_SLEEP_SECONDS if last_busy else 0.0)
+        )
+        last_tick, last_busy = (
+            now,
+            status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED),
+        )
         if status not in (sqlite3.SQLITE_OK, sqlite3.SQLITE_DONE):
             return
         restarted = last_remaining is not None and remaining >= last_remaining
         rate.seconds += step_seconds
-        rate.pages += total - remaining if last_remaining is None or restarted else last_remaining - remaining
+        rate.pages += (
+            total - remaining
+            if last_remaining is None or restarted
+            else last_remaining - remaining
+        )
         rate.total = total
         if restarted:
             raise _SQLiteBackupRestarted()
         last_remaining = remaining
 
     try:
-        conn.backup(backup_conn, pages=pages, progress=_progress, sleep=_ROLLBACK_BUSY_SLEEP_SECONDS)
+        conn.backup(
+            backup_conn,
+            pages=pages,
+            progress=_progress,
+            sleep=_ROLLBACK_BUSY_SLEEP_SECONDS,
+        )
     except _SQLiteBackupRestarted:
         return False
     return True
 
 
-def _stepped_rollback_journal_copy(conn: sqlite3.Connection, backup_conn: sqlite3.Connection,
-                                   check_busy) -> None:
+def _stepped_rollback_journal_copy(
+    conn: sqlite3.Connection, backup_conn: sqlite3.Connection, check_busy
+) -> None:
     rate = _CopyRate()
     pages = _ROLLBACK_FIRST_STEP_PAGES
     for _attempt in range(_ROLLBACK_MAX_RESTARTS + 1):
         if _stepped_attempt(conn, backup_conn, pages, check_busy, rate):
             return
-        pages = max(_ROLLBACK_FIRST_STEP_PAGES, int(rate.pages_per_second() * _ROLLBACK_STEP_SECONDS))
+        pages = max(
+            _ROLLBACK_FIRST_STEP_PAGES,
+            int(rate.pages_per_second() * _ROLLBACK_STEP_SECONDS),
+        )
     # Floored: a run where no step completed has no measured rate, and the estimate must not divide by 0.
     expected_hold = rate.total / max(rate.pages_per_second(), 1.0)
     if expected_hold > _ROLLBACK_LOCK_HOLD_SECONDS:
         raise RuntimeError(
             "state.db uses a rollback journal and is written continuously; a consistent snapshot "
             f"would block those writes for about {expected_hold:.1f}s, so it was not taken. "
-            "Retry when no agent turn is running.")
-    conn.backup(backup_conn, pages=-1, progress=check_busy, sleep=_ROLLBACK_BUSY_SLEEP_SECONDS)
+            "Retry when no agent turn is running."
+        )
+    conn.backup(
+        backup_conn, pages=-1, progress=check_busy, sleep=_ROLLBACK_BUSY_SLEEP_SECONDS
+    )
 
 
-def _wal_copy_until_deadline(conn: sqlite3.Connection, backup_conn: sqlite3.Connection, check_busy) -> None:
+def _wal_copy_until_deadline(
+    conn: sqlite3.Connection, backup_conn: sqlite3.Connection, check_busy
+) -> None:
     """One-step backup, restarted while the source reports an extended busy code. sqlite3's backup loop
     retries only plain SQLITE_BUSY/LOCKED; SQLITE_BUSY_RECOVERY (another connection rebuilding the
     WAL index) ends it as an error, though the source is readable a moment later."""
@@ -123,7 +152,9 @@ def _wal_copy_until_deadline(conn: sqlite3.Connection, backup_conn: sqlite3.Conn
             code = getattr(exc, "sqlite_errorcode", 0)
             if code & 0xFF not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 raise
-            check_busy(code, 0, 0)  # raises once the source has been busy past the deadline
+            check_busy(
+                code, 0, 0
+            )  # raises once the source has been busy past the deadline
             time.sleep(0.1)
 
 
@@ -136,7 +167,9 @@ class _OffThreadCopy:
     def __init__(self, copy) -> None:
         self._copy, self._error = copy, None
         # health: allow HX012 -- stdlib-only file (the Desktop runs it when app imports cannot load); the copy reads no profile state
-        self.thread = threading.Thread(target=self._run, name="sqlite-snapshot", daemon=True)
+        self.thread = threading.Thread(
+            target=self._run, name="sqlite-snapshot", daemon=True
+        )
 
     def _run(self) -> None:
         try:
@@ -180,8 +213,12 @@ def _safe_copy_db(src: Path, dst: Path, *, timeout_seconds: float = 10.0) -> boo
                 os.close(secure_fd)
         # timeout=0.0 disables sqlite3's implicit busy wait so the progress callback owns the
         # full locked-source deadline instead of adding the default timeout before each callback.
-        conn = sqlite3.connect(f"{src.resolve().as_uri()}?mode=ro", uri=True, timeout=0.0,  # health: allow HX015 -- stdlib-only module (Desktop runs it without app imports), so connect_tracked is out of reach
-                               check_same_thread=False)
+        conn = sqlite3.connect(
+            f"{src.resolve().as_uri()}?mode=ro",
+            uri=True,
+            timeout=0.0,  # health: allow HX015 -- stdlib-only module (Desktop runs it without app imports), so connect_tracked is out of reach
+            check_same_thread=False,
+        )
         backup_conn = sqlite3.connect(str(dst), check_same_thread=False)
         busy_deadline = time.monotonic() + max(0.0, timeout_seconds)
 
@@ -191,7 +228,9 @@ def _safe_copy_db(src: Path, dst: Path, *, timeout_seconds: float = 10.0) -> boo
             # Masked: extended codes such as SQLITE_BUSY_RECOVERY are busy too.
             if status & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 if now >= busy_deadline:
-                    raise _SQLiteBackupTimeout(f"database remained locked for {timeout_seconds:g} seconds")
+                    raise _SQLiteBackupTimeout(
+                        f"database remained locked for {timeout_seconds:g} seconds"
+                    )
             else:
                 busy_deadline = now + max(0.0, timeout_seconds)
 
@@ -199,7 +238,11 @@ def _safe_copy_db(src: Path, dst: Path, *, timeout_seconds: float = 10.0) -> boo
             # One step: SQLite restarts a multi-step backup whenever another connection writes the
             # source, and a WAL reader never blocks a writer however long the copy takes.
             # Run off the main thread so a SIGTERM is serviced during the copy (_OffThreadCopy).
-            copier = _OffThreadCopy(lambda: _wal_copy_until_deadline(conn, backup_conn, _check_backup_progress))
+            copier = _OffThreadCopy(
+                lambda: _wal_copy_until_deadline(
+                    conn, backup_conn, _check_backup_progress
+                )
+            )
             copier.run()
         else:
             _stepped_rollback_journal_copy(conn, backup_conn, _check_backup_progress)
@@ -278,13 +321,22 @@ def preflight_state_db(home: Path) -> dict:
     staged = home / f"{prefix}{stamp}-{os.getpid()}.partial"
     # A WAL-mode copy can leave -wal/-shm open during quick_check. os._exit bypasses
     # connection.close(), so the SIGTERM handler must remove those sidecars too.
-    staging = {staged, Path(f"{staged}-journal"), Path(f"{staged}-wal"), Path(f"{staged}-shm")}
+    staging = {
+        staged,
+        Path(f"{staged}-journal"),
+        Path(f"{staged}-wal"),
+        Path(f"{staged}-shm"),
+    }
     _STAGING.update(staging)
     try:
         if not _safe_copy_db(source, staged):
-            raise RuntimeError("SQLite safe copy failed; previous emergency snapshots were retained")
+            raise RuntimeError(
+                "SQLite safe copy failed; previous emergency snapshots were retained"
+            )
         size = staged.stat().st_size
-        connection = sqlite3.connect(str(staged))  # health: allow HX015 -- staged copy written by this function
+        connection = sqlite3.connect(
+            str(staged)
+        )  # health: allow HX015 -- staged copy written by this function
         try:
             if size > _QUICK_CHECK_MAX_BYTES:
                 # Stdlib twin of verify_sqlite_integrity's capped probe: a full walk of a multi-GB copy outlasts
@@ -294,7 +346,9 @@ def preflight_state_db(home: Path) -> dict:
             else:
                 result = connection.execute("PRAGMA quick_check").fetchall()
                 if result != [("ok",)]:
-                    raise RuntimeError(f"SQLite snapshot integrity check failed: {result}")
+                    raise RuntimeError(
+                        f"SQLite snapshot integrity check failed: {result}"
+                    )
         finally:
             connection.close()
         os.replace(staged, destination)

@@ -1,4 +1,5 @@
 """Welcome banner, ASCII art, skills summary, and update check for the CLI."""
+
 import json
 import logging
 import os
@@ -8,6 +9,7 @@ import sys
 import threading
 from pathlib import Path
 from hermes_cli import source_check
+
 # Historical updater import (tests/compat/old_updater_surface.json). In-tree callers use the owner.
 from hermes_cli.source_check import _github_compare_behind
 from hermes_constants import get_hermes_home
@@ -49,6 +51,7 @@ def cprint(text: str):
     """Print ANSI-colored text through prompt_toolkit's renderer."""
     from prompt_toolkit import print_formatted_text as _pt_print
     from prompt_toolkit.formatted_text import ANSI as _PT_ANSI
+
     # prompt_toolkit needs a real console: on Windows a redirected/absent stdout raises
     # NoConsoleScreenBufferError, and display helpers must never crash the caller over that.
     if _quiet(lambda: _pt_print(_PT_ANSI(text)) or True) is None:
@@ -58,6 +61,7 @@ def cprint(text: str):
 def _active_skin():
     """The active skin object (raises when the skin engine is unavailable)."""
     from hermes_cli.skin_engine import get_active_skin
+
     return get_active_skin()
 
 
@@ -111,6 +115,7 @@ def _memo(cache_name: str, compute):
     Not consulted under a routed profile (HERMES_HOME override): every memo here is derived from the
     launch home (its skills tree, its checkout), and the TUI gateway calls these per profile."""
     from hermes_constants import get_hermes_home_override
+
     if get_hermes_home_override() is not None:
         return compute()
     cached = globals()[cache_name]
@@ -128,8 +133,10 @@ def get_available_skills() -> dict[str, list[str]]:
     Cached per-process (the skills-tree walk costs ~100ms and feeds only the startup banner);
     ``prefetch_banner_data()`` pays it off-thread. A failed scan yields ``{}`` and is not cached.
     """
+
     def _scan():
         from tools.skills_tool import find_all_skills
+
         return find_all_skills()  # already filtered
 
     def _compute():
@@ -138,8 +145,11 @@ def get_available_skills() -> dict[str, list[str]]:
             return _UNCACHED
         skills_by_category: dict[str, list[str]] = {}
         for skill in all_skills:
-            skills_by_category.setdefault(skill.get("category") or "general", []).append(skill["name"])
+            skills_by_category.setdefault(
+                skill.get("category") or "general", []
+            ).append(skill["name"])
         return skills_by_category
+
     result = _memo("_available_skills_cache", _compute)
     return {} if result is _UNCACHED else result
 
@@ -169,9 +179,12 @@ def get_git_banner_state(repo_dir: Optional[Path] = None) -> Optional[dict]:
 
 def _baked_banner_state() -> Optional[dict]:
     """Banner state from the baked build SHA (Docker image path), or None."""
+
     def _baked():
         from hermes_cli.version_info import get_code_identity
+
         return get_code_identity().get("short_sha")
+
     baked = _quiet(_baked)
     return {"upstream": baked, "local": baked, "ahead": 0} if baked else None
 
@@ -180,11 +193,19 @@ def _compute_git_banner_state(repo_dir: Optional[Path] = None) -> Optional[dict]
     repo_dir = repo_dir or _resolve_repo_dir()
     if repo_dir is None:
         return _baked_banner_state()
-    upstream, local = (source_check._git_stdout(["rev-parse", "--short=8", rev], cwd=repo_dir) for rev in ("origin/main", "HEAD"))
+    upstream, local = (
+        source_check._git_stdout(["rev-parse", "--short=8", rev], cwd=repo_dir)
+        for rev in ("origin/main", "HEAD")
+    )
     if not upstream or not local:
         # Live-git lookup failed (e.g. shallow clone without origin/main).
         return _baked_banner_state()
-    ahead = source_check._git_count(["rev-list", "--count", "origin/main..HEAD"], cwd=repo_dir) or 0
+    ahead = (
+        source_check._git_count(
+            ["rev-list", "--count", "origin/main..HEAD"], cwd=repo_dir
+        )
+        or 0
+    )
     return {"upstream": upstream, "local": local, "ahead": max(ahead, 0)}
 
 
@@ -196,10 +217,18 @@ def get_latest_release_tag(repo_dir: Optional[Path] = None) -> Optional[tuple]:
 
     Release URL always points at the canonical NousResearch/hermes-agent repo (forks get no link).
     """
+
     def _compute():
         rd = repo_dir or _resolve_repo_dir()
-        tag = source_check._git_stdout(["describe", "--tags", "--abbrev=0"], cwd=rd, timeout=3) if rd else None
+        tag = (
+            source_check._git_stdout(
+                ["describe", "--tags", "--abbrev=0"], cwd=rd, timeout=3
+            )
+            if rd
+            else None
+        )
         return (tag, f"{_RELEASE_URL_BASE}/{tag}") if tag else None
+
     return _memo("_latest_release_cache", _compute)
 
 
@@ -232,7 +261,10 @@ def format_banner_version_label() -> str:
         return base  # this run reads no config.yaml (and refuses `hermes update`): no track to name
     try:
         channel = resolve_update_channel(read_channel_config(), get_project_root())
-    except (Exception, ConfigBackendUnavailable):  # health: allow BLE001 -- display only: no label beats a false one (the outage is a SystemExit)
+    except (
+        Exception,
+        ConfigBackendUnavailable,
+    ):  # health: allow BLE001 -- display only: no label beats a false one (the outage is a SystemExit)
         return base
     if channel != "main":
         head = source_check._git_stdout(["rev-parse", "HEAD"], cwd=get_project_root())
@@ -290,6 +322,7 @@ def prefetch_update_check():
         global _update_result
         _update_result = source_check.check_for_updates(passive=True).get("behind")
         _update_check_done.set()
+
     _daemon(None, _run)
 
 
@@ -314,8 +347,17 @@ def prefetch_banner_data():
         _banner_data_prefetch_started = True
         return
     _banner_data_prefetch_started = True
-    _daemon("banner-data-prefetch", lambda: [_quiet(warm) for warm in (
-        get_git_banner_state, get_latest_release_tag, get_available_skills)])
+    _daemon(
+        "banner-data-prefetch",
+        lambda: [
+            _quiet(warm)
+            for warm in (
+                get_git_banner_state,
+                get_latest_release_tag,
+                get_available_skills,
+            )
+        ],
+    )
 
 
 def get_update_result(timeout: float = 0.5) -> Optional[int]:
@@ -327,10 +369,12 @@ def get_update_result(timeout: float = 0.5) -> Optional[int]:
 def _format_update_notice(behind: int) -> str:
     """Render the update warning line for a non-zero ``behind`` result."""
     from hermes_cli.config import get_managed_update_command, recommended_update_command
+
     if behind > 0:
         return (
             f"[bold yellow]⚠ {behind} {_plural(behind, 'commit')} behind[/]"
-            f"[dim yellow] — run [bold]{recommended_update_command()}[/bold] to update[/]")
+            f"[dim yellow] — run [bold]{recommended_update_command()}[/bold] to update[/]"
+        )
     # UPDATE_AVAILABLE_NO_COUNT (nix): an update exists but we don't know by how much, nor how
     # the user installed (nix run, profile, system flake, home-manager).
     managed_cmd = get_managed_update_command()
@@ -349,8 +393,11 @@ def _render_markup_to_ansi(markup: str) -> str:
     """
     from io import StringIO
     from rich.console import Console as _Console
+
     buf = StringIO()
-    _Console(file=buf, force_terminal=True, color_system="truecolor", highlight=False).print(markup)
+    _Console(
+        file=buf, force_terminal=True, color_system="truecolor", highlight=False
+    ).print(markup)
     return buf.getvalue().rstrip("\n")
 
 
@@ -369,10 +416,14 @@ def _defer_update_notice(max_wait: float = 30.0) -> None:
     def _wait_and_print() -> None:
         if _update_check_done.wait(timeout=max_wait) and _update_result:
             cprint(_render_markup_to_ansi(_format_update_notice(_update_result)))
-    _daemon("update-notice", _wait_and_print)  # never break the session over an update notice
+
+    _daemon(
+        "update-notice", _wait_and_print
+    )  # never break the session over an update notice
 
 
 # === Welcome banner ===
+
 
 def _plural(n: int, word: str) -> str:
     return word if n == 1 else f"{word}s"
@@ -384,7 +435,9 @@ def _format_context_length(tokens: int) -> str:
         if tokens >= div:
             val = tokens / div
             rounded = round(val)
-            return f"{rounded}{unit}" if abs(val - rounded) < 0.05 else f"{val:.1f}{unit}"
+            return (
+                f"{rounded}{unit}" if abs(val - rounded) < 0.05 else f"{val:.1f}{unit}"
+            )
     return str(tokens)
 
 
@@ -415,16 +468,21 @@ def _banner_snapshot_path() -> Path:
 def banner_snapshot_fingerprint() -> Optional[str]:
     """Fingerprint the inputs the banner tool panel depends on."""
     import hashlib
+
     def _inputs():
         from hermes_cli.config import get_config_path
+
         return (get_config_path(), get_hermes_home() / ".env")
+
     paths = _quiet(_inputs)
     if paths is None:
         return None
     parts = [f"v{_BANNER_SNAPSHOT_VERSION}"]
     for p in paths:
         st = _quiet(p.stat)
-        parts.append(f"{p.name}:{st.st_mtime_ns}:{st.st_size}" if st else f"{p.name}:absent")
+        parts.append(
+            f"{p.name}:{st.st_mtime_ns}:{st.st_size}" if st else f"{p.name}:absent"
+        )
     # Code checkout: commit when known, otherwise its derived version.
     version_info = get_version_info()
     parts.append(version_info.commit or version_info.derived_version)
@@ -434,23 +492,36 @@ def banner_snapshot_fingerprint() -> Optional[str]:
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
-def load_banner_snapshot(enabled_toolsets: list[str] | None = None) -> Optional[dict[str, Any]]:
+def load_banner_snapshot(
+    enabled_toolsets: list[str] | None = None,
+) -> Optional[dict[str, Any]]:
     """Return the stored banner snapshot when its fingerprint is current."""
-    blob = _quiet(lambda: json.loads(_banner_snapshot_path().read_text(encoding="utf-8-sig")))
+    blob = _quiet(
+        lambda: json.loads(_banner_snapshot_path().read_text(encoding="utf-8-sig"))
+    )
     if not isinstance(blob, dict):
         return None
     fp = banner_snapshot_fingerprint()
-    if (not fp or blob.get("fingerprint") != fp
-            or blob.get("enabled_toolsets") != sorted(enabled_toolsets or [])
-            or not isinstance(blob.get("tools"), list)
-            or not all(isinstance(blob.get(k), dict)
-                       for k in ("toolset_map", "availability", "skills_by_category"))):
+    if (
+        not fp
+        or blob.get("fingerprint") != fp
+        or blob.get("enabled_toolsets") != sorted(enabled_toolsets or [])
+        or not isinstance(blob.get("tools"), list)
+        or not all(
+            isinstance(blob.get(k), dict)
+            for k in ("toolset_map", "availability", "skills_by_category")
+        )
+    ):
         return None
     return blob
 
 
-def save_banner_snapshot(tools: list[dict], enabled_toolsets: list[str], availability: dict[str, Any],
-                         toolset_map: dict[str, str]) -> None:
+def save_banner_snapshot(
+    tools: list[dict],
+    enabled_toolsets: list[str],
+    availability: dict[str, Any],
+    toolset_map: dict[str, str],
+) -> None:
     """Persist the banner tool panel inputs for next launch (best-effort)."""
     fp = banner_snapshot_fingerprint()
     if not fp:
@@ -458,27 +529,39 @@ def save_banner_snapshot(tools: list[dict], enabled_toolsets: list[str], availab
     payload = {
         "fingerprint": fp,
         "enabled_toolsets": sorted(enabled_toolsets or []),
-        "tools": [{"function": {"name": t["function"]["name"]}}
-                  for t in tools if isinstance(t, dict) and t.get("function", {}).get("name")],
+        "tools": [
+            {"function": {"name": t["function"]["name"]}}
+            for t in tools
+            if isinstance(t, dict) and t.get("function", {}).get("name")
+        ],
         "toolset_map": toolset_map,
         "availability": {
             "unavailable_toolsets": availability.get("unavailable_toolsets", []),
-            **{k: list(availability.get(k, [])) for k in ("lazy_tools", "disabled_tools")}},
+            **{
+                k: list(availability.get(k, []))
+                for k in ("lazy_tools", "disabled_tools")
+            },
+        },
         "skills_by_category": get_available_skills(),
     }
 
     def _write():
         from utils import atomic_json_write
+
         atomic_json_write(_banner_snapshot_path(), payload, indent=None, mode=0o600)
+
     _quiet(_write)
 
 
-def compute_toolset_availability(enabled_toolsets: list[str] | None = None) -> dict[str, Any]:
+def compute_toolset_availability(
+    enabled_toolsets: list[str] | None = None,
+) -> dict[str, Any]:
     """Compute ``{"unavailable_toolsets", "lazy_tools", "disabled_tools"}`` for the banner.
 
     Split out so the result can be snapshotted and replayed without importing ``model_tools``.
     """
     from tools.schemas import check_tool_availability, TOOLSET_REQUIREMENTS
+
     enabled_toolsets = enabled_toolsets or []
     _, unavailable_toolsets = check_tool_availability(quiet=True)
     # The availability check walks the GLOBAL registry, so it includes toolsets outside this
@@ -488,15 +571,21 @@ def compute_toolset_availability(enabled_toolsets: list[str] | None = None) -> d
     _enabled_ts = {str(t) for t in enabled_toolsets}
     if _enabled_ts:
         unavailable_toolsets = [
-            item for item in unavailable_toolsets if str(item.get("id", item.get("name", ""))) in _enabled_ts]
+            item
+            for item in unavailable_toolsets
+            if str(item.get("id", item.get("name", ""))) in _enabled_ts
+        ]
     # Toolsets with a check_fn are lazy-initialized (e.g. honcho): unavailable at banner time
     # because the check hasn't run yet, but not misconfigured.
     lazy_tools, disabled_tools = set(), set()
     for item in unavailable_toolsets:
         is_lazy = TOOLSET_REQUIREMENTS.get(item.get("name", ""), {}).get("check_fn")
         (lazy_tools if is_lazy else disabled_tools).update(item.get("tools", []))
-    return {"unavailable_toolsets": unavailable_toolsets, "lazy_tools": sorted(lazy_tools),
-            "disabled_tools": sorted(disabled_tools)}
+    return {
+        "unavailable_toolsets": unavailable_toolsets,
+        "lazy_tools": sorted(lazy_tools),
+        "disabled_tools": sorted(disabled_tools),
+    }
 
 
 def _mcp_server_line(srv: dict, *, dim: str, text: str) -> str:
@@ -507,11 +596,16 @@ def _mcp_server_line(srv: dict, *, dim: str, text: str) -> str:
     # Needs srv['tools'], so it cannot live in the suffix dict below. A registered but unspawned
     # server has callable tools; falling through to the red "failed" line misreports a working setup.
     if srv.get("status") == "lazy":
-        return (f"[dim {dim}]{name}[/] [{text}]({transport})[/] [dim {dim}]—[/] "
-                f"[{text}]{srv['tools']} tool(s)[/] [dim {dim}](lazy, starts on first use)[/]")
+        return (
+            f"[dim {dim}]{name}[/] [{text}]({transport})[/] [dim {dim}]—[/] "
+            f"[{text}]{srv['tools']} tool(s)[/] [dim {dim}](lazy, starts on first use)[/]"
+        )
     status = "disabled" if srv.get("disabled") else srv.get("status")
-    suffix = {"disabled": f"[dim {dim}]— disabled[/]", "connecting": "[yellow]— connecting[/]",
-              "configured": f"[dim {dim}]— configured[/]"}.get(status)
+    suffix = {
+        "disabled": f"[dim {dim}]— disabled[/]",
+        "connecting": "[yellow]— connecting[/]",
+        "configured": f"[dim {dim}]— configured[/]",
+    }.get(status)
     if suffix is not None:
         return f"[dim {dim}]{name}[/] [dim]({transport})[/] {suffix}"
     return _mcp_failed_line(name, transport, srv.get("error"))
@@ -521,11 +615,17 @@ def _mcp_failed_line(name: str, transport: str, error: Optional[str]) -> str:
     """Failed MCP connect: the short reason (already humanised by ``_format_connect_error``) and the
     exact next command, so 'failed' is never the whole story."""
     from rich.markup import escape
+
     reason = escape(" ".join(str(error or "").split())[:120]) or "no details recorded"
-    next_cmd = (f"hermes mcp login {name}" if re.search(r"\b401\b|unauthori[sz]ed", reason, re.IGNORECASE)
-                else f"hermes mcp test {name}")
-    return (f"[red]{name}[/] [dim]({transport})[/] [red]— could not connect:[/] {reason} "
-            f"[dim]— run `{next_cmd}`[/]")
+    next_cmd = (
+        f"hermes mcp login {name}"
+        if re.search(r"\b401\b|unauthori[sz]ed", reason, re.IGNORECASE)
+        else f"hermes mcp test {name}"
+    )
+    return (
+        f"[red]{name}[/] [dim]({transport})[/] [red]— could not connect:[/] {reason} "
+        f"[dim]— run `{next_cmd}`[/]"
+    )
 
 
 def _truncate_tool_names(tool_names: list[str]) -> list[Optional[str]]:
@@ -549,7 +649,9 @@ def _pack_skill_names(skill_names: list[str], avail: int) -> str:
     length = 0
     for i, name in enumerate(skill_names):
         needed = (2 if parts else 0) + len(name)
-        after = len(skill_names) - (i + 1)  # indicator size IF we add this skill then stop
+        after = len(skill_names) - (
+            i + 1
+        )  # indicator size IF we add this skill then stop
         ind_len = len(f", +{after} more") if after > 0 else 0
         if parts and length + needed + ind_len > avail:
             parts.append(f"+{len(skill_names) - len(parts)} more")
@@ -563,7 +665,12 @@ def _moa_aggregator_label(preset_name: str) -> str:
     """Short aggregator-model label for a MoA preset ("" when the preset has none)."""
     from hermes_cli.config import load_config
     from hermes_cli.moa_config import normalize_moa_config
-    preset = normalize_moa_config(load_config().get("moa") or {}).get("presets", {}).get(preset_name)
+
+    preset = (
+        normalize_moa_config(load_config().get("moa") or {})
+        .get("presets", {})
+        .get(preset_name)
+    )
     model = str(((preset or {}).get("aggregator") or {}).get("model") or "")
     return model.split("/")[-1]
 
@@ -575,18 +682,23 @@ def _mcp_configured() -> bool:
     background plugin discovery (~100ms on the startup path), so skip it when nothing is configured.
     When either probe can't tell, take the full path.
     """
+
     def _native():
         from hermes_cli.config import load_config
+
         return bool((load_config() or {}).get("mcp_servers"))
 
     def _portable():
         from hermes_cli.plugins import get_portable_mcp_server_names_nowait
+
         return bool(get_portable_mcp_server_names_nowait())
+
     return _quiet(_native, True) or _quiet(_portable, True)
 
 
 def _probe_mcp_status() -> list:
     from tools.mcp.manager import get_mcp_status
+
     return get_mcp_status()
 
 
@@ -594,49 +706,83 @@ def _codex_runtime_active() -> bool:
     """True when the codex_app_server runtime is active (tool counts then live inside codex)."""
     from hermes_cli.codex_runtime_switch import get_current_runtime
     from hermes_cli.config import load_config
+
     return get_current_runtime(load_config()) == "codex_app_server"
 
 
 def _active_profile_name() -> Optional[str]:
     from hermes_cli.profiles import get_active_profile_name
+
     return get_active_profile_name()
 
 
-def _banner_left_lines(model: str, cwd: str, session_id, context_length, provider, *, accent: str, dim: str,
-                       context_pinned: bool = False, context_marker: str = "") -> list:
+def _banner_left_lines(
+    model: str,
+    cwd: str,
+    session_id,
+    context_length,
+    provider,
+    *,
+    accent: str,
+    dim: str,
+    context_pinned: bool = False,
+    context_marker: str = "",
+) -> list:
     """Model / cwd / session lines under the hero art. ``context_pinned`` marks a
     ``model.context_length`` pin so the user can tell it apart from provider metadata (#66168);
     ``context_marker`` (``"pinned"`` / ``"fallback"``, agent.context_pin) also marks a defaulted window."""
+
     def _dim_sep(label: str) -> str:
         return f" [dim {dim}]·[/] [dim {dim}]{label}[/]"
+
     lines = []
     marker = context_marker or ("pinned" if context_pinned else "")
     pin = f" ({marker})" if marker else ""
-    ctx_str = _dim_sep(f"{_format_context_length(context_length)} context{pin}") if context_length else ""
+    ctx_str = (
+        _dim_sep(f"{_format_context_length(context_length)} context{pin}")
+        if context_length
+        else ""
+    )
     nous_str = _dim_sep("Nous Research")
     if (provider or "").strip().lower() == "moa":
         # MoA virtual provider: ``model`` is a preset name; show it with its aggregator.
         agg_label = _quiet(lambda: _moa_aggregator_label(model), "")
         agg_str = _dim_sep(f"agg {agg_label}") if agg_label else ""
-        lines.append(f"[{accent}]MoA: {_short_label(model)}[/]{agg_str}{ctx_str}{nous_str}")
+        lines.append(
+            f"[{accent}]MoA: {_short_label(model)}[/]{agg_str}{ctx_str}{nous_str}"
+        )
     elif not (model or "").strip() or (model or "").strip().lower() == "unknown":
         # Unconfigured install: the clearest place to say what is wrong and how to fix it.
-        lines.append(f"[bold red]no model configured[/] [dim {dim}]— run /model or hermes setup[/]")
+        lines.append(
+            f"[bold red]no model configured[/] [dim {dim}]— run /model or hermes setup[/]"
+        )
     else:
         model_short = model.split("/")[-1].removesuffix(".gguf")
         lines.append(f"[{accent}]{_short_label(model_short)}[/]{ctx_str}{nous_str}")
     if os.getenv("HERMES_YOLO_MODE"):
-        lines.append(f"[bold red]⚠ YOLO mode[/] [dim {dim}]— all approval prompts bypassed[/]")
+        lines.append(
+            f"[bold red]⚠ YOLO mode[/] [dim {dim}]— all approval prompts bypassed[/]"
+        )
     lines.append(f"[dim {dim}]{cwd}[/]")
     if session_id:
-        lines.append(f"[dim {_skin_color('session_border', '#8B8682')}]Session: {session_id}[/]")
+        lines.append(
+            f"[dim {_skin_color('session_border', '#8B8682')}]Session: {session_id}[/]"
+        )
     return lines
 
 
 def _banner_tool_lines(
-    tools: list, unavailable_toolsets: list, get_toolset_for_tool, *,
-    lazy_tools: set, disabled_tools: set, accent: str, dim: str, text: str) -> list:
-    """"Available Tools" section: up to 8 toolsets, each truncated to ~42 columns."""
+    tools: list,
+    unavailable_toolsets: list,
+    get_toolset_for_tool,
+    *,
+    lazy_tools: set,
+    disabled_tools: set,
+    accent: str,
+    dim: str,
+    text: str,
+) -> list:
+    """ "Available Tools" section: up to 8 toolsets, each truncated to ~42 columns."""
     lines = [f"[bold {accent}]Available Tools[/]"]
     toolsets_dict: dict[str, list] = {}
     for tool in tools:
@@ -644,7 +790,9 @@ def _banner_tool_lines(
         toolset = _display_toolset_name(get_toolset_for_tool(tool_name) or "other")
         toolsets_dict.setdefault(toolset, []).append(tool_name)
     for item in unavailable_toolsets:
-        names = toolsets_dict.setdefault(_display_toolset_name(item.get("id", item.get("name", "unknown"))), [])
+        names = toolsets_dict.setdefault(
+            _display_toolset_name(item.get("id", item.get("name", "unknown"))), []
+        )
         for tool_name in item.get("tools", []):
             if tool_name not in names:
                 names.append(tool_name)
@@ -652,19 +800,34 @@ def _banner_tool_lines(
     def _color_tool(name: Optional[str]) -> str:
         if name is None:  # truncation marker
             return "[dim]...[/]"
-        color = "red" if name in disabled_tools else "yellow" if name in lazy_tools else text
+        color = (
+            "red"
+            if name in disabled_tools
+            else "yellow"
+            if name in lazy_tools
+            else text
+        )
         return f"[{color}]{name}[/]"
+
     sorted_toolsets = sorted(toolsets_dict.keys())
     for toolset in sorted_toolsets[:8]:
         tool_names = _truncate_tool_names(sorted(toolsets_dict[toolset]))
-        lines.append(f"[dim {dim}]{toolset}:[/] {', '.join(_color_tool(n) for n in tool_names)}")
+        lines.append(
+            f"[dim {dim}]{toolset}:[/] {', '.join(_color_tool(n) for n in tool_names)}"
+        )
     if len(sorted_toolsets) > 8:
         lines.append(f"[dim {dim}](and {len(sorted_toolsets) - 8} more toolsets...)[/]")
     return lines
 
 
-def _banner_skill_lines(skills_by_category: dict[str, list[str]], skills_enabled: bool, *, dim: str, text: str) -> list:
-    """"Available Skills" body, sized to ~60% of the terminal width (the right grid column)."""
+def _banner_skill_lines(
+    skills_by_category: dict[str, list[str]],
+    skills_enabled: bool,
+    *,
+    dim: str,
+    text: str,
+) -> list:
+    """ "Available Skills" body, sized to ~60% of the terminal width (the right grid column)."""
     if not skills_enabled:
         return [f"[dim {dim}]Skills toolset disabled[/]"]
     if not skills_by_category:
@@ -673,16 +836,28 @@ def _banner_skill_lines(skills_by_category: dict[str, list[str]], skills_enabled
     lines = []
     for category in sorted(skills_by_category.keys()):
         # Account for the "category: " prefix.
-        skills_str = _pack_skill_names(sorted(skills_by_category[category]), max(right_col_width - len(category) - 2, 20))
+        skills_str = _pack_skill_names(
+            sorted(skills_by_category[category]),
+            max(right_col_width - len(category) - 2, 20),
+        )
         lines.append(f"[dim {dim}]{category}:[/] [{text}]{skills_str}[/]")
     return lines
 
 
 def build_welcome_banner(
-    console: "Console", model: str, cwd: str, tools: list[dict] | None = None, enabled_toolsets: list[str] | None = None,
-    session_id: str | None = None, get_toolset_for_tool=None, context_length: int | None = None, provider: str | None = None,
-    availability: dict[str, Any] | None = None, skills_by_category: dict[str, list[str]] | None = None,
-    context_pinned: bool = False, context_marker: str = "",
+    console: "Console",
+    model: str,
+    cwd: str,
+    tools: list[dict] | None = None,
+    enabled_toolsets: list[str] | None = None,
+    session_id: str | None = None,
+    get_toolset_for_tool=None,
+    context_length: int | None = None,
+    provider: str | None = None,
+    availability: dict[str, Any] | None = None,
+    skills_by_category: dict[str, list[str]] | None = None,
+    context_pinned: bool = False,
+    context_marker: str = "",
 ):
     """Build and print a welcome banner with caduceus on left and info on right.
 
@@ -692,6 +867,7 @@ def build_welcome_banner(
     """
     from rich.panel import Panel
     from rich.table import Table
+
     if get_toolset_for_tool is None:
         from tools.schemas import get_toolset_for_tool
     tools = tools or []
@@ -706,17 +882,34 @@ def build_welcome_banner(
     # Use skin's custom caduceus art if provided
     _bskin = _quiet(_active_skin)
     left_lines = ["", getattr(_bskin, "banner_hero", None) or HERMES_CADUCEUS, ""]
-    left_lines += _banner_left_lines(model, cwd, session_id, context_length, provider, accent=accent, dim=dim,
-                                     context_pinned=context_pinned, context_marker=context_marker)
+    left_lines += _banner_left_lines(
+        model,
+        cwd,
+        session_id,
+        context_length,
+        provider,
+        accent=accent,
+        dim=dim,
+        context_pinned=context_pinned,
+        context_marker=context_marker,
+    )
     right_lines = _banner_tool_lines(
-        tools, availability.get("unavailable_toolsets", []), get_toolset_for_tool,
-        lazy_tools=set(availability.get("lazy_tools", [])), disabled_tools=set(availability.get("disabled_tools", [])),
-        accent=accent, dim=dim, text=text)
+        tools,
+        availability.get("unavailable_toolsets", []),
+        get_toolset_for_tool,
+        lazy_tools=set(availability.get("lazy_tools", [])),
+        disabled_tools=set(availability.get("disabled_tools", [])),
+        accent=accent,
+        dim=dim,
+        text=text,
+    )
     # MCP Servers section (only if configured) — see ``_mcp_configured`` for why the cheap probe.
     mcp_status = _quiet(_probe_mcp_status, []) if _mcp_configured() else []
     if mcp_status:
         right_lines += ["", f"[bold {accent}]MCP Servers[/]"]
-        right_lines.extend(_mcp_server_line(srv, dim=dim, text=text) for srv in mcp_status)
+        right_lines.extend(
+            _mcp_server_line(srv, dim=dim, text=text) for srv in mcp_status
+        )
     right_lines += ["", f"[bold {accent}]Available Skills[/]"]
     # The skills catalog is only reachable when the `skills` toolset is enabled (skill_view /
     # skill_manage). When disabled (Blank Slate) the agent cannot load any skill, so advertising
@@ -727,7 +920,9 @@ def build_welcome_banner(
     elif skills_by_category is None:
         skills_by_category = get_available_skills()
     total_skills = sum(len(s) for s in skills_by_category.values())
-    right_lines += _banner_skill_lines(skills_by_category, _skills_enabled, dim=dim, text=text)
+    right_lines += _banner_skill_lines(
+        skills_by_category, _skills_enabled, dim=dim, text=text
+    )
     right_lines.append("")
     mcp_connected = sum(1 for s in mcp_status if s["connected"])
     summary_parts = [f"{len(tools)} tools", f"{total_skills} skills"]
@@ -737,13 +932,16 @@ def build_welcome_banner(
     # Flag the codex_app_server runtime so users understand why tool counts may not match what's
     # reachable (codex builds its own tool list inside the spawned subprocess).
     if _quiet(_codex_runtime_active, False):
-        right_lines.append(f"[bold {accent}]Runtime:[/] [{text}]codex app-server[/] "
-                           f"[dim {dim}](terminal/file ops/MCP run inside codex)[/]")
+        right_lines.append(
+            f"[bold {accent}]Runtime:[/] [{text}]codex app-server[/] "
+            f"[dim {dim}](terminal/file ops/MCP run inside codex)[/]"
+        )
     # Show active profile name when not 'default'. Never break the banner over a profiles.py bug.
     _profile_name = _quiet(_active_profile_name)
     if _profile_name and _profile_name != "default":
         right_lines.append(f"[bold {accent}]Profile:[/] [{text}]{_profile_name}[/]")
     right_lines.append(f"[dim {dim}]{' · '.join(summary_parts)}[/]")
+
     # Update check — NEVER block the banner on it: the prefetch does git/network work that rarely
     # finishes before render, so a blocking wait adds its full timeout to every startup. If not
     # ready, a daemon thread prints the same notice above the prompt when it lands.
@@ -753,6 +951,7 @@ def build_welcome_banner(
             _defer_update_notice()
         elif behind is not None and behind != 0:
             right_lines.append(_format_update_notice(behind))
+
     _quiet(_update_line)  # Never break the banner over an update check
     layout_table = Table.grid(padding=(0, 2))
     layout_table.add_column("left", justify="left")
@@ -763,8 +962,11 @@ def build_welcome_banner(
     if release_info:
         version_label = f"[link={release_info[1]}]{version_label}[/link]"
     outer_panel = Panel(
-        layout_table, title=f"[bold {_skin_color('banner_title', '#FFD700')}]{version_label}[/]",
-        border_style=_skin_color("banner_border", "#CD7F32"), padding=(0, 2))
+        layout_table,
+        title=f"[bold {_skin_color('banner_title', '#FFD700')}]{version_label}[/]",
+        border_style=_skin_color("banner_border", "#CD7F32"),
+        padding=(0, 2),
+    )
     console.print()
     if shutil.get_terminal_size().columns >= 95:
         console.print(getattr(_bskin, "banner_logo", None) or HERMES_AGENT_LOGO)

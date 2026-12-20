@@ -27,7 +27,9 @@ _GIT_TIMEOUT = 15
 # Return code of a git call that was not spawned because the repository's filter drivers could not
 # be discovered (not a real git exit status; git never exits negative without a signal).
 _REFUSED = -1
-_REFUSED_ERROR = f"git could not be run safely for this repository ({FILTER_DISCOVERY_FAILED})."
+_REFUSED_ERROR = (
+    f"git could not be run safely for this repository ({FILTER_DISCOVERY_FAILED})."
+)
 _MAX_UNTRACKED_FILES = 50  # sanity cap so a node_modules explosion can't hang us
 
 _MODE_ARGS = {
@@ -58,8 +60,13 @@ def _run(args: list[str], cwd: str, timeout: int = _GIT_TIMEOUT):
     if guarded is None:
         return _REFUSED, ""
     command, env = guarded
-    proc = run_git(["-c", "core.quotePath=false", *harden_git_argv(args)],
-                   cwd=cwd, env=env, timeout=timeout, git=command)
+    proc = run_git(
+        ["-c", "core.quotePath=false", *harden_git_argv(args)],
+        cwd=cwd,
+        env=env,
+        timeout=timeout,
+        git=command,
+    )
     return proc.returncode, proc.stdout
 
 
@@ -76,17 +83,21 @@ def _untracked_diff(cwd: str, files: list[str]) -> str:
             # --no-index exits 1 when the files differ — that's the success
             # path here, so ignore the return code and keep the output.
             _, out = _run(
-                ["diff", "--no-ext-diff", "--no-index", "--", os.devnull, rel], cwd,
+                ["diff", "--no-ext-diff", "--no-index", "--", os.devnull, rel],
+                cwd,
             )
             if out.strip():
                 chunks.append(out.rstrip("\n"))
     if len(files) > _MAX_UNTRACKED_FILES:
-        chunks.append(f"... ({len(files) - _MAX_UNTRACKED_FILES} more untracked files not shown)")
+        chunks.append(
+            f"... ({len(files) - _MAX_UNTRACKED_FILES} more untracked files not shown)"
+        )
     return "\n".join(chunks)
 
 
-def collect_working_diff(cwd: str, mode: str = "working",
-                         paths: list[str] | None = None) -> dict:
+def collect_working_diff(
+    cwd: str, mode: str = "working", paths: list[str] | None = None
+) -> dict:
     """Collect a git diff of the working directory.
 
     Returns ``{"success", "stat", "diff", "untracked", "empty"}`` on success or
@@ -95,8 +106,10 @@ def collect_working_diff(cwd: str, mode: str = "working",
     through to git verbatim, so quoted paths with spaces survive).
     """
     if mode not in VALID_MODES:
-        return {"success": False,
-                "error": f"Unknown mode '{mode}'. Use: {', '.join(VALID_MODES)}"}
+        return {
+            "success": False,
+            "error": f"Unknown mode '{mode}'. Use: {', '.join(VALID_MODES)}",
+        }
 
     try:
         code, _ = _run(["rev-parse", "--is-inside-work-tree"], cwd, timeout=5)
@@ -119,10 +132,14 @@ def collect_working_diff(cwd: str, mode: str = "working",
     pathspec = ["--", *paths] if paths else []
     try:
         stat_code, stat_out = _run([*base_args, "--stat", *pathspec], cwd)
-        diff_code, diff_out = _run([*base_args, *pathspec], cwd, timeout=_GIT_TIMEOUT * 2)
+        diff_code, diff_out = _run(
+            [*base_args, *pathspec], cwd, timeout=_GIT_TIMEOUT * 2
+        )
         if _REFUSED in (stat_code, diff_code):
             return {"success": False, "error": _REFUSED_ERROR}
-        untracked = _untracked_files(cwd) if mode in ("working", "all") and not paths else []
+        untracked = (
+            _untracked_files(cwd) if mode in ("working", "all") and not paths else []
+        )
         untracked_diff = _untracked_diff(cwd, untracked) if untracked else ""
     except subprocess.TimeoutExpired:
         return {"success": False, "error": "git diff timed out."}

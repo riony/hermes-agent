@@ -70,7 +70,9 @@ def write_cpu_profile() -> None:
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         profiler.dump_stats(str(target))
-        with target.with_suffix(target.suffix + ".txt").open("w", encoding="utf-8") as fh:
+        with target.with_suffix(target.suffix + ".txt").open(
+            "w", encoding="utf-8"
+        ) as fh:
             pstats.Stats(profiler, stream=fh).sort_stats("cumulative").print_stats(80)
     except OSError:
         logger.exception("Failed to write CPU profile: %s", target)

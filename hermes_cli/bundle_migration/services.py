@@ -40,7 +40,9 @@ _WIN_VBS_TARGET_RE = re.compile(
 )
 _WIN_QUOTED_LAUNCHER_RE = re.compile(r'"([^"]+\.(?:vbs|cmd))"', re.IGNORECASE)
 _WIN_BARE_UNC_SLASH_RE = re.compile(r"^//[^/\s]+/[^/\r\n]+/")
-_WIN_LAUNCHER_PATH_RE = re.compile(r'"([^"]+\.(?:vbs|cmd))"|(\S+\.(?:vbs|cmd))', re.IGNORECASE)
+_WIN_LAUNCHER_PATH_RE = re.compile(
+    r'"([^"]+\.(?:vbs|cmd))"|(\S+\.(?:vbs|cmd))', re.IGNORECASE
+)
 
 
 def _profile_from_service_name(name: str, prefixes: tuple[str, ...]) -> str:
@@ -89,7 +91,9 @@ def _service_account_home(platform: str) -> Path:
         try:
             import pwd
 
-            return Path(pwd.getpwuid(os.getuid()).pw_dir)  # windows-footgun: ok — macOS-only launchd path
+            return Path(
+                pwd.getpwuid(os.getuid()).pw_dir
+            )  # windows-footgun: ok — macOS-only launchd path
         except (ImportError, KeyError, OSError, AttributeError):
             pass
     return Path(get_real_home())
@@ -113,8 +117,17 @@ def _windows_startup_dir() -> Path | None:
     """Resolve the Windows Startup folder matching ``gateway_windows._startup_dir``."""
     appdata = os.environ.get("APPDATA", "").strip()
     if appdata:
-        return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
-    userprofile = os.environ.get("USERPROFILE", "").strip() or os.environ.get("HOME", "").strip()
+        return (
+            Path(appdata)
+            / "Microsoft"
+            / "Windows"
+            / "Start Menu"
+            / "Programs"
+            / "Startup"
+        )
+    userprofile = (
+        os.environ.get("USERPROFILE", "").strip() or os.environ.get("HOME", "").strip()
+    )
     if userprofile:
         return (
             Path(userprofile)
@@ -137,7 +150,9 @@ def _read_windows_script_text(path: Path) -> str:
     return raw.decode("utf-8-sig")
 
 
-def _service_belongs_to_home(service_home: Path | None, hermes_home: Path, *, platform: str | None = None) -> bool:
+def _service_belongs_to_home(
+    service_home: Path | None, hermes_home: Path, *, platform: str | None = None
+) -> bool:
     """True only when a service targets *hermes_home* (or one of its live profiles)."""
     allowed = _allowed_home_keys(hermes_home)
     if service_home is not None:
@@ -166,9 +181,15 @@ def _check_pinned_owner(
     platform: str,
 ) -> tuple[Path, Path] | None:
     if pinned is not None:
-        return (service_path, pinned) if _norm_path_key(pinned) != expected_key else None
+        return (
+            (service_path, pinned) if _norm_path_key(pinned) != expected_key else None
+        )
     native_default = _native_default_home(platform)
-    return (service_path, native_default) if _norm_path_key(native_default) != expected_key else None
+    return (
+        (service_path, native_default)
+        if _norm_path_key(native_default) != expected_key
+        else None
+    )
 
 
 def _parse_windows_startup_target(text: str) -> str | None:
@@ -327,7 +348,9 @@ def _launcher_ref_from_task_xml(xml_text: str) -> str | None:
     return None
 
 
-def check_windows_task_ownership(task_name: str, expected_home: Path) -> tuple[Path, Path] | None:
+def check_windows_task_ownership(
+    task_name: str, expected_home: Path
+) -> tuple[Path, Path] | None:
     """Return ``(task_ref, foreign_home)`` if Scheduled Task *task_name* exists and does not belong to *expected_home*."""
     xml_text, unreadable = _query_windows_task_xml(task_name)
     if unreadable:
@@ -335,7 +358,9 @@ def check_windows_task_ownership(task_name: str, expected_home: Path) -> tuple[P
     if not xml_text:
         return None
     launcher_ref = _launcher_ref_from_task_xml(xml_text)
-    task_owner = _owner_from_windows_launcher_ref(launcher_ref) if launcher_ref else None
+    task_owner = (
+        _owner_from_windows_launcher_ref(launcher_ref) if launcher_ref else None
+    )
     if task_owner is None:
         return (Path(f"schtasks:{task_name}"), Path("<unknown-owner>"))
     if _norm_path_key(task_owner) != _norm_path_key(expected_home):
@@ -353,8 +378,14 @@ def _find_foreign_systemd_service(
         unit_dir = Path("/etc/systemd/system")
     else:
         xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-        unit_dir = (Path(xdg) if xdg else _service_account_home("linux") / ".config") / "systemd" / "user"
-    unit_path = unit_dir / (f"hermes-gateway-{suffix}.service" if suffix else "hermes-gateway.service")
+        unit_dir = (
+            (Path(xdg) if xdg else _service_account_home("linux") / ".config")
+            / "systemd"
+            / "user"
+        )
+    unit_path = unit_dir / (
+        f"hermes-gateway-{suffix}.service" if suffix else "hermes-gateway.service"
+    )
     if not (unit_path.exists() or unit_path.is_symlink()):
         return None
     try:
@@ -364,7 +395,9 @@ def _find_foreign_systemd_service(
     return _check_pinned_owner(unit_path, pinned, expected_key, platform="linux")
 
 
-def _find_foreign_launchd_service(suffix: str, *, expected_key: str) -> tuple[Path, Path] | None:
+def _find_foreign_launchd_service(
+    suffix: str, *, expected_key: str
+) -> tuple[Path, Path] | None:
     plist_path = (
         _service_account_home("darwin")
         / "Library"
@@ -408,7 +441,9 @@ def _find_foreign_windows_service(
         except (OSError, UnicodeError):
             return (script_path, Path("<unreadable>"))
         pinned = _owner_from_windows_script(text)
-        owner_conflict = _check_pinned_owner(script_path, pinned, expected_key, platform="win32")
+        owner_conflict = _check_pinned_owner(
+            script_path, pinned, expected_key, platform="win32"
+        )
         if owner_conflict is not None:
             return owner_conflict
     return None
@@ -422,16 +457,22 @@ def find_foreign_target_service(
     platform: str,
 ) -> tuple[Path, Path] | None:
     """Return ``(service_path, foreign_home)`` if the target gateway unit/plist/task belongs to another home."""
-    expected_home = home if (not profile or profile == "default") else (home / "profiles" / profile)
+    expected_home = (
+        home if (not profile or profile == "default") else (home / "profiles" / profile)
+    )
     expected_key = _norm_path_key(expected_home)
     suffix = _target_service_suffix(expected_home, profile, platform=platform)
 
     if platform == "linux":
-        return _find_foreign_systemd_service(suffix, system=system, expected_key=expected_key)
+        return _find_foreign_systemd_service(
+            suffix, system=system, expected_key=expected_key
+        )
     if platform == "darwin":
         return _find_foreign_launchd_service(suffix, expected_key=expected_key)
     if platform == "win32":
-        return _find_foreign_windows_service(suffix, expected_home=expected_home, expected_key=expected_key)
+        return _find_foreign_windows_service(
+            suffix, expected_home=expected_home, expected_key=expected_key
+        )
     return None
 
 
@@ -476,7 +517,9 @@ def _parse_launchd_hermes_home(data: dict) -> Path | None:
     return None
 
 
-def _parse_windows_script_hermes_home(text: str, default_home: Path | None = None) -> Path | None:
+def _parse_windows_script_hermes_home(
+    text: str, default_home: Path | None = None
+) -> Path | None:
     for pattern in (_WIN_SET_ENV_RE, _WIN_VBS_ENV_RE):
         match = pattern.search(text)
         if match and match.group(1).strip():
@@ -492,7 +535,9 @@ def _dangling_source_root_from_text(text: str, hermes_home: Path) -> Path | None
     if extracted is not None:
         return extracted if not extracted.is_dir() else None
     default_root = hermes_home / "hermes-agent"
-    if not default_root.exists() and _text_references_source(text, default_root, hermes_home):
+    if not default_root.exists() and _text_references_source(
+        text, default_root, hermes_home
+    ):
         return default_root
     return None
 
@@ -525,7 +570,9 @@ def discover_source_services(
     platform: str | None = None,
 ) -> list[SourceServiceRef]:
     """List installed gateway/dashboard services belonging to *hermes_home* that execute from *source_root*."""
-    owned, _ = discover_source_services_with_foreign(source_root, hermes_home, platform=platform)
+    owned, _ = discover_source_services_with_foreign(
+        source_root, hermes_home, platform=platform
+    )
     return owned
 
 
@@ -554,8 +601,15 @@ def _discover_systemd_services(
     source_root: Path | None,
 ) -> tuple[list[SourceServiceRef], bool]:
     xdg_cfg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    user_dir = Path(xdg_cfg) / "systemd" / "user" if xdg_cfg else Path.home() / ".config" / "systemd" / "user"
-    roots = (("systemd_user", user_dir), ("systemd_system", Path("/etc/systemd/system")))
+    user_dir = (
+        Path(xdg_cfg) / "systemd" / "user"
+        if xdg_cfg
+        else Path.home() / ".config" / "systemd" / "user"
+    )
+    roots = (
+        ("systemd_user", user_dir),
+        ("systemd_system", Path("/etc/systemd/system")),
+    )
     found: list[SourceServiceRef] = []
     has_foreign = False
     for kind, unit_dir in roots:
@@ -572,7 +626,9 @@ def _discover_systemd_services(
                 continue
             dangling_root: Path | None = None
             if source_root is not None:
-                matches = _text_references_source(text, source_root, hermes_home, platform="linux")
+                matches = _text_references_source(
+                    text, source_root, hermes_home, platform="linux"
+                )
             else:
                 dangling_root = _dangling_source_root_from_text(text, hermes_home)
                 matches = dangling_root is not None
@@ -582,7 +638,9 @@ def _discover_systemd_services(
             if not _service_belongs_to_home(service_home, hermes_home):
                 has_foreign = True
                 continue
-            profile = _resolve_service_profile(service_home, hermes_home, unit_path.name, ("hermes-gateway",))
+            profile = _resolve_service_profile(
+                service_home, hermes_home, unit_path.name, ("hermes-gateway",)
+            )
             found.append(
                 SourceServiceRef(
                     kind=kind,  # type: ignore[arg-type]
@@ -590,7 +648,9 @@ def _discover_systemd_services(
                     identifier=unit_path.stem,
                     path=str(unit_path),
                     hermes_home=str(service_home) if service_home is not None else None,
-                    source_root=str(dangling_root) if dangling_root is not None else None,
+                    source_root=str(dangling_root)
+                    if dangling_root is not None
+                    else None,
                 )
             )
     return found, has_foreign
@@ -649,7 +709,9 @@ def _expand_shell_c_command(cmd_str: str, pos_args: list[str]) -> list[str]:
         if bare is not None:
             if not argv and bare == "exec":
                 continue
-            if bare in _SHELL_REDIRECT_TOKENS or bare.startswith((">", "1>", "2>", "&>")):
+            if bare in _SHELL_REDIRECT_TOKENS or bare.startswith(
+                (">", "1>", "2>", "&>")
+            ):
                 break
             argv.append(bare)
         elif single is not None:
@@ -695,20 +757,29 @@ def _extract_launchd_command(raw_args: list[str]) -> tuple[list[str], str]:
     return args, shlex.join(args)
 
 
-def _dangling_source_root_from_argv(argv: list[str], hermes_home: Path, *, platform: str) -> Path | None:
+def _dangling_source_root_from_argv(
+    argv: list[str], hermes_home: Path, *, platform: str
+) -> Path | None:
     if not argv or any(_is_bundle_path_text(arg) for arg in argv):
         return None
     extracted = _extract_source_root_from_argv(argv, hermes_home)
     if extracted is not None:
         return extracted if not extracted.is_dir() else None
     default_root = hermes_home / "hermes-agent"
-    if not default_root.exists() and _argv_references_source(argv, default_root, hermes_home, platform=platform):
+    if not default_root.exists() and _argv_references_source(
+        argv, default_root, hermes_home, platform=platform
+    ):
         return default_root
     return None
 
 
-def _is_dangling_source_argv(argv: list[str], hermes_home: Path, *, platform: str) -> bool:
-    return _dangling_source_root_from_argv(argv, hermes_home, platform=platform) is not None
+def _is_dangling_source_argv(
+    argv: list[str], hermes_home: Path, *, platform: str
+) -> bool:
+    return (
+        _dangling_source_root_from_argv(argv, hermes_home, platform=platform)
+        is not None
+    )
 
 
 def _discover_launchd_services(
@@ -740,9 +811,13 @@ def _discover_launchd_services(
         cmd_argv, cmd_text = _extract_launchd_command([str(a) for a in args])
         dangling_root: Path | None = None
         if source_root is not None:
-            matches = _argv_references_source(cmd_argv, source_root, hermes_home, platform="darwin")
+            matches = _argv_references_source(
+                cmd_argv, source_root, hermes_home, platform="darwin"
+            )
         else:
-            dangling_root = _dangling_source_root_from_argv(cmd_argv, hermes_home, platform="darwin")
+            dangling_root = _dangling_source_root_from_argv(
+                cmd_argv, hermes_home, platform="darwin"
+            )
             matches = dangling_root is not None
         if not matches:
             continue
@@ -750,10 +825,15 @@ def _discover_launchd_services(
         if not _service_belongs_to_home(service_home, hermes_home):
             has_foreign = True
             continue
-        is_gateway = label.startswith(("ai.hermes.gateway", "io.nousresearch.hermes-agent.gateway"))
+        is_gateway = label.startswith(
+            ("ai.hermes.gateway", "io.nousresearch.hermes-agent.gateway")
+        )
         if is_gateway:
             profile = _resolve_service_profile(
-                service_home, hermes_home, label, ("ai.hermes.gateway", "io.nousresearch.hermes-agent.gateway")
+                service_home,
+                hermes_home,
+                label,
+                ("ai.hermes.gateway", "io.nousresearch.hermes-agent.gateway"),
             )
             found.append(
                 SourceServiceRef(
@@ -762,10 +842,14 @@ def _discover_launchd_services(
                     identifier=label,
                     path=str(plist_path),
                     hermes_home=str(service_home) if service_home is not None else None,
-                    source_root=str(dangling_root) if dangling_root is not None else None,
+                    source_root=str(dangling_root)
+                    if dangling_root is not None
+                    else None,
                 )
             )
-        elif "hermes" in label.lower() and ("dashboard" in cmd_text or "serve" in cmd_text):
+        elif "hermes" in label.lower() and (
+            "dashboard" in cmd_text or "serve" in cmd_text
+        ):
             found.append(
                 SourceServiceRef(
                     kind="launchd_dashboard",
@@ -773,7 +857,9 @@ def _discover_launchd_services(
                     identifier=label,
                     path=str(plist_path),
                     hermes_home=str(service_home) if service_home is not None else None,
-                    source_root=str(dangling_root) if dangling_root is not None else None,
+                    source_root=str(dangling_root)
+                    if dangling_root is not None
+                    else None,
                 )
             )
     return found, has_foreign
@@ -814,14 +900,18 @@ def _discover_windows_services(
                 continue
             dangling_root: Path | None = None
             if source_root is not None:
-                matches = _text_references_source(text, source_root, hermes_home, platform="win32")
+                matches = _text_references_source(
+                    text, source_root, hermes_home, platform="win32"
+                )
             else:
                 dangling_root = _dangling_source_root_from_text(text, hermes_home)
                 matches = dangling_root is not None
             if not matches:
                 continue
             service_home = _parse_windows_script_hermes_home(text, default_home=home)
-            if not _service_belongs_to_home(service_home, hermes_home, platform="win32"):
+            if not _service_belongs_to_home(
+                service_home, hermes_home, platform="win32"
+            ):
                 has_foreign = True
                 continue
             task_name = script.stem
@@ -834,8 +924,12 @@ def _discover_windows_services(
                         profile=profile,
                         identifier=task_name,
                         path=str(script),
-                        hermes_home=str(service_home) if service_home is not None else None,
-                        source_root=str(dangling_root) if dangling_root is not None else None,
+                        hermes_home=str(service_home)
+                        if service_home is not None
+                        else None,
+                        source_root=str(dangling_root)
+                        if dangling_root is not None
+                        else None,
                     )
                 )
     startup_dir = _windows_startup_dir()
@@ -848,17 +942,25 @@ def _discover_windows_services(
             effective_text = _windows_startup_effective_text(text)
             dangling_startup_root: Path | None = None
             if source_root is not None:
-                matches = _text_references_source(effective_text, source_root, hermes_home, platform="win32")
+                matches = _text_references_source(
+                    effective_text, source_root, hermes_home, platform="win32"
+                )
             else:
-                dangling_startup_root = _dangling_source_root_from_text(effective_text, hermes_home)
+                dangling_startup_root = _dangling_source_root_from_text(
+                    effective_text, hermes_home
+                )
                 matches = dangling_startup_root is not None
             if not matches:
                 continue
             service_home = _owner_from_windows_script(text)
-            if not _service_belongs_to_home(service_home, hermes_home, platform="win32"):
+            if not _service_belongs_to_home(
+                service_home, hermes_home, platform="win32"
+            ):
                 has_foreign = True
                 continue
-            profile = _resolve_service_profile(service_home, hermes_home, entry.name, ("Hermes_Gateway",))
+            profile = _resolve_service_profile(
+                service_home, hermes_home, entry.name, ("Hermes_Gateway",)
+            )
             found.append(
                 SourceServiceRef(
                     kind="windows_startup",
@@ -866,7 +968,9 @@ def _discover_windows_services(
                     identifier=entry.stem,
                     path=str(entry),
                     hermes_home=str(service_home) if service_home is not None else None,
-                    source_root=str(dangling_startup_root) if dangling_startup_root is not None else None,
+                    source_root=str(dangling_startup_root)
+                    if dangling_startup_root is not None
+                    else None,
                 )
             )
     return found, has_foreign

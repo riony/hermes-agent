@@ -17,9 +17,13 @@ def process_catalog_identity(provider: str) -> tuple[Any | None, list[str]]:
     profile = get_provider_profile(provider)
     if profile is None or profile.auth_type != "external_process":
         return None, []
-    parts = [f"{ev}={os.environ.get(ev, '')}"
-             for ev in (*profile.process_command_env_vars, profile.process_args_env_var) if ev]
+    parts = [
+        f"{ev}={os.environ.get(ev, '')}"
+        for ev in (*profile.process_command_env_vars, profile.process_args_env_var)
+        if ev
+    ]
     from hermes_cli.auth_external_process import external_process_command_and_path
+
     _, binary = external_process_command_and_path(profile)
     parts.append(f"binary={os.path.realpath(binary) if binary else ''}")
     return profile, parts

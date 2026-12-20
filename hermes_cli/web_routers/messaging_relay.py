@@ -14,7 +14,9 @@ from fastapi import APIRouter, HTTPException
 router = APIRouter()
 
 # Connector answers that mean "the instance is not ready yet" rather than "this cannot work".
-_NOT_READY = frozenset({"relay_not_provisioned", "connector_unreachable", "connector_unavailable"})
+_NOT_READY = frozenset(
+    {"relay_not_provisioned", "connector_unreachable", "connector_unavailable"}
+)
 
 
 def _ask_gateway(params: dict[str, Any]) -> dict[str, Any]:
@@ -22,18 +24,28 @@ def _ask_gateway(params: dict[str, Any]) -> dict[str, Any]:
     from gateway.relay.link import CONTROL_TIMEOUT_S
     from hermes_constants import get_process_hermes_home
 
-    answer = query_gateway_control(get_process_hermes_home(), "relay-link", params=params,
-                                   timeout=CONTROL_TIMEOUT_S)
+    answer = query_gateway_control(
+        get_process_hermes_home(),
+        "relay-link",
+        params=params,
+        timeout=CONTROL_TIMEOUT_S,
+    )
     if answer is None:
-        raise HTTPException(status_code=503, detail={
-            # No answer covers a stopped gateway, one too old for the verb, and a timeout alike.
-            "code": "gateway_not_answering",
-            "message": "The gateway did not answer. Make sure it is running and up to date: it holds the "
-                       "Team Gateway connection."})
+        raise HTTPException(
+            status_code=503,
+            detail={
+                # No answer covers a stopped gateway, one too old for the verb, and a timeout alike.
+                "code": "gateway_not_answering",
+                "message": "The gateway did not answer. Make sure it is running and up to date: it holds the "
+                "Team Gateway connection.",
+            },
+        )
     if not answer.get("ok"):
         code = str(answer.get("error") or "connector_refused")
-        raise HTTPException(status_code=503 if code in _NOT_READY else 409,
-                            detail={"code": code, "message": answer.get("message") or code})
+        raise HTTPException(
+            status_code=503 if code in _NOT_READY else 409,
+            detail={"code": code, "message": answer.get("message") or code},
+        )
     return {k: v for k, v in answer.items() if k != "ok"}
 
 
@@ -60,4 +72,6 @@ async def get_relay_link_state(code: str):
 
 @router.delete("/api/messaging/relay/{platform}/accounts/{platform_user_id}")
 async def unlink_relay_account(platform: str, platform_user_id: str):
-    return await _call({"action": "unlink", "platform": platform, "platform_user_id": platform_user_id})
+    return await _call(
+        {"action": "unlink", "platform": platform, "platform_user_id": platform_user_id}
+    )

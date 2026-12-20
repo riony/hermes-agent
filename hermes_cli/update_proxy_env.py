@@ -15,6 +15,7 @@ this runs, so a marked key holding the value a dotenv load published is the
 user's own setting (same value as the Desktop's or not) and is kept. The Desktop
 and the hand-off scripts never load ``.env``, so their envs never hit that case.
 """
+
 from __future__ import annotations
 
 import os
@@ -22,7 +23,14 @@ from typing import MutableMapping
 
 MARKER = "HERMES_UPDATE_SYSTEM_PROXY"
 SAVED_PREFIX = "HERMES_UPDATE_USER_"
-_ADDED_KEYS = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")
+_ADDED_KEYS = (
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "NO_PROXY",
+    "no_proxy",
+)
 _NO_PROXY_KEYS = ("NO_PROXY", "no_proxy")
 
 
@@ -61,19 +69,38 @@ def prefer_dotenv_proxy_env(environ: MutableMapping[str, str] | None = None) -> 
     env = os.environ if environ is None else environ
     if MARKER not in env:
         return
-    if any(dotenv_published_values(name) for name in ("https_proxy", "http_proxy", "all_proxy")):
+    if any(
+        dotenv_published_values(name)
+        for name in ("https_proxy", "http_proxy", "all_proxy")
+    ):
         restore_user_proxy_env(env)
         return
     published = dotenv_published_values("no_proxy")
-    users = next((env[key] for key in env if key.lower() == "no_proxy" and env[key] in published), None)
+    users = next(
+        (
+            env[key]
+            for key in env
+            if key.lower() == "no_proxy" and env[key] in published
+        ),
+        None,
+    )
     if users is None:
         return
     if "*" in no_proxy_entries(users):
         restore_user_proxy_env(env)
         return
-    own = {e for key in _NO_PROXY_KEYS for e in no_proxy_entries(env.get(SAVED_PREFIX + key, ""))}
-    added = [e for key in _NO_PROXY_KEYS if env.get(key, users) != users
-             for e in no_proxy_entries(env[key]) if e not in own]
+    own = {
+        e
+        for key in _NO_PROXY_KEYS
+        for e in no_proxy_entries(env.get(SAVED_PREFIX + key, ""))
+    }
+    added = [
+        e
+        for key in _NO_PROXY_KEYS
+        if env.get(key, users) != users
+        for e in no_proxy_entries(env[key])
+        if e not in own
+    ]
     merged = ",".join(dict.fromkeys([*no_proxy_entries(users), *added]))
     for key in _NO_PROXY_KEYS:
         if key in env:

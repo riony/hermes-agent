@@ -29,7 +29,10 @@ _C0_AND_DEL = re.compile(r"[\x00-\x1f\x7f]")
 _WARP_PROTOCOL_VERSION = 1
 # Last Warp release per channel that set WARP_CLI_AGENT_PROTOCOL_VERSION but could not render
 # structured payloads (Warp's should-use-structured.sh). Bash compares lexicographically; so do we.
-_WARP_LAST_BROKEN = {"stable": "v0.2026.03.25.08.24.stable_05", "preview": "v0.2026.03.25.08.24.preview_05"}
+_WARP_LAST_BROKEN = {
+    "stable": "v0.2026.03.25.08.24.stable_05",
+    "preview": "v0.2026.03.25.08.24.preview_05",
+}
 _PROGRAM_STATES = frozenset({"idle", "working", "done", "blocked", "error"})
 _PROGRAM_KINDS = frozenset({"permission", "question", "auth"})
 _PROGRAM_MESSAGE_LIMIT = 2048
@@ -126,26 +129,42 @@ def _is_valid_osc7577_abs_path(path: str) -> bool:
     version (3.12 accepts a rooted path with no drive)."""
     if not isinstance(path, str) or not path or _OSC7577_CONTROLS_RE.search(path):
         return False
-    return path.startswith(("/", "\\\\")) or _OSC7577_WIN_DRIVE_RE.match(path) is not None
+    return (
+        path.startswith(("/", "\\\\")) or _OSC7577_WIN_DRIVE_RE.match(path) is not None
+    )
 
 
 def _is_valid_osc7577_argv0(arg: str) -> bool:
     """True when *arg* satisfies OSC 7577 ``argv[0]`` rules (absolute path or bare command)."""
     if not isinstance(arg, str) or not arg or _OSC7577_CONTROLS_RE.search(arg):
         return False
-    return _is_valid_osc7577_abs_path(arg) or ("/" not in arg and "\\" not in arg and not arg.startswith("-"))
+    return _is_valid_osc7577_abs_path(arg) or (
+        "/" not in arg and "\\" not in arg and not arg.startswith("-")
+    )
 
 
-def _resolve_osc7577_params(token: str | None, pid: int | None, now: int | None) -> tuple[str, int, int]:
+def _resolve_osc7577_params(
+    token: str | None, pid: int | None, now: int | None
+) -> tuple[str, int, int]:
     """Validate common OSC 7577 header fields (`token`, `pid`, `time`)."""
     resolved_token = osc7577_token() if token is None else token
-    if not isinstance(resolved_token, str) or not _OSC7577_TOKEN_RE.fullmatch(resolved_token):
+    if not isinstance(resolved_token, str) or not _OSC7577_TOKEN_RE.fullmatch(
+        resolved_token
+    ):
         raise ValueError("missing or invalid OSC7577_TOKEN")
     resolved_pid = os.getpid() if pid is None else pid
     resolved_time = int(time.time()) if now is None else now
-    if isinstance(resolved_pid, bool) or not isinstance(resolved_pid, int) or resolved_pid < 1:
+    if (
+        isinstance(resolved_pid, bool)
+        or not isinstance(resolved_pid, int)
+        or resolved_pid < 1
+    ):
         raise ValueError("invalid OSC 7577 pid")
-    if isinstance(resolved_time, bool) or not isinstance(resolved_time, int) or resolved_time < 1:
+    if (
+        isinstance(resolved_time, bool)
+        or not isinstance(resolved_time, int)
+        or resolved_time < 1
+    ):
         raise ValueError("invalid OSC 7577 time")
     return resolved_token, resolved_pid, resolved_time
 
@@ -168,21 +187,29 @@ def program_resume_sequence(
     cwd: str | None = None,
 ) -> str:
     """Encode an authenticated OSC 7577 Program Resume report (``argv`` form)."""
-    resolved_token, resolved_pid, resolved_time = _resolve_osc7577_params(token, pid, now)
+    resolved_token, resolved_pid, resolved_time = _resolve_osc7577_params(
+        token, pid, now
+    )
     if isinstance(argv, (str, bytes)) or not isinstance(argv, Sequence):
         raise ValueError("argv must be a sequence of strings")
     if not 1 <= len(argv) <= _OSC7577_MAX_ARGV:
         raise ValueError("OSC 7577 argv must contain between 1 and 64 elements")
     for idx, arg in enumerate(argv):
         if not isinstance(arg, str) or _OSC7577_CONTROLS_RE.search(arg):
-            raise ValueError("OSC 7577 argv element contains unsupported control characters")
+            raise ValueError(
+                "OSC 7577 argv element contains unsupported control characters"
+            )
         if idx == 0 and not _is_valid_osc7577_argv0(arg):
-            raise ValueError("OSC 7577 argv[0] must be an absolute path or bare command name")
+            raise ValueError(
+                "OSC 7577 argv[0] must be an absolute path or bare command name"
+            )
     argv_b64 = ",".join(b64encode(arg.encode("utf-8")).decode("ascii") for arg in argv)
     body = f"pid={resolved_pid}:time={resolved_time}:argv={argv_b64}"
     if cwd is not None:
         if not _is_valid_osc7577_abs_path(cwd):
-            raise ValueError("OSC 7577 cwd must be an absolute path without control characters")
+            raise ValueError(
+                "OSC 7577 cwd must be an absolute path without control characters"
+            )
         cwd_b64 = b64encode(cwd.encode("utf-8")).decode("ascii")
         body = f"{body}:cwd={cwd_b64}"
     return _finalize_osc7577(body, resolved_token)
@@ -195,7 +222,9 @@ def program_resume_clear_sequence(
     now: int | None = None,
 ) -> str:
     """Encode an authenticated OSC 7577 ``clear=1`` report removing the record of owner *pid* (default: this process)."""
-    resolved_token, resolved_pid, resolved_time = _resolve_osc7577_params(token, pid, now)
+    resolved_token, resolved_pid, resolved_time = _resolve_osc7577_params(
+        token, pid, now
+    )
     body = f"pid={resolved_pid}:time={resolved_time}:clear=1"
     return _finalize_osc7577(body, resolved_token)
 
@@ -204,9 +233,16 @@ def warp_supported(env=None) -> bool:
     """True when running in a Warp build that can render OSC 777 agent payloads."""
     env = os.environ if env is None else env
     client = env.get("WARP_CLIENT_VERSION", "")
-    if env.get("TERM_PROGRAM") != "WarpTerminal" or not env.get("WARP_CLI_AGENT_PROTOCOL_VERSION") or not client:
+    if (
+        env.get("TERM_PROGRAM") != "WarpTerminal"
+        or not env.get("WARP_CLI_AGENT_PROTOCOL_VERSION")
+        or not client
+    ):
         return False
-    return not any(channel in client and client <= last_broken for channel, last_broken in _WARP_LAST_BROKEN.items())
+    return not any(
+        channel in client and client <= last_broken
+        for channel, last_broken in _WARP_LAST_BROKEN.items()
+    )
 
 
 def warp_osc777(event: str, detail: str, session_id: str = "") -> str:
@@ -216,13 +252,21 @@ def warp_osc777(event: str, detail: str, session_id: str = "") -> str:
     except ValueError:
         advertised = 1
     cwd = os.getcwd()
-    payload = {"v": min(advertised, _WARP_PROTOCOL_VERSION), "agent": "hermes", "event": event,
-               "session_id": session_id, "cwd": cwd, "project": os.path.basename(cwd)}
+    payload = {
+        "v": min(advertised, _WARP_PROTOCOL_VERSION),
+        "agent": "hermes",
+        "event": event,
+        "session_id": session_id,
+        "cwd": cwd,
+        "project": os.path.basename(cwd),
+    }
     payload["summary" if event == "permission_request" else "response"] = detail[:200]
     return f"\x1b]777;notify;warp://cli-agent;{json.dumps(payload, separators=(',', ':'))}\x07"
 
 
-def notification_sequence(context: str, *, prompt: bool, session_id: str = "", detail: str = "") -> str:
+def notification_sequence(
+    context: str, *, prompt: bool, session_id: str = "", detail: str = ""
+) -> str:
     """OSC 9 (plus Warp OSC 777 when supported) for a blocking prompt or turn end."""
     seq = osc9(f"Hermes: {context}")
     if warp_supported():

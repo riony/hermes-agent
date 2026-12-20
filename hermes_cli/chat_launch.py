@@ -17,6 +17,7 @@ def hermes_command(args=()) -> list[str]:
     start without a shell."""
     from hermes_cli._launchers import installation_command, runtime_command
     from hermes_cli.main import PROJECT_ROOT
+
     command = installation_command(PROJECT_ROOT, args)
     launcher = Path(command[0])
     if os.name != "nt" or launcher.name != "hermes":
@@ -24,7 +25,11 @@ def hermes_command(args=()) -> list[str]:
     # Windows publishes ``hermes.exe``, or ``hermes.cmd`` when it could not make one. Neither is
     # the extensionless path, and a batch file is not startable without a shell.
     exe = launcher.with_name("hermes.exe")
-    return [str(exe), *command[1:]] if exe.is_file() else runtime_command(PROJECT_ROOT, args)
+    return (
+        [str(exe), *command[1:]]
+        if exe.is_file()
+        else runtime_command(PROJECT_ROOT, args)
+    )
 
 
 # A canonical local session is keyed ``local-`` + 64 hex; main's epilogue printed 22-char stored ids.
@@ -38,8 +43,13 @@ def _short_resume_id(persistence, session_id: str) -> str:
         return session_id
     short = session_id[:_SHORT_RESUME_LEN]
     from persistence.core.errors import STORE_FAILURES
+
     try:
-        return short if persistence.sessions.resolve_id(short) == session_id else session_id
+        return (
+            short
+            if persistence.sessions.resolve_id(short) == session_id
+            else session_id
+        )
     except STORE_FAILURES:  # an unreadable store prints the whole id
         return session_id
 
@@ -51,7 +61,11 @@ def _branch_lineage(persistence, session) -> list:
     rows, seen = [session], {session.session_id}
     while True:
         parent_id = rows[-1].model_config.get("_branched_from")
-        parent = persistence.sessions.get(parent_id) if parent_id and parent_id not in seen else None
+        parent = (
+            persistence.sessions.get(parent_id)
+            if parent_id and parent_id not in seen
+            else None
+        )
         if not parent:
             break
         seen.add(parent_id)
@@ -62,14 +76,19 @@ def _branch_lineage(persistence, session) -> list:
 def _print_resume_commands(command, resume_id, title, profile_flag, unsaved):
     if unsaved:
         from storage_user_copy import unsaved_exit_notice
+
         print(f"\n{unsaved_exit_notice(unsaved)}")
         return
-    print(f"\n{t('cli.session.exit_resume_hint')}\n  {command} --resume {resume_id}{profile_flag}")
+    print(
+        f"\n{t('cli.session.exit_resume_hint')}\n  {command} --resume {resume_id}{profile_flag}"
+    )
     if title:
         print(f'  {command} -c "{title}"{profile_flag}')
 
 
-def print_exit_summary(session_id: str, *, command: str, unsaved: str | None = None) -> None:
+def print_exit_summary(
+    session_id: str, *, command: str, unsaved: str | None = None
+) -> None:
     """Print the lines a chat launcher shows after its client exits: how to resume the session
     with *command* (for example ``hermes --tui``), its id, title, message count and tokens. Prints
     nothing when the profile's store has no such session or the session has no messages. *unsaved*
@@ -77,6 +96,7 @@ def print_exit_summary(session_id: str, *, command: str, unsaved: str | None = N
     try:
         from persistence_assembly import open_persistence_reader
         from hermes_cli.config import get_hermes_home
+
         with open_persistence_reader(get_hermes_home()) as persistence:
             session = persistence.sessions.get(session_id)
             if not session:
@@ -87,7 +107,10 @@ def print_exit_summary(session_id: str, *, command: str, unsaved: str | None = N
             message_count = int(session.message_count or 0)
             if message_count == 0:
                 return  # No real conversation — don't show resume info
-            tokens = {k: 0 for k in ("input", "output", "cache_read", "cache_write", "reasoning")}
+            tokens = {
+                k: 0
+                for k in ("input", "output", "cache_read", "cache_write", "reasoning")
+            }
             for row in _branch_lineage(persistence, session):
                 for k in tokens:
                     tokens[k] += int(getattr(row, f"{k}_tokens") or 0)
@@ -96,8 +119,11 @@ def print_exit_summary(session_id: str, *, command: str, unsaved: str | None = N
 
     # Sessions live under the profile's HERMES_HOME — mirror cli_session_mixin::_print_exit_summary.
     from hermes_cli.profiles import get_active_profile_name
+
     active_profile = get_active_profile_name()
-    profile_flag = "" if active_profile in ("default", "custom") else f" -p {active_profile}"
+    profile_flag = (
+        "" if active_profile in ("default", "custom") else f" -p {active_profile}"
+    )
     _print_resume_commands(command, resume_id, title, profile_flag, unsaved)
     print(f"\nSession:        {resume_id}")
     if title:

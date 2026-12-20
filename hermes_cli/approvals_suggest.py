@@ -44,56 +44,112 @@ from typing import Iterable, Iterator, Optional
 # and `/opt/homebrew/bin` on Apple Silicon. A fixed list holds after the scan; an ownership check at suggest
 # time would not bind what the directory becomes later.
 _SYSTEM_BIN_DIRS = ("/usr/bin", "/bin", "/usr/sbin", "/sbin", "/snap/bin")
-_SYSTEM_BIN_PREFIX = "(?:" + "|".join(re.escape(d + "/") for d in _SYSTEM_BIN_DIRS) + ")?"
+_SYSTEM_BIN_PREFIX = (
+    "(?:" + "|".join(re.escape(d + "/") for d in _SYSTEM_BIN_DIRS) + ")?"
+)
 _PROPOSABLE_CLASSES: dict[str, re.Pattern] = {
     "docker restart/stop/kill (container lifecycle)": re.compile(
-        _SYSTEM_BIN_PREFIX + r"docker (?:restart|stop|kill) \*"),
+        _SYSTEM_BIN_PREFIX + r"docker (?:restart|stop|kill) \*"
+    ),
 }
 
 # Defence in depth over the list above: descriptions matching ANY of these are never proposed even if
 # someone adds them to it (matched case-insensitively).
 _UNSAFE_CLASS_PATTERNS = [
     # deletion / destruction: recursive delete, find -delete, xargs rm, git reset --hard, mkfs, dd
-    r"delete", r"\brm\b", r"destro", r"wipe", r"format", r"\bdisk\b", r"block device", r"\bdd\b",
+    r"delete",
+    r"\brm\b",
+    r"destro",
+    r"wipe",
+    r"format",
+    r"\bdisk\b",
+    r"block device",
+    r"\bdd\b",
     # process / host: fork bomb, force/regex/all kills, self-termination, shutdown
-    r"fork bomb", r"kill (?:all )?process", r"kill all", r"self-termination", r"shutdown", r"reboot",
+    r"fork bomb",
+    r"kill (?:all )?process",
+    r"kill all",
+    r"self-termination",
+    r"shutdown",
+    r"reboot",
     # privilege / credentials / system files
-    r"\bsudo\b", r"privilege", r"credential", r"\bssh\b", r"shell.rc", r"system config", r"system file",
+    r"\bsudo\b",
+    r"privilege",
+    r"credential",
+    r"\bssh\b",
+    r"shell.rc",
+    r"system config",
+    r"system file",
     # data & permissions: SQL DROP/TRUNCATE/DELETE-without-WHERE, chown/chmod, world-writable, overwrite
-    r"\bsql\b", r"\bchown\b", r"\bchmod\b", r"writable", r"overwrite", r"in-place edit",
+    r"\bsql\b",
+    r"\bchown\b",
+    r"\bchmod\b",
+    r"writable",
+    r"overwrite",
+    r"in-place edit",
     # Windows registry writes outlive the session that approved them (reg add, setx, Set-ItemProperty)
     r"registry",
     # remote/obfuscated execution: pipe-to-shell, encoded PowerShell, heredoc, substitutions
-    r"pipe", r"obfuscation", r"remote content", r"remote script", r"heredoc", r"encoded",
-    r"command substitution", r"process substitution",
+    r"pipe",
+    r"obfuscation",
+    r"remote content",
+    r"remote script",
+    r"heredoc",
+    r"encoded",
+    r"command substitution",
+    r"process substitution",
     # a command the scanners could not read to the end: approved one run at a time, never remembered
-    r"hardline", r"too complex to scan",
+    r"hardline",
+    r"too complex to scan",
 ]
 _UNSAFE_CLASS_RE = re.compile("|".join(_UNSAFE_CLASS_PATTERNS), re.IGNORECASE)
 
 # Root binaries that must never anchor a proposed command glob, even if the class survived the
 # description filter. Prefix match for the mkfs family.
 _UNSAFE_ROOT_BINARIES = {
-    "rm", "rmdir", "unlink", "shred", "dd", "fdisk", "parted", "wipefs",
-    "sudo", "doas", "su", "chmod", "chown", "chgrp",
-    "kill", "killall", "pkill",
-    "halt", "shutdown", "reboot", "poweroff", "init",
-    "del", "format", "truncate", "mkswap",
+    "rm",
+    "rmdir",
+    "unlink",
+    "shred",
+    "dd",
+    "fdisk",
+    "parted",
+    "wipefs",
+    "sudo",
+    "doas",
+    "su",
+    "chmod",
+    "chown",
+    "chgrp",
+    "kill",
+    "killall",
+    "pkill",
+    "halt",
+    "shutdown",
+    "reboot",
+    "poweroff",
+    "init",
+    "del",
+    "format",
+    "truncate",
+    "mkswap",
 }
 _UNSAFE_ROOT_PREFIXES = ("mkfs",)
 
 # The note tools/terminal_tool.py records under the result's "approval" key on a command a person
 # approved at the prompt.
 _USER_APPROVED_NOTE = re.compile(
-    r"Command required approval \(.*\) and was approved by the user(?:, then interrupted)?\.", re.DOTALL)
+    r"Command required approval \(.*\) and was approved by the user(?:, then interrupted)?\.",
+    re.DOTALL,
+)
 
 
 @dataclass
 class Proposal:
     """One ranked allowlist proposal."""
 
-    pattern: str            # command glob ("docker restart *")
-    kind: str               # always "glob"; kept in the JSON output for its consumers
+    pattern: str  # command glob ("docker restart *")
+    kind: str  # always "glob"; kept in the JSON output for its consumers
     count: int = 0
     classes: set = field(default_factory=set)
     examples: list = field(default_factory=list)
@@ -110,6 +166,7 @@ class Proposal:
 # Scan: session DB -> (command, class description) records
 # ---------------------------------------------------------------------------
 
+
 def _store_target(db_path: Optional[Path] = None) -> Optional[Path]:
     """What a scan reads: the ``db_path`` file when one is given, else the current profile's folder, which names
     its store; None when that store does not exist."""
@@ -117,6 +174,7 @@ def _store_target(db_path: Optional[Path] = None) -> Optional[Path]:
         return Path(db_path) if Path(db_path).exists() else None
     from hermes_constants import get_hermes_home
     from persistence_assembly import profile_scope, store_exists
+
     scope = profile_scope(home=get_hermes_home())
     return scope.profile_dir if store_exists(scope) else None
 
@@ -127,6 +185,7 @@ def _shown_store(db_path: Optional[Path] = None) -> Path:
         return Path(db_path)
     from hermes_constants import get_hermes_home
     from persistence_assembly import profile_scope, store_location
+
     scope = profile_scope(home=get_hermes_home())
     return store_location(scope) or scope.profile_dir
 
@@ -141,7 +200,9 @@ def _json_or_none(raw):
 def _bare_call_id(tool_call_id) -> str:
     """The call-id half of a legacy Responses ``call_…|fc_…`` id: results are stored under it
     (``make_tool_result_message``), so calls and results must be compared on it."""
-    return tool_call_id.split("|", 1)[0].strip() if isinstance(tool_call_id, str) else ""
+    return (
+        tool_call_id.split("|", 1)[0].strip() if isinstance(tool_call_id, str) else ""
+    )
 
 
 def _iter_terminal_calls(messages, since_ts: float) -> Iterator[tuple[str, str, str]]:
@@ -153,7 +214,9 @@ def _iter_terminal_calls(messages, since_ts: float) -> Iterator[tuple[str, str, 
             if fn.get("name") != "terminal":
                 continue
             args = _json_or_none(fn.get("arguments") or "{}")
-            if not isinstance(args, dict):  # a rejected call can carry `[]` or a bare string
+            if not isinstance(
+                args, dict
+            ):  # a rejected call can carry `[]` or a bare string
                 continue
             command = args.get("command")
             if isinstance(command, str) and command.strip():
@@ -165,7 +228,12 @@ def _user_approved_tool_call_ids(messages, since_ts: float) -> set:
     the prompt. Only the terminal tool writes that note, and only the result's own ``approval`` field counts:
     the command's output, or another tool's result (a plugin echoing file text), may carry the same words."""
     approved = set()
-    for session_id, tool_call_id, tool_name, content in messages.blocked_tool_result_payloads(since_ts=since_ts):
+    for (
+        session_id,
+        tool_call_id,
+        tool_name,
+        content,
+    ) in messages.blocked_tool_result_payloads(since_ts=since_ts):
         if tool_name != "terminal":
             continue
         try:  # the tool's own JSON: subdirectory hints, LSP verdicts and plugin notices are appended after it
@@ -178,12 +246,19 @@ def _user_approved_tool_call_ids(messages, since_ts: float) -> set:
     return approved
 
 
-def scan_approval_history(db_path: Optional[Path] = None, days: int = 90) -> list[tuple[str, str]]:
+def scan_approval_history(
+    db_path: Optional[Path] = None, days: int = 90
+) -> list[tuple[str, str]]:
     """``(command, dangerous_class_description)`` records for dangerous-classified terminal commands
     a person approved at the prompt and that then ran.
     """
     from persistence_assembly import open_persistence_reader
-    from approval.detection.patterns import detect_dangerous_command, detect_hardline_command, hardline_scan_incomplete
+    from approval.detection.patterns import (
+        detect_dangerous_command,
+        detect_hardline_command,
+        hardline_scan_incomplete,
+    )
+
     path = _store_target(db_path)
     if path is None:
         return []
@@ -196,15 +271,25 @@ def scan_approval_history(db_path: Optional[Path] = None, days: int = 90) -> lis
         # A result counts only for a call of its own session. A compaction keeps the archived row next to
         # its carried copy, so one call can be stored twice: approved pairs are folded to one per
         # (id, command), in any session, so a copy is never counted as a second approval.
-        calls = list(dict.fromkeys(
-            (tool_call_id, command) for session_id, tool_call_id, command in _iter_terminal_calls(store.messages, since_ts)
-            if (session_id, tool_call_id) in approved))
+        calls = list(
+            dict.fromkeys(
+                (tool_call_id, command)
+                for session_id, tool_call_id, command in _iter_terminal_calls(
+                    store.messages, since_ts
+                )
+                if (session_id, tool_call_id) in approved
+            )
+        )
         # Call ids repeat (a provider that sends none gets ids derived from the call, others number them
         # from call_0), so an id two different commands share anywhere is skipped: within a session it
         # leaves no way to tell which call the result answered. Ids are counted over all history: an
         # approval wait can carry a result past the cutoff, not its call.
-        history = dict.fromkeys((tool_call_id, command)
-                                for _session_id, tool_call_id, command in _iter_terminal_calls(store.messages, 0.0))
+        history = dict.fromkeys(
+            (tool_call_id, command)
+            for _session_id, tool_call_id, command in _iter_terminal_calls(
+                store.messages, 0.0
+            )
+        )
         id_uses = Counter(tool_call_id for tool_call_id, _command in history)
         for tool_call_id, command in calls:
             if id_uses[tool_call_id] > 1:
@@ -224,15 +309,24 @@ def scan_approval_history(db_path: Optional[Path] = None, days: int = 90) -> lis
 # Normalize -> aggregate -> rank -> exclude
 # ---------------------------------------------------------------------------
 
+
 def normalize_command(command: str) -> str:
     """Fold user/hermes home prefixes and collapse whitespace."""
-    from approval.detection.patterns import _rewrite_resolved_hermes_home, _rewrite_resolved_user_home
-    return " ".join(_rewrite_resolved_user_home(_rewrite_resolved_hermes_home(command)).split())
+    from approval.detection.patterns import (
+        _rewrite_resolved_hermes_home,
+        _rewrite_resolved_user_home,
+    )
+
+    return " ".join(
+        _rewrite_resolved_user_home(_rewrite_resolved_hermes_home(command)).split()
+    )
 
 
 def is_unsafe_class(description: str) -> bool:
     """True when a dangerous-class description must never be proposed."""
-    return description not in _PROPOSABLE_CLASSES or bool(_UNSAFE_CLASS_RE.search(description or ""))
+    return description not in _PROPOSABLE_CLASSES or bool(
+        _UNSAFE_CLASS_RE.search(description or "")
+    )
 
 
 def _unsafe_root_binary(token: str) -> bool:
@@ -247,8 +341,13 @@ def derive_glob(normalized: str) -> Optional[str]:
     those anyway) and for commands anchored on an unsafe root binary.
     """
     from approval.floors import _has_allowlist_shell_operator
+
     tokens = normalized.split()
-    if _has_allowlist_shell_operator(normalized) or not tokens or _unsafe_root_binary(tokens[0]):
+    if (
+        _has_allowlist_shell_operator(normalized)
+        or not tokens
+        or _unsafe_root_binary(tokens[0])
+    ):
         return None
     if len(tokens) == 1:
         return tokens[0]
@@ -272,7 +371,9 @@ def _glob_matches_source(glob: str, command: str) -> bool:
 
 
 def build_proposals(
-    records: Iterable[tuple[str, str]], existing: Optional[set] = None, min_count: int = 2,
+    records: Iterable[tuple[str, str]],
+    existing: Optional[set] = None,
+    min_count: int = 2,
     limit: int = 20,
 ) -> list[Proposal]:
     """Aggregate scan records into a ranked, safety-filtered proposal list.
@@ -309,13 +410,17 @@ def build_proposals(
         proposal.classes.add(description)
         proposal.add_example(normalized)
 
-    ranked = sorted((p for p in by_pattern.values() if p.count >= max(min_count, 1)), key=lambda p: (-p.count, p.pattern))
+    ranked = sorted(
+        (p for p in by_pattern.values() if p.count >= max(min_count, 1)),
+        key=lambda p: (-p.count, p.pattern),
+    )
     return ranked[: max(limit, 1)]
 
 
 # ---------------------------------------------------------------------------
 # Apply / render
 # ---------------------------------------------------------------------------
+
 
 def parse_apply_indices(spec: str, total: int) -> list[int]:
     """Parse ``"1,3"`` into validated zero-based indices."""
@@ -340,7 +445,10 @@ def parse_apply_indices(spec: str, total: int) -> list[int]:
 def apply_proposals(proposals: list[Proposal], indices: list[int]) -> set:
     """Merge chosen proposal patterns into command_allowlist and persist."""
     import approval.gate as approval_module
-    merged = set(approval_module.load_permanent_allowlist()) | {proposals[idx].pattern for idx in indices}
+
+    merged = set(approval_module.load_permanent_allowlist()) | {
+        proposals[idx].pattern for idx in indices
+    }
     approval_module.save_permanent_allowlist(merged)
     # Keep the in-process allowlist consistent so a long-lived process sees the new entries
     # immediately (mirrors the interactive 'always' path).
@@ -381,10 +489,13 @@ def suggest_command(args) -> int:
         return 1
 
     import approval.gate as approval_module
+
     existing = set(approval_module.load_permanent_allowlist())
     proposals = build_proposals(
-        scan_approval_history(db_path, days=days), existing=existing,
-        min_count=getattr(args, "min_count", 2), limit=getattr(args, "limit", 20),
+        scan_approval_history(db_path, days=days),
+        existing=existing,
+        min_count=getattr(args, "min_count", 2),
+        limit=getattr(args, "limit", 20),
     )
     as_json = getattr(args, "json", False)
 
@@ -403,7 +514,9 @@ def suggest_command(args) -> int:
             print("Added to command_allowlist:")
             for pattern in applied:
                 print(f"  + {pattern}")
-            print(f"\ncommand_allowlist now has {len(merged)} entries (~/.hermes/config.yaml).")
+            print(
+                f"\ncommand_allowlist now has {len(merged)} entries (~/.hermes/config.yaml)."
+            )
         return 0
 
     if as_json:
@@ -412,8 +525,12 @@ def suggest_command(args) -> int:
             "days": days,
             "proposals": [
                 {
-                    "n": i, "pattern": p.pattern, "kind": p.kind, "count": p.count,
-                    "classes": sorted(p.classes), "examples": p.examples,
+                    "n": i,
+                    "pattern": p.pattern,
+                    "kind": p.kind,
+                    "count": p.count,
+                    "classes": sorted(p.classes),
+                    "examples": p.examples,
                 }
                 for i, p in enumerate(proposals, 1)
             ],
@@ -432,6 +549,7 @@ def approvals_command(args) -> int:
         return suggest_command(args)
     if sub == "test":
         from hermes_cli.approvals_test import approvals_test_command
+
         return approvals_test_command(args)
     print(
         "usage: hermes approvals <subcommand>\n"

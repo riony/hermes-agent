@@ -32,14 +32,16 @@ _MAX_FILE_BYTES = 1 << 20
 class Evidence(enum.Enum):
     """Why the machine counts as used. For logs and tests; never shown to users."""
 
-    MACHINE_MARKER = "machine-marker"      # an earlier probe or trial claim on this machine
-    ONBOARDING_DONE = "onboarding-done"    # a root's config has ``onboarding.run: false``
-    NAMED_PROFILE = "named-profile"        # a live profile someone created
-    PROVIDER_CONFIG = "provider-config"    # config.yaml picks a provider other than auto
-    PROVIDER_KEY = "provider-key"          # .env holds a provider, tool, messaging or skill key
-    PROVIDER_LOGIN = "provider-login"      # auth.json / nous_auth.json holds a login or a guest
-    MESSAGES = "messages"                  # state.db holds a message
-    UNREADABLE = "unreadable"              # a root we could not, or must not, read
+    MACHINE_MARKER = "machine-marker"  # an earlier probe or trial claim on this machine
+    ONBOARDING_DONE = "onboarding-done"  # a root's config has ``onboarding.run: false``
+    NAMED_PROFILE = "named-profile"  # a live profile someone created
+    PROVIDER_CONFIG = "provider-config"  # config.yaml picks a provider other than auto
+    PROVIDER_KEY = "provider-key"  # .env holds a provider, tool, messaging or skill key
+    PROVIDER_LOGIN = (
+        "provider-login"  # auth.json / nous_auth.json holds a login or a guest
+    )
+    MESSAGES = "messages"  # state.db holds a message
+    UNREADABLE = "unreadable"  # a root we could not, or must not, read
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +80,14 @@ class Places:
 
         return cls(
             markers=tuple(_expand_all(known_dirs.machine_marker_files())),
-            sources=(_active_root, _home_globs, _shared_auth_dir, _registry_home, _service_homes, _launcher_root),
+            sources=(
+                _active_root,
+                _home_globs,
+                _shared_auth_dir,
+                _registry_home,
+                _service_homes,
+                _launcher_root,
+            ),
             protected=_protected_dirs(),
         )
 
@@ -96,8 +105,12 @@ def probe() -> InstallState:
         return InstallState((Finding(Evidence.MACHINE_MARKER, marker),))
     for root in candidate_roots(places):
         if finding := root_evidence(root, places):
-            if finding.evidence is not Evidence.UNREADABLE:  # doubt blocks the trial, never marks
-                _write_marker({}, answer_moved=False)  # this probe is the answer; nothing to recompute
+            if (
+                finding.evidence is not Evidence.UNREADABLE
+            ):  # doubt blocks the trial, never marks
+                _write_marker(
+                    {}, answer_moved=False
+                )  # this probe is the answer; nothing to recompute
             return InstallState((finding,))
     return InstallState(())
 
@@ -130,8 +143,12 @@ def claim_lock() -> Iterator[None]:
     from hermes_cli.auth import _file_lock
 
     lock_path = places.markers[0].with_name(places.markers[0].name + ".lock")
-    with _file_lock(lock_path, _claim_lock_holder, CLAIM_LOCK_TIMEOUT_SECONDS,
-                    f"Timed out waiting for the welcome-trial claim lock ({lock_path})"):
+    with _file_lock(
+        lock_path,
+        _claim_lock_holder,
+        CLAIM_LOCK_TIMEOUT_SECONDS,
+        f"Timed out waiting for the welcome-trial claim lock ({lock_path})",
+    ):
         yield
 
 
@@ -143,7 +160,9 @@ def reserve_trial() -> None:
 
 
 def trial_reserved() -> bool:
-    return any(_read_marker(marker) == _TRIAL_RESERVED for marker in machine_places().markers)
+    return any(
+        _read_marker(marker) == _TRIAL_RESERVED for marker in machine_places().markers
+    )
 
 
 def _write_marker(content: dict[str, str], *, answer_moved: bool = True) -> None:
@@ -153,7 +172,9 @@ def _write_marker(content: dict[str, str], *, answer_moved: bool = True) -> None
 
         marker = places.markers[0]
         marker.parent.mkdir(parents=True, exist_ok=True)
-        atomic_json_write(marker, content)  # unique temp name: two backends may mark at once
+        atomic_json_write(
+            marker, content
+        )  # unique temp name: two backends may mark at once
     probe.cache_clear()
     if answer_moved:
         from hermes_cli import onboarding_due
@@ -218,7 +239,10 @@ def _expand_all(patterns: Iterable[str]) -> Iterator[Path]:
 
 
 def _active_root() -> Iterable[Path]:
-    from hermes_constants import _get_platform_default_hermes_home, get_default_hermes_root
+    from hermes_constants import (
+        _get_platform_default_hermes_home,
+        get_default_hermes_root,
+    )
 
     return (get_default_hermes_root(), _get_platform_default_hermes_home())
 
@@ -255,19 +279,26 @@ def _service_homes() -> Iterable[Path]:
     from hermes_cli import gateway_windows
     from hermes_platform.resolver import known_dirs
 
-    for machine_wide, globs in ((False, known_dirs.gateway_service_definition_globs()),
-                                (True, known_dirs.system_gateway_service_definition_globs())):
+    for machine_wide, globs in (
+        (False, known_dirs.gateway_service_definition_globs()),
+        (True, known_dirs.system_gateway_service_definition_globs()),
+    ):
         for definition in _expand_all(globs):
             yield from _definition_homes(definition, machine_wide=machine_wide)
     for launcher in gateway_windows.registered_task_launchers():
         yield from _definition_homes(Path(launcher), machine_wide=False, follow=False)
 
 
-def _definition_homes(definition: Path, *, machine_wide: bool, follow: bool = True) -> Iterator[Path]:
+def _definition_homes(
+    definition: Path, *, machine_wide: bool, follow: bool = True
+) -> Iterator[Path]:
     """The homes one definition names, and those named by the launchers it starts (the Windows
     Startup-folder fallback names only its launcher). Unreadable: none."""
     from hermes_cli.gateway_runtime_service_identity import launcher_text
-    from hermes_cli.gateway_service_owner import service_definition_homes, service_definition_launchers
+    from hermes_cli.gateway_service_owner import (
+        service_definition_homes,
+        service_definition_launchers,
+    )
 
     try:
         text = launcher_text(_read_bytes(definition))
@@ -276,10 +307,14 @@ def _definition_homes(definition: Path, *, machine_wide: bool, follow: bool = Tr
     account = _unit_account(text) or ("root" if machine_wide else None)
     if account is not None and not _is_this_account(account):
         return
-    yield from (Path(home.strip().strip('"')) for home in service_definition_homes(text))
+    yield from (
+        Path(home.strip().strip('"')) for home in service_definition_homes(text)
+    )
     if follow:
         for launcher in service_definition_launchers(text):
-            yield from _definition_homes(Path(launcher), machine_wide=False, follow=False)
+            yield from _definition_homes(
+                Path(launcher), machine_wide=False, follow=False
+            )
 
 
 def _unit_account(unit: str) -> str | None:
@@ -311,11 +346,19 @@ def _launcher_root() -> Iterable[Path]:
     if not _inside(launcher, protected):
         launcher = launcher.resolve()
     if _inside(launcher, protected):
-        return (launcher.parent,)  # reading it would raise a macOS permission prompt; reported as unreadable
+        return (
+            launcher.parent,
+        )  # reading it would raise a macOS permission prompt; reported as unreadable
     python = _launcher_python(launcher)
     owners = [p.parent for p in (python.parents if python else ()) if p.name == "tools"]
-    if not owners and launcher.parent.name == "bin" and launcher.parent.parent.name == ".hermes":
-        owners = [launcher.parent.parent.parent.parent]  # <root>/<checkout>/.hermes/bin/hermes
+    if (
+        not owners
+        and launcher.parent.name == "bin"
+        and launcher.parent.parent.name == ".hermes"
+    ):
+        owners = [
+            launcher.parent.parent.parent.parent
+        ]  # <root>/<checkout>/.hermes/bin/hermes
     return owners[:1]
 
 
@@ -374,7 +417,11 @@ def _onboarding_done(home: _Root) -> bool:
 
 
 def _named_profile(home: _Root) -> bool:
-    from hermes_constants import PROFILE_ID_RE, named_profile_has_identity, named_profile_is_deleted
+    from hermes_constants import (
+        PROFILE_ID_RE,
+        named_profile_has_identity,
+        named_profile_is_deleted,
+    )
 
     profiles = home.file("profiles")
     if not profiles.is_dir():
@@ -383,7 +430,11 @@ def _named_profile(home: _Root) -> bool:
         if entry.name == "default" or not PROFILE_ID_RE.match(entry.name):
             continue
         entry = _unprotected(entry, home.protected)
-        if entry.is_dir() and named_profile_has_identity(entry) and not named_profile_is_deleted(entry):
+        if (
+            entry.is_dir()
+            and named_profile_has_identity(entry)
+            and not named_profile_is_deleted(entry)
+        ):
             return True
     return False
 
@@ -405,10 +456,15 @@ def _provider_key(home: _Root) -> bool:
     path = home.file(".env")
     if not path.is_file():
         return False
-    _read_text(path)  # too large or unreadable raises, so doubt counts as used; the tokenizer swallows both
-    return any(value and key not in _IGNORED_ENV_KEYS
-               and (OPTIONAL_ENV_VARS.get(key) or {}).get("category") in _USER_ENV_CATEGORIES
-               for key, value in load_env_file(path).items())
+    _read_text(
+        path
+    )  # too large or unreadable raises, so doubt counts as used; the tokenizer swallows both
+    return any(
+        value
+        and key not in _IGNORED_ENV_KEYS
+        and (OPTIONAL_ENV_VARS.get(key) or {}).get("category") in _USER_ENV_CATEGORIES
+        for key, value in load_env_file(path).items()
+    )
 
 
 def _provider_login(home: _Root) -> bool:
@@ -417,13 +473,24 @@ def _provider_login(home: _Root) -> bool:
     tools' CLI logins) prove nothing."""
     for store in home.auth_stores:
         providers = store.get("providers")
-        if store.get("active_provider") or (isinstance(providers, dict) and any(providers.values())):
+        if store.get("active_provider") or (
+            isinstance(providers, dict) and any(providers.values())
+        ):
             return True
-        if store.get("auth_method") or store.get("anon_token") or store.get("refresh_token"):
+        if (
+            store.get("auth_method")
+            or store.get("anon_token")
+            or store.get("refresh_token")
+        ):
             return True  # nous_auth.json holds one provider state at its top level
         pool = store.get("credential_pool")
-        rows = (row for rows in (pool.values() if isinstance(pool, dict) else ()) if isinstance(rows, list)
-                for row in rows if isinstance(row, dict))
+        rows = (
+            row
+            for rows in (pool.values() if isinstance(pool, dict) else ())
+            if isinstance(rows, list)
+            for row in rows
+            if isinstance(row, dict)
+        )
         if any(str(row.get("source", "")).split(":", 1)[0] == "manual" for row in rows):
             return True
     return False

@@ -155,6 +155,8 @@ class FakeRunner:
             }
             if step.get("failure_reason"):
                 record["failure_reason"] = step["failure_reason"]
+            if step.get("usage"):
+                record["usage"] = step["usage"]
             Path(settlement_path).write_text(json_mod.dumps(record), encoding="utf-8")
         if stdout is not None and out:
             stdout.write(out)

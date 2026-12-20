@@ -65,6 +65,7 @@ def _alias_name() -> str:
         return own_name()
     # v0.23.6 processes cache pm.environments at boot before own_cli_command_name existed.
     from hermes_cli._startup_fast import project_root_str
+
     try:
         return pm_env.cli_command_name(Path(project_root_str()))
     except (AttributeError, RuntimeError, ValueError, OSError):
@@ -75,14 +76,18 @@ def own_alias(python_exe: str) -> str | None:
     """The per-package alias path a sign-in launcher runs for the package ``python_exe`` belongs to;
     ``None`` off a Store install. Only this package can own that path (see ``app_execution_alias``)."""
     full_name = package_full_name(python_exe, os.environ)
-    return app_execution_alias(_alias_name(), full_name, os.environ) if full_name else None
+    return (
+        app_execution_alias(_alias_name(), full_name, os.environ) if full_name else None
+    )
 
 
 def alias_unavailable_message() -> str:
-    return (f"Windows starts this Microsoft Store install at sign-in only through its app execution alias, "
-            f"and the alias is turned off. Turn on Settings > Apps > Advanced app settings > "
-            f"App execution aliases > Hermes ({_alias_name()}.exe). Until then, the gateway starts when "
-            f"you open the Hermes desktop app.")
+    return (
+        f"Windows starts this Microsoft Store install at sign-in only through its app execution alias, "
+        f"and the alias is turned off. Turn on Settings > Apps > Advanced app settings > "
+        f"App execution aliases > Hermes ({_alias_name()}.exe). Until then, the gateway starts when "
+        f"you open the Hermes desktop app."
+    )
 
 
 @dataclass(frozen=True)
@@ -101,7 +106,11 @@ class LogonProgram:
         return [launcher_alias_guard(self.requires)] if self.requires else []
 
     def cmd_guard(self) -> list[str]:
-        return [f"if not exist {_w()._quote_cmd_script_arg(self.requires)} exit /b 0"] if self.requires else []
+        return (
+            [f"if not exist {_w()._quote_cmd_script_arg(self.requires)} exit /b 0"]
+            if self.requires
+            else []
+        )
 
 
 def logon_program(python_exe: str) -> LogonProgram:
@@ -119,10 +128,14 @@ def is_own_alias(executable: str) -> bool:
     """Whether ``executable`` is this Store install's own alias path (``own_alias`` of the interpreter
     the launchers are rendered for); always False off a Store install."""
     alias = own_alias(_python())
-    return alias is not None and ntpath.normcase(ntpath.normpath(executable)) == ntpath.normcase(ntpath.normpath(alias))
+    return alias is not None and ntpath.normcase(
+        ntpath.normpath(executable)
+    ) == ntpath.normcase(ntpath.normpath(alias))
 
 
-def _launcher_identity(home: Path, task_name: str) -> tuple[Path, str, str | None] | None:
+def _launcher_identity(
+    home: Path, task_name: str
+) -> tuple[Path, str, str | None] | None:
     """``(vbs, configured home, program)`` of ``home``'s launcher, or ``None`` when there is no
     launcher this installer wrote."""
     vbs = home / "gateway-service" / f"{_w()._sanitize_filename(task_name)}.vbs"
@@ -136,7 +149,11 @@ def _launcher_identity(home: Path, task_name: str) -> tuple[Path, str, str | Non
 def _cannot_start(program: str) -> bool:
     """Whether a sign-in start of a launcher running ``program`` can never reach the gateway: a program
     inside a package (no identity at sign-in), or this install's alias while it is turned off."""
-    return is_packaged_program(program) or is_own_alias(program) and not alias_present(program)
+    return (
+        is_packaged_program(program)
+        or is_own_alias(program)
+        and not alias_present(program)
+    )
 
 
 def launcher_blocked(home: Path, task_name: str) -> bool:
@@ -168,8 +185,10 @@ def autostart_problem() -> str | None:
     if program is None:
         return None
     # The alias is there, so a launcher that cannot start runs Python inside the package.
-    return ("the launcher runs Python inside the app package, which Windows does not allow at sign-in. "
-            "Repair: hermes gateway install (opening the desktop app repairs it too)")
+    return (
+        "the launcher runs Python inside the app package, which Windows does not allow at sign-in. "
+        "Repair: hermes gateway install (opening the desktop app repairs it too)"
+    )
 
 
 def _needs_repair(program: str) -> bool:
@@ -186,7 +205,9 @@ def _needs_repair(program: str) -> bool:
     path = Path(program)
     try:
         return path.is_absolute() and not path.exists()
-    except OSError:  # Path.exists() raises on access denied before Python 3.13: not provably dead
+    except (
+        OSError
+    ):  # Path.exists() raises on access denied before Python 3.13: not provably dead
         return False
 
 
@@ -203,14 +224,20 @@ def refresh_dead_launcher(home: Path, task_name: str) -> bool:
         return False
     vbs, configured, program = found
     try:
-        if os.path.normcase(str(Path(configured).resolve())) != os.path.normcase(str(home.resolve())):
+        if os.path.normcase(str(Path(configured).resolve())) != os.path.normcase(
+            str(home.resolve())
+        ):
             return False
-    except OSError:  # an unreadable home cannot be proved to be ``home``: discovery must keep going
+    except (
+        OSError
+    ):  # an unreadable home cannot be proved to be ``home``: discovery must keep going
         return False
     w = _w()
     try:
         # The installed spelling, which the gate proved is ``home``: ensure passes a resolved, normcased home.
-        rendered = w._render_launchers(w._launcher_settings(Path(configured)), vbs.with_suffix(".cmd"))
+        rendered = w._render_launchers(
+            w._launcher_settings(Path(configured)), vbs.with_suffix(".cmd")
+        )
     except AliasUnavailable as exc:
         logger.warning("Kept the gateway launcher %s: %s", vbs, exc)
         return False
@@ -223,9 +250,15 @@ def refresh_dead_launcher(home: Path, task_name: str) -> bool:
                 w._write_launcher_scripts([(path, content, encoding)])
                 rewritten = True
         except OSError:
-            logger.warning("Could not re-render the gateway launcher %s", path, exc_info=True)
+            logger.warning(
+                "Could not re-render the gateway launcher %s", path, exc_info=True
+            )
     if rewritten:
-        logger.info("Re-rendered the gateway launcher %s: %s can never start the gateway", vbs, program)
+        logger.info(
+            "Re-rendered the gateway launcher %s: %s can never start the gateway",
+            vbs,
+            program,
+        )
     return rewritten
 
 
@@ -241,7 +274,12 @@ def task_launcher_script() -> Path:
         found = _launcher_identity(w._hermes_home(), w.get_task_name())
         if found:
             program = found[2]
-            if program and not _cannot_start(program) and not is_own_alias(program) and _exists(program):
+            if (
+                program
+                and not _cannot_start(program)
+                and not is_own_alias(program)
+                and _exists(program)
+            ):
                 return found[0].with_suffix(".cmd")
     return w._write_task_script()
 

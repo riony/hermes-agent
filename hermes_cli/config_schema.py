@@ -63,9 +63,13 @@ class FieldSpec:
     default: Any
     kind: FieldKind
     nullable: bool = False
-    false_as_none: bool = False  # e.g. runtime.nofile_soft_limit: false -> None (disabled)
+    false_as_none: bool = (
+        False  # e.g. runtime.nofile_soft_limit: false -> None (disabled)
+    )
     strict_type: bool = False  # reject string/float coercion (e.g. runtime.* ints)
-    invalid_value: Any = _USE_DEFAULT  # fallback when invalid (_USE_DEFAULT -> spec.default)
+    invalid_value: Any = (
+        _USE_DEFAULT  # fallback when invalid (_USE_DEFAULT -> spec.default)
+    )
     choices: Optional[frozenset[str]] = None  # lowercase canonical choices for STR
     min_value: Optional[int | float] = None
     max_value: Optional[int | float] = None
@@ -203,7 +207,8 @@ def _parse_field_value(
                 expected=spec.kind.value,
                 found=_freeze(raw),
                 message=f"{dotted} should be {spec.kind.value}, got {type(raw).__name__} ({raw!r}); {action}",
-                hint=spec.hint or f"Set {dotted} to a valid {spec.kind.value} value in config.yaml",
+                hint=spec.hint
+                or f"Set {dotted} to a valid {spec.kind.value} value in config.yaml",
             )
         )
         return fallback
@@ -272,15 +277,24 @@ class SectionSchema:
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if cls.SECTION_PATH:
-            if cls.SECTION_PATH in _REGISTERED_SECTIONS and _REGISTERED_SECTIONS[cls.SECTION_PATH] is not cls:
-                raise ValueError(f"Duplicate SectionSchema registration for {cls.SECTION_PATH!r}")
+            if (
+                cls.SECTION_PATH in _REGISTERED_SECTIONS
+                and _REGISTERED_SECTIONS[cls.SECTION_PATH] is not cls
+            ):
+                raise ValueError(
+                    f"Duplicate SectionSchema registration for {cls.SECTION_PATH!r}"
+                )
             _REGISTERED_SECTIONS[cls.SECTION_PATH] = cls
 
     def __setattr__(self, name: str, value: Any) -> NoReturn:
-        raise AttributeError(f"{type(self).__name__} is an immutable config section view")
+        raise AttributeError(
+            f"{type(self).__name__} is an immutable config section view"
+        )
 
     def __delattr__(self, name: str) -> NoReturn:
-        raise AttributeError(f"{type(self).__name__} is an immutable config section view")
+        raise AttributeError(
+            f"{type(self).__name__} is an immutable config section view"
+        )
 
     @classmethod
     def defaults(cls) -> dict[str, Any]:
@@ -337,11 +351,14 @@ class SectionSchema:
         if type(other) is not type(self):
             return NotImplemented
         return all(
-            getattr(self, spec.name) == getattr(other, spec.name) for spec in self.FIELDS
+            getattr(self, spec.name) == getattr(other, spec.name)
+            for spec in self.FIELDS
         ) and dict(self.unknown) == dict(other.unknown)
 
     def __repr__(self) -> str:
-        parts = ", ".join(f"{spec.name}={getattr(self, spec.name)!r}" for spec in self.FIELDS)
+        parts = ", ".join(
+            f"{spec.name}={getattr(self, spec.name)!r}" for spec in self.FIELDS
+        )
         return f"{type(self).__name__}({parts})"
 
 

@@ -4,6 +4,7 @@ delivery bounds deferred writes, tasks reconciles crashes, install_origin tags i
 Load the store lazily: it consumes the contract, which imports the route, delivery
 and task vocabularies from this package during its own initialization.
 """
+
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:

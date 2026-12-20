@@ -9,18 +9,25 @@ from hermes_cli import gateway_service_owner
 logger = logging.getLogger(__name__)
 
 _PROBE_ERRORS = (OSError, subprocess.TimeoutExpired, RuntimeError)
-_SYSTEMD_DISABLED_STATES = frozenset({
-    "disabled", "masked", "masked-runtime", "static", "indirect", "not-found",
-})
+_SYSTEMD_DISABLED_STATES = frozenset(
+    {
+        "disabled",
+        "masked",
+        "masked-runtime",
+        "static",
+        "indirect",
+        "not-found",
+    }
+)
 
 # Same words as the Desktop and Hermes-Setup switch (apps/desktop/src/i18n/en_gateway_autostart.ts).
-SERVICE_INSTALL_QUESTION = (
-    "Run Hermes in the background at login? Routines and phone connections work without opening Hermes."
-)
+SERVICE_INSTALL_QUESTION = "Run Hermes in the background at login? Routines and phone connections work without opening Hermes."
 SERVICE_LABEL = "Run Hermes in the background at login"
 SERVICE_DESCRIPTION = "Routines and phone connections work without opening Hermes."
-_NO_SERVICE_NOTE = ("Hermes won't run in the background: open Hermes after you log in to use routines and "
-                    "phone connections. Turn it on anytime: hermes gateway install")
+_NO_SERVICE_NOTE = (
+    "Hermes won't run in the background: open Hermes after you log in to use routines and "
+    "phone connections. Turn it on anytime: hermes gateway install"
+)
 
 
 def record_service_choice(choice: str, config: dict | None = None) -> None:
@@ -40,8 +47,9 @@ def record_service_choice(choice: str, config: dict | None = None) -> None:
         config.setdefault("gateway", {})["service_install_choice"] = choice
 
 
-def wants_service_install(*, interactive: bool, install: bool = False,
-                          config: dict | None = None) -> bool:
+def wants_service_install(
+    *, interactive: bool, install: bool = False, config: dict | None = None
+) -> bool:
     from hermes_cli.config import load_config
     from hermes_cli.gateway import prompt_yes_no
 
@@ -49,7 +57,11 @@ def wants_service_install(*, interactive: bool, install: bool = False,
         return True
     if not interactive or not sys.stdin.isatty():
         return False
-    choice = (config if config is not None else load_config()).get("gateway", {}).get("service_install_choice")
+    choice = (
+        (config if config is not None else load_config())
+        .get("gateway", {})
+        .get("service_install_choice")
+    )
     if choice is None:
         if prompt_yes_no(SERVICE_INSTALL_QUESTION, True):
             return True
@@ -57,8 +69,9 @@ def wants_service_install(*, interactive: bool, install: bool = False,
     return choice == "install"
 
 
-def _probe_login_enabled(gw, backend: str | None, *, system: bool | None = None,
-                         warning: str) -> bool | None:
+def _probe_login_enabled(
+    gw, backend: str | None, *, system: bool | None = None, warning: str
+) -> bool | None:
     """Confirm login-start state for CLI commands; probe failures warn once instead of crashing."""
     try:
         return service_enabled(backend, system=system)
@@ -72,6 +85,7 @@ def with_service_choice(cmd_gateway):
     """``gateway install|uninstall`` with ``--decline``: install records the opt-out and installs
     nothing; uninstall records it once login start is off. ``uninstall --keep-running`` turns off
     login start only. Without either flag: ``cmd_gateway``."""
+
     @gateway_service_owner.service_operation()  # the choice recorded after the uninstall is part of it
     def run(args):
         from hermes_cli import gateway as gw
@@ -86,7 +100,8 @@ def with_service_choice(cmd_gateway):
             backend = None if gw._service_mgmt_blocked() else gw._service_backend()
             still_on = (
                 _probe_login_enabled(
-                    gw, backend,
+                    gw,
+                    backend,
                     warning="Gateway service choice saved as declined, but could not confirm whether an existing login service is still enabled",
                 )
                 if backend is not None
@@ -98,9 +113,13 @@ def with_service_choice(cmd_gateway):
                     "(turn it off with: hermes gateway uninstall --keep-running)."
                 )
             elif still_on is False:
-                print("✓ Gateway service declined. Install it any time: hermes gateway install")
+                print(
+                    "✓ Gateway service declined. Install it any time: hermes gateway install"
+                )
             return
-        keep_running = args.gateway_command == "uninstall" and getattr(args, "keep_running", False)
+        keep_running = args.gateway_command == "uninstall" and getattr(
+            args, "keep_running", False
+        )
         target_system: bool | None = None
         if keep_running:
             if is_managed():
@@ -111,7 +130,9 @@ def with_service_choice(cmd_gateway):
             if decline and args.gateway_command == "uninstall" and not is_managed():
                 backend = None if gw._service_mgmt_blocked() else gw._service_backend()
                 if backend == "systemd":
-                    target_system = gw._select_systemd_scope(getattr(args, "system", False))
+                    target_system = gw._select_systemd_scope(
+                        getattr(args, "system", False)
+                    )
             cmd_gateway(args)
         if decline and not is_managed():
             # Never record an opt-out the host does not honour (e.g. a task Windows kept).
@@ -119,13 +140,18 @@ def with_service_choice(cmd_gateway):
             if args.gateway_command == "uninstall" and not keep_running:
                 backend = None if gw._service_mgmt_blocked() else gw._service_backend()
                 still_on = _probe_login_enabled(
-                    gw, backend, system=target_system,
+                    gw,
+                    backend,
+                    system=target_system,
                     warning="Could not confirm start-at-login state after uninstall",
                 )
                 if still_on is True:
-                    gw.print_error("Start at login is still on; the gateway service choice was not saved.")
+                    gw.print_error(
+                        "Start at login is still on; the gateway service choice was not saved."
+                    )
                     raise SystemExit(1)
             record_service_choice("decline")
+
     return run
 
 
@@ -136,17 +162,28 @@ def disable_login_service(args) -> None:
     for the scope it targeted (systemd checks only that scope, never the other one)."""
     from hermes_cli import gateway as gw
 
-    gw._refuse_from_inside_gateway("uninstall", "the gateway from modifying its own service")
+    gw._refuse_from_inside_gateway(
+        "uninstall", "the gateway from modifying its own service"
+    )
     backend = None if gw._service_mgmt_blocked() else gw._service_backend()
     still_on: bool | None = False
     probe_warning = "Could not confirm start-at-login state after disabling"
     if backend == "systemd":
-        system = gw._systemd_scope_preamble("uninstall", getattr(args, "system", False), require_installed=False)
+        system = gw._systemd_scope_preamble(
+            "uninstall", getattr(args, "system", False), require_installed=False
+        )
         if gw.get_systemd_unit_path(system=system).exists():
             if not gw._systemd_unit_belongs_to_current_home(system):
                 raise SystemExit(1)
-            gw._run_systemctl(["disable", gw.get_service_name()], system=system, check=False, timeout=30)
-        still_on = _probe_login_enabled(gw, backend, system=system, warning=probe_warning)
+            gw._run_systemctl(
+                ["disable", gw.get_service_name()],
+                system=system,
+                check=False,
+                timeout=30,
+            )
+        still_on = _probe_login_enabled(
+            gw, backend, system=system, warning=probe_warning
+        )
     elif backend == "launchd":
         gw.gateway_service_owner.refuse_foreign_launchd_plist("uninstall")
         gw.get_launchd_plist_path().unlink(missing_ok=True)
@@ -157,10 +194,14 @@ def disable_login_service(args) -> None:
         else:
             still_on = _probe_login_enabled(gw, backend, warning=probe_warning)
     if still_on is True:
-        gw.print_error("Could not turn off start at login; the gateway service is still enabled.")
+        gw.print_error(
+            "Could not turn off start at login; the gateway service is still enabled."
+        )
         raise SystemExit(1)
     if still_on is False:
-        print("✓ Start at login is off. A running gateway keeps running until it stops.")
+        print(
+            "✓ Start at login is off. A running gateway keeps running until it stops."
+        )
 
 
 def _systemd_unit_enabled(gw, system: bool) -> bool:
@@ -168,15 +209,27 @@ def _systemd_unit_enabled(gw, system: bool) -> bool:
         return False
     if gw.gateway_service_owner.foreign_systemd_unit_home(system) is not None:
         return False
-    result = gw._run_systemctl(["is-enabled", gw.get_service_name()], system=system,
-                               check=False, timeout=10, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace")
+    result = gw._run_systemctl(
+        ["is-enabled", gw.get_service_name()],
+        system=system,
+        check=False,
+        timeout=10,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     if result.returncode == 0:
         return True
-    state = next((ln.strip().lower() for ln in (result.stdout or "").splitlines() if ln.strip()), "")
+    state = next(
+        (ln.strip().lower() for ln in (result.stdout or "").splitlines() if ln.strip()),
+        "",
+    )
     if state in _SYSTEMD_DISABLED_STATES:
         return False
-    detail = (result.stderr or result.stdout or "").strip() or f"exit status {result.returncode}"
+    detail = (
+        result.stderr or result.stdout or ""
+    ).strip() or f"exit status {result.returncode}"
     raise RuntimeError(f"systemctl is-enabled failed: {detail}")
 
 
@@ -188,10 +241,19 @@ def _launchd_login_enabled(gw) -> bool:
     if not gw.get_launchd_plist_path().exists():
         return False
     domain = f"gui/{os.getuid()}"  # windows-footgun: ok — launchd only, never reached on Windows
-    result = subprocess.run(["launchctl", "print-disabled", domain], capture_output=True,
-                            text=True, encoding="utf-8", errors="replace", timeout=10, check=False)
+    result = subprocess.run(
+        ["launchctl", "print-disabled", domain],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=10,
+        check=False,
+    )
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip() or f"exit status {result.returncode}"
+        detail = (
+            result.stderr or result.stdout or ""
+        ).strip() or f"exit status {result.returncode}"
         raise RuntimeError(f"launchctl print-disabled failed: {detail}")
     label = f'"{gw.get_launchd_label()}"'
     line = next((ln for ln in (result.stdout or "").splitlines() if label in ln), "")
@@ -215,8 +277,13 @@ def service_enabled(backend: str | None, *, system: bool | None = None) -> bool:
     return False
 
 
-def ensure_gateway_service(context: str = "setup", *, interactive: bool = False,
-                           install: bool = False, config: dict | None = None) -> bool:
+def ensure_gateway_service(
+    context: str = "setup",
+    *,
+    interactive: bool = False,
+    install: bool = False,
+    config: dict | None = None,
+) -> bool:
     """Start existing services; install only with explicit setup consent.
 
     Import and ordinary noninteractive callers cannot install, even with a saved
@@ -226,7 +293,9 @@ def ensure_gateway_service(context: str = "setup", *, interactive: bool = False,
     from hermes_constants import is_container
 
     if is_container():
-        gw.print_info("Run hermes gateway run as the container main process; use a Docker restart policy for persistence.")
+        gw.print_info(
+            "Run hermes gateway run as the container main process; use a Docker restart policy for persistence."
+        )
         return False
     supports_systemd = gw.supports_systemd_services()
     if not (supports_systemd or gw.is_macos() or gw.is_windows()):
@@ -253,10 +322,17 @@ def ensure_gateway_service(context: str = "setup", *, interactive: bool = False,
                 gw.launchd_install(force=False)
             else:
                 # Setup's default-ON offer never springs a UAC prompt: non-admin falls back to Startup.
-                gw._gw_windows().install(force=False, start_now=True, start_on_login=True, offer_elevation=False)
+                gw._gw_windows().install(
+                    force=False,
+                    start_now=True,
+                    start_on_login=True,
+                    offer_elevation=False,
+                )
             # Installers can refuse without raising (e.g. temporary-home guard).
             if not gw._is_service_installed():
-                gw.print_warning("Gateway service install did not complete. Retry: hermes gateway install")
+                gw.print_warning(
+                    "Gateway service install did not complete. Retry: hermes gateway install"
+                )
                 return False
             record_service_choice("install", config)
         if supports_systemd:
@@ -265,7 +341,9 @@ def ensure_gateway_service(context: str = "setup", *, interactive: bool = False,
             gw.launchd_start()
         else:
             gw._gw_windows().start()
-        gw.print_success("Hermes is running in the background (routines and phone connections).")
+        gw.print_success(
+            "Hermes is running in the background (routines and phone connections)."
+        )
         return True
     except gw.UserSystemdUnavailableError as exc:
         gw.print_warning("Could not reach user systemd to start the gateway service:")
@@ -274,7 +352,9 @@ def ensure_gateway_service(context: str = "setup", *, interactive: bool = False,
         gw.print_warning(f"Gateway service needs root for this scope: {exc}")
         gw._print_system_scope_remediation("start")
     except SystemExit:
-        gw.print_warning("Gateway service install did not complete. Retry: hermes gateway install")
+        gw.print_warning(
+            "Gateway service install did not complete. Retry: hermes gateway install"
+        )
     except Exception as exc:
         # Setup/import boundary: a service-manager failure of any kind degrades to the printed
         # manual retry (False); it never aborts the setup wizard or a restore.
@@ -294,7 +374,9 @@ def record_installed_choice(backend: str | None, args) -> None:
     if getattr(args, "start_on_login", None) is True:
         system = bool(getattr(args, "system", False)) if backend == "systemd" else None
         enabled = _probe_login_enabled(
-            gw, backend, system=system,
+            gw,
+            backend,
+            system=system,
             warning="Could not confirm start-at-login state; gateway service choice was not recorded",
         )
         if enabled is not True:
@@ -316,7 +398,10 @@ def _expand_choice_from_dotenv(raw: dict) -> dict:
         return raw
     env_path = get_env_path()
     try:
-        from hermes_cli.env_loader import resolve_home_dotenv  # health: allow PLC0415 -- env_loader is heavy (60+ modules) and this module imports without it
+        from hermes_cli.env_loader import (
+            resolve_home_dotenv,
+        )  # health: allow PLC0415 -- env_loader is heavy (60+ modules) and this module imports without it
+
         dotenv_map = resolve_home_dotenv(env_path.parent)
     except (ImportError, OSError):
         dotenv_map = {}
@@ -344,13 +429,21 @@ def _recorded_choice():
     # Same order as load_config: user ${VAR} expansion first, then the managed overlay wins.
     data = apply_managed_overlay(_expand_env_vars(base))
     gateway_cfg = data.get("gateway")
-    return gateway_cfg.get("service_install_choice") if isinstance(gateway_cfg, dict) else None
+    return (
+        gateway_cfg.get("service_install_choice")
+        if isinstance(gateway_cfg, dict)
+        else None
+    )
 
 
 def _requests_install_options(args) -> bool:
     """The user named how to install (``--system``, ``--no-start-now``, ...), not just whether."""
-    return (any(getattr(args, k, None) is not None for k in ("start_now", "start_on_login"))
-            or any(getattr(args, k, False) for k in ("system", "run_as_user", "force", "force_unit_path")))
+    return any(
+        getattr(args, k, None) is not None for k in ("start_now", "start_on_login")
+    ) or any(
+        getattr(args, k, False)
+        for k in ("system", "run_as_user", "force", "force_unit_path")
+    )
 
 
 def install_after_setup(args) -> bool:
@@ -366,20 +459,25 @@ def install_after_setup(args) -> bool:
     try:
         choice = _recorded_choice()
     except Exception as exc:
-        logger.debug("service choice read failed during install --if-missing", exc_info=True)
+        logger.debug(
+            "service choice read failed during install --if-missing", exc_info=True
+        )
         gw.print_warning(
             f"Could not read saved gateway service choice ({exc}); skipping automatic install"
         )
         return False
     if choice == "decline":
-        gw.print_info("Gateway service skipped (declined in setup). Install it any time: hermes gateway install")
+        gw.print_info(
+            "Gateway service skipped (declined in setup). Install it any time: hermes gateway install"
+        )
         return False
     if gw._is_service_installed():
         # --start-on-login re-enables a unit left installed but disabled (plain ``gateway install``
         # without --if-missing always overrides a saved decline).
         if getattr(args, "start_on_login", None):
             enabled = _probe_login_enabled(
-                gw, gw._service_backend(),
+                gw,
+                gw._service_backend(),
                 warning="Could not confirm start-at-login state; leaving the installed gateway service as-is",
             )
             if enabled is False:
@@ -393,14 +491,18 @@ def install_after_setup(args) -> bool:
         # host that cannot run a login service gets guidance and exit 0, never a failed install.
         unavailable = service_unavailable_reason()
         if unavailable is not None:
-            gw.print_info(f"Gateway service not installed ({unavailable}). Run in the foreground: hermes gateway run")
+            gw.print_info(
+                f"Gateway service not installed ({unavailable}). Run in the foreground: hermes gateway run"
+            )
             return False
         return True
     if ensure_gateway_service(context="setup", interactive=True):
         return False
     # A Yes (now or saved) that did not end in a running service is a failure: the install or its
     # start failed. Only a No records "decline" on a host that can run a service.
-    attempted = sys.stdin.isatty() and not is_container() and gw._service_backend() is not None
+    attempted = (
+        sys.stdin.isatty() and not is_container() and gw._service_backend() is not None
+    )
     if attempted and _recorded_choice() != "decline":
         raise SystemExit(1)
     return False
@@ -424,8 +526,12 @@ def service_unavailable_reason() -> str | None:
     if backend == "windows":
         try:
             from hermes_cli.gateway_windows_store import (
-                AliasUnavailable, _python, is_packaged_program, logon_program,
+                AliasUnavailable,
+                _python,
+                is_packaged_program,
+                logon_program,
             )
+
             python = _python()
             if is_packaged_program(python):
                 logon_program(python)
@@ -448,10 +554,15 @@ def service_status() -> dict:
     installed = backend is not None and gw._is_service_installed()
     enabled = installed and service_enabled(backend)
     choice = _recorded_choice()
-    return {"available": reason is None, "backend": backend, "installed": bool(installed),
-            "enabled": bool(enabled),
-            "choice": choice if choice in ("install", "decline") else None,
-            "managed": bool(is_managed()), "reason": reason}
+    return {
+        "available": reason is None,
+        "backend": backend,
+        "installed": bool(installed),
+        "enabled": bool(enabled),
+        "choice": choice if choice in ("install", "decline") else None,
+        "managed": bool(is_managed()),
+        "reason": reason,
+    }
 
 
 def _wizard_install_service(backend: str) -> None:
@@ -469,24 +580,36 @@ def _wizard_install_service(backend: str) -> None:
             if result.state == "ready":
                 gw.print_success("Gateway runtime ready; no service was installed.")
             else:
-                gw.print_info(f"Gateway runtime: {result.state} ({result.reason_code or 'pending'}). Check: hermes gateway status")
+                gw.print_info(
+                    f"Gateway runtime: {result.state} ({result.reason_code or 'pending'}). Check: hermes gateway status"
+                )
         else:
-            gw.print_info("Run later: hermes gateway run. Install later: hermes gateway install")
+            gw.print_info(
+                "Run later: hermes gateway run. Install later: hermes gateway install"
+            )
         return
     try:
         scope, did_install = None, True
         if backend == "systemd":
-            scope, did_install = gw.install_linux_gateway_from_setup(force=False, enable_on_startup=True)
+            scope, did_install = gw.install_linux_gateway_from_setup(
+                force=False, enable_on_startup=True
+            )
         elif backend == "launchd":
             gw.launchd_install(force=False)
         else:
-            gw._gw_windows().install(force=False, start_now=start_now, start_on_login=True)
+            gw._gw_windows().install(
+                force=False, start_now=start_now, start_on_login=True
+            )
         if not did_install or not gw._is_service_installed():
-            gw.print_warning("Gateway service install did not complete. Retry: hermes gateway install")
+            gw.print_warning(
+                "Gateway service install did not complete. Retry: hermes gateway install"
+            )
             return
         record_service_choice("install")
         if start_now and backend != "windows":
-            gw._setup_service_action("start", failed_label="Start failed", system=scope == "system")
+            gw._setup_service_action(
+                "start", failed_label="Start failed", system=scope == "system"
+            )
     except (subprocess.CalledProcessError, SystemExit) as exc:
         gw.print_error(f"Install failed: {exc}")
         gw.print_info("You can try manually: hermes gateway install")

@@ -42,11 +42,18 @@ def may_run_steer_turns(result) -> bool:
 
 def report_undelivered_steers(steers: list) -> None:
     for steer in steers:
-        print(f"hermes: /steer not delivered (the run ended first): {steer}", file=sys.stderr, flush=True)
+        print(
+            f"hermes: /steer not delivered (the run ended first): {steer}",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def deliver_leftover_steers(
-    take: Callable[[], list], run_turn: Optional[Callable[[str], bool]], *, may_run: bool,
+    take: Callable[[], list],
+    run_turn: Optional[Callable[[str], bool]],
+    *,
+    may_run: bool,
     limit: int = LEFTOVER_STEER_TURN_LIMIT,
 ) -> int:
     """Run handed-back steers as follow-up turns, then report any left on stderr. Returns turns run.

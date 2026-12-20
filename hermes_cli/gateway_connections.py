@@ -119,7 +119,9 @@ def _read_doc(path: Path) -> tuple[Optional[dict], bool]:
     except FileNotFoundError:
         return None, False
     except OSError as exc:
-        raise ConnectionStoreBusy(f"gateway connections store is unreadable: {exc}") from exc
+        raise ConnectionStoreBusy(
+            f"gateway connections store is unreadable: {exc}"
+        ) from exc
     try:
         doc = json.loads(raw)
     except ValueError:
@@ -139,15 +141,21 @@ def _locked(path: Path) -> Iterator[Callable[[], bool]]:
         with ui_preferences._store_lock(path) as still_ours:
             yield still_ours
     except ui_preferences.PreferencesBusy as exc:
-        raise ConnectionStoreBusy(str(exc).replace("preferences", "gateway connections")) from exc
+        raise ConnectionStoreBusy(
+            str(exc).replace("preferences", "gateway connections")
+        ) from exc
 
 
-def _replace(path: Path, doc: dict, corrupt: bool, still_ours: Callable[[], bool]) -> None:
+def _replace(
+    path: Path, doc: dict, corrupt: bool, still_ours: Callable[[], bool]
+) -> None:
     if not still_ours():
         # Held past the stale limit and broken by another writer: replacing now could drop its save.
         raise ConnectionStoreBusy("gateway connections store lock was taken over")
     if corrupt:
-        shutil.copy2(path, path.with_name(f"{path.name}.corrupt-{int(time.time() * 1000)}"))
+        shutil.copy2(
+            path, path.with_name(f"{path.name}.corrupt-{int(time.time() * 1000)}")
+        )
     atomic_json_write(path, doc, mode=0o600)
 
 
@@ -159,23 +167,34 @@ def read_registry(path: Optional[Path] = None) -> dict:
 
 def find_connection(connection_id: object) -> Optional[dict]:
     """The row *connection_id* names, else None."""
-    return next((c for c in read_registry()["connections"] if c["id"] == connection_id), None)
+    return next(
+        (c for c in read_registry()["connections"] if c["id"] == connection_id), None
+    )
 
 
 def _machine_source(entry: dict) -> Optional[dict]:
     if entry.get("cloudAccountId") and entry.get("cloudMachineId"):
-        return {"accountId": entry["cloudAccountId"], "machineId": entry["cloudMachineId"]}
+        return {
+            "accountId": entry["cloudAccountId"],
+            "machineId": entry["cloudMachineId"],
+        }
     return None
 
 
 def _signed_in_ids_gone(before: dict, after: dict) -> list[str]:
     """Ids whose sign-in no longer belongs to them: removed, or re-pointed (``url``/``authMode``)."""
     now = {c["id"]: c for c in after["connections"]}
-    return [c["id"] for c in before["connections"]
-            if c["id"] not in now or any(c.get(k) != now[c["id"]].get(k) for k in ("url", "authMode"))]
+    return [
+        c["id"]
+        for c in before["connections"]
+        if c["id"] not in now
+        or any(c.get(k) != now[c["id"]].get(k) for k in ("url", "authMode"))
+    ]
 
 
-def _mutate(change: Callable[[dict], Any], path: Optional[Path] = None) -> tuple[dict, Any]:
+def _mutate(
+    change: Callable[[dict], Any], path: Optional[Path] = None
+) -> tuple[dict, Any]:
     """Apply *change* to the fresh registry under the lock and land the result; *change* returns
     ``(registry, extra)``. An unchanged registry writes nothing."""
     path = path or store_path()
@@ -190,12 +209,24 @@ def _mutate(change: Callable[[dict], Any], path: Optional[Path] = None) -> tuple
         if updated != current or doc is None:
             revision += 1
             carried = {k: doc[k] for k in _CARRIED_KEYS if doc and k in doc}
-            _replace(path, {"version": 2, "revision": revision, **carried,
-                            **{k: updated[k] for k in _REGISTRY_KEYS if k in updated}}, corrupt, still_ours)
+            _replace(
+                path,
+                {
+                    "version": 2,
+                    "revision": revision,
+                    **carried,
+                    **{k: updated[k] for k in _REGISTRY_KEYS if k in updated},
+                },
+                corrupt,
+                still_ours,
+            )
             gone = _signed_in_ids_gone(current, updated)
             links = {c["id"]: _machine_source(c) for c in updated["connections"]}
-            detached = {c["id"]: old for c in current["connections"]
-                        if (old := _machine_source(c)) and old != links.get(c["id"])}
+            detached = {
+                c["id"]: old
+                for c in current["connections"]
+                if (old := _machine_source(c)) and old != links.get(c["id"])
+            }
     # After the store lock (one process cannot hold both); read_tokens' URL binding covers the gap.
     drop_tokens(gone, path.parent, detached=detached)
     return {**updated, "revision": revision}, extra
@@ -215,8 +246,13 @@ def _plain(secret: Any) -> str:
 def _kept_envelope(token: Any, existing: Optional[dict]) -> bool:
     """*token* is the stored ``safeStorage`` envelope Desktop could not decrypt on import, kept as is
     by an edit that did not touch the token: still a token (Desktop opens it once its keychain answers)."""
-    return (isinstance(token, dict) and token.get("encoding") == "safeStorage" and bool(token.get("value"))
-            and existing is not None and existing.get("token") == token)
+    return (
+        isinstance(token, dict)
+        and token.get("encoding") == "safeStorage"
+        and bool(token.get("value"))
+        and existing is not None
+        and existing.get("token") == token
+    )
 
 
 def _envelope(value: str) -> dict:
@@ -230,11 +266,17 @@ def _token_preview(value: str) -> Optional[str]:
 
 
 def _public_connection(entry: dict) -> dict:
-    rest = {k: v for k, v in entry.items() if k not in ("token", "headers", "ownerTokens")}
+    rest = {
+        k: v for k, v in entry.items() if k not in ("token", "headers", "ownerTokens")
+    }
     token = _plain(entry.get("token"))
     headers = entry.get("headers")
-    return {**rest, "tokenSet": bool(token), "tokenPreview": _token_preview(token),
-            "headerNames": list(headers) if isinstance(headers, dict) else []}
+    return {
+        **rest,
+        "tokenSet": bool(token),
+        "tokenPreview": _token_preview(token),
+        "headerNames": list(headers) if isinstance(headers, dict) else [],
+    }
 
 
 def public_registry(reg: dict) -> dict:
@@ -247,10 +289,15 @@ def public_registry(reg: dict) -> dict:
         "secureTokenStorage": True,
         "connections": [_public_connection(c) for c in reg["connections"]],
         "quarantined": [
-            {"reason": str(q.get("reason") or "unknown"),
-             "label": q["entry"]["label"] if isinstance(q.get("entry"), dict)
-             and isinstance(q["entry"].get("label"), str) else ""}
-            for q in reg.get("quarantined") or [] if isinstance(q, dict)
+            {
+                "reason": str(q.get("reason") or "unknown"),
+                "label": q["entry"]["label"]
+                if isinstance(q.get("entry"), dict)
+                and isinstance(q["entry"].get("label"), str)
+                else "",
+            }
+            for q in reg.get("quarantined") or []
+            if isinstance(q, dict)
         ],
     }
 
@@ -280,7 +327,11 @@ def _server_fields(entry: dict, existing: Optional[dict]) -> dict:
     the edit moves the row to another address (it is no longer that machine's: the next listing
     must not move it back)."""
     moved = existing is not None and entry.get("url") != existing.get("url")
-    kept = {} if moved else {k: existing[k] for k in SERVER_FIELDS if existing and k in existing}
+    kept = (
+        {}
+        if moved
+        else {k: existing[k] for k in SERVER_FIELDS if existing and k in existing}
+    )
     return {**{k: v for k, v in entry.items() if k not in SERVER_FIELDS}, **kept}
 
 
@@ -293,18 +344,37 @@ def save_connection(payload: dict) -> tuple[dict, dict]:
     payload = {k: v for k, v in payload.items() if k not in SERVER_FIELDS}
 
     def change(registry: dict):
-        existing = next((c for c in registry["connections"] if payload.get("id") and c["id"] == payload["id"]), None)
+        existing = next(
+            (
+                c
+                for c in registry["connections"]
+                if payload.get("id") and c["id"] == payload["id"]
+            ),
+            None,
+        )
         data = dict(payload)
         data.pop("token", None)
-        incoming = payload.get("token").strip() if isinstance(payload.get("token"), str) else ""
+        incoming = (
+            payload.get("token").strip()
+            if isinstance(payload.get("token"), str)
+            else ""
+        )
         token = _envelope(incoming) if incoming else (existing or {}).get("token")
         if token is not None:
             data["token"] = token
         if isinstance(payload.get("headers"), dict):
-            data["headers"] = _incoming_headers(payload["headers"], (existing or {}).get("headers"))
-        entry = normalize_connection_input(merge_connection_input(data, existing), registry)
-        if (entry["kind"] == "remote" and entry.get("authMode") != "oauth" and not _plain(entry.get("token"))
-                and not _kept_envelope(entry.get("token"), existing)):
+            data["headers"] = _incoming_headers(
+                payload["headers"], (existing or {}).get("headers")
+            )
+        entry = normalize_connection_input(
+            merge_connection_input(data, existing), registry
+        )
+        if (
+            entry["kind"] == "remote"
+            and entry.get("authMode") != "oauth"
+            and not _plain(entry.get("token"))
+            and not _kept_envelope(entry.get("token"), existing)
+        ):
             raise ConnectionStoreError("Remote gateway session token is required.")
         entry = _server_fields(entry, existing)
         return upsert_connection(registry, entry), entry
@@ -365,9 +435,18 @@ def _token_doc(path: Path) -> tuple[dict, bool, bool]:
     doc, corrupt = _read_doc(path)
     exists = doc is not None
     doc = doc or {}
-    return ({"version": 1, "revision": _revision(doc),
-             **{k: doc[k] if isinstance(doc.get(k), dict) else {} for k in ("tokens", "unbound", "undecrypted")}},
-            corrupt, exists)
+    return (
+        {
+            "version": 1,
+            "revision": _revision(doc),
+            **{
+                k: doc[k] if isinstance(doc.get(k), dict) else {}
+                for k in ("tokens", "unbound", "undecrypted")
+            },
+        },
+        corrupt,
+        exists,
+    )
 
 
 def _entry_url(entry: dict) -> Optional[str]:
@@ -379,7 +458,11 @@ def _entry_url(entry: dict) -> Optional[str]:
 
 def _bound_url(token_set: Any) -> Optional[str]:
     try:
-        return normalize_remote_base_url(token_set["baseUrl"]) if isinstance(token_set.get("baseUrl"), str) else None
+        return (
+            normalize_remote_base_url(token_set["baseUrl"])
+            if isinstance(token_set.get("baseUrl"), str)
+            else None
+        )
     except ConnectionStoreError:
         return None
 
@@ -398,7 +481,11 @@ def _tokens_of(entry: dict) -> Optional[dict]:
     if found is None and url:
         found = doc["unbound"].get(url)
         found = {**found, "baseUrl": url} if isinstance(found, dict) else None
-    if not (isinstance(found, dict) and found.get("accessToken")) or url is None or _bound_url(found) != url:
+    if (
+        not (isinstance(found, dict) and found.get("accessToken"))
+        or url is None
+        or _bound_url(found) != url
+    ):
         return None
     if found.get("machinePassSource") not in (None, "portal", _machine_source(entry)):
         return None
@@ -413,26 +500,43 @@ def dial_snapshot(connection_id: str) -> dict:
     re-pointed to meanwhile."""
     entry = _entry(connection_id)
     secret = _secret_of(entry)
-    return {"entry": entry, "url": _entry_url(entry), "token": secret["token"], "headers": secret["headers"],
-            "tokens": _tokens_of(entry) if entry.get("authMode") == "oauth" else None}
+    return {
+        "entry": entry,
+        "url": _entry_url(entry),
+        "token": secret["token"],
+        "headers": secret["headers"],
+        "tokens": _tokens_of(entry) if entry.get("authMode") == "oauth" else None,
+    }
 
 
-def write_tokens(connection_id: str, token_set: Optional[dict], *, issued_by: Optional[str] = None) -> None:
+def write_tokens(
+    connection_id: str, token_set: Optional[dict], *, issued_by: Optional[str] = None
+) -> None:
     """Store (or with ``None`` drop) *connection_id*'s sign-in, bound to the URL it names now.
 
     *issued_by* is the URL the set came from (a refresh or a completed sign-in). The entry is read
     again under the tokens lock and a set whose issuer it no longer names is refused, so a re-point
     landing while the remote answered never binds one host's tokens to another."""
-    if token_set is not None and not (isinstance(token_set, dict) and token_set.get("accessToken")):
+    if token_set is not None and not (
+        isinstance(token_set, dict) and token_set.get("accessToken")
+    ):
         raise ConnectionStoreError("A token set needs an accessToken.")
     path = tokens_path()
     with _locked(path) as still_ours:
         entry = _entry(connection_id)
         url = _entry_url(entry)
         if token_set is not None and url is None:
-            raise ConnectionStoreError(f'"{entry.get("label")}" has no gateway address to sign in to.')
-        if token_set is not None and issued_by is not None and _bound_url({"baseUrl": issued_by}) != url:
-            raise ConnectionStoreError(f'"{entry.get("label")}" changed address while signing in; sign in again.')
+            raise ConnectionStoreError(
+                f'"{entry.get("label")}" has no gateway address to sign in to.'
+            )
+        if (
+            token_set is not None
+            and issued_by is not None
+            and _bound_url({"baseUrl": issued_by}) != url
+        ):
+            raise ConnectionStoreError(
+                f'"{entry.get("label")}" changed address while signing in; sign in again.'
+            )
         doc, corrupt, _exists = _token_doc(path)
         if url:
             doc["unbound"].pop(url, None)
@@ -444,8 +548,12 @@ def write_tokens(connection_id: str, token_set: Optional[dict], *, issued_by: Op
         _replace(path, doc, corrupt, still_ours)
 
 
-def drop_tokens(connection_ids: list[str], root: Optional[Path] = None, *,
-                detached: Optional[dict[str, dict]] = None) -> None:
+def drop_tokens(
+    connection_ids: list[str],
+    root: Optional[Path] = None,
+    *,
+    detached: Optional[dict[str, dict]] = None,
+) -> None:
     """Forget the sign-ins kept under *connection_ids* (entries removed or re-pointed); no entry
     lookup, so it works after the entry is gone."""
     path = tokens_path(root)
@@ -458,8 +566,11 @@ def drop_tokens(connection_ids: list[str], root: Optional[Path] = None, *,
         removed = set(connection_ids)
         for key, old in (detached or {}).items():
             saved = doc["tokens"].get(key)
-            if (isinstance(saved, dict) and saved.get("provider") == "hermes-cloud-agent"
-                    and saved.get("machinePassSource") in (None, old)):
+            if (
+                isinstance(saved, dict)
+                and saved.get("provider") == "hermes-cloud-agent"
+                and saved.get("machinePassSource") in (None, old)
+            ):
                 removed.add(key)
         if not removed.intersection(doc["tokens"]):
             return

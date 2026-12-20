@@ -14,6 +14,7 @@ from hermes_cli._launchers import _launcher_of_another_checkout
 from hermes_cli._startup_fast import project_root_str
 from hermes_cli.colors import Colors, color
 
+
 def _logger(mark: str, col: str):
     return lambda msg: print(f"{color(mark, col)} {msg}")
 
@@ -25,9 +26,21 @@ log_warn = _logger("⚠", Colors.YELLOW)
 
 def _print_box(middle: str, col: str) -> None:
     """Print the 3-line framed heading used by the uninstall screens."""
-    print(color("┌─────────────────────────────────────────────────────────┐", col, Colors.BOLD))
+    print(
+        color(
+            "┌─────────────────────────────────────────────────────────┐",
+            col,
+            Colors.BOLD,
+        )
+    )
     print(color(middle, col, Colors.BOLD))
-    print(color("└─────────────────────────────────────────────────────────┘", col, Colors.BOLD))
+    print(
+        color(
+            "└─────────────────────────────────────────────────────────┘",
+            col,
+            Colors.BOLD,
+        )
+    )
 
 
 def _prompt(text: str):
@@ -104,7 +117,7 @@ def find_shell_configs() -> list:
     """Find shell configuration files that might have PATH entries."""
     home = Path.home()
     configs = []
-    
+
     candidates = [
         home / ".bashrc",
         home / ".bash_profile",
@@ -112,11 +125,11 @@ def find_shell_configs() -> list:
         home / ".zshrc",
         home / ".zprofile",
     ]
-    
+
     for config in candidates:
         if config.exists():
             configs.append(config)
-    
+
     return configs
 
 
@@ -127,35 +140,38 @@ def remove_path_from_shell_configs():
         try:
             content = config_path.read_text(encoding="utf-8-sig")
             original_content = content
-            
+
             # Remove lines containing hermes-agent or hermes PATH entries
             new_lines = []
             skip_next = False
-            
-            for line in content.split('\n'):
+
+            for line in content.split("\n"):
                 # Skip the "# Hermes Agent" comment and following line
-                if '# Hermes Agent' in line or '# hermes-agent' in line:
+                if "# Hermes Agent" in line or "# hermes-agent" in line:
                     skip_next = True
                     continue
-                if skip_next and ('hermes' in line.lower() and 'PATH' in line):
+                if skip_next and ("hermes" in line.lower() and "PATH" in line):
                     skip_next = False
                     continue
                 skip_next = False
-                
+
                 # Remove any PATH line containing hermes
-                if 'hermes' in line.lower() and ('PATH=' in line or 'path=' in line.lower()):
+                if "hermes" in line.lower() and (
+                    "PATH=" in line or "path=" in line.lower()
+                ):
                     continue
-                    
+
                 new_lines.append(line)
-            
-            new_content = '\n'.join(new_lines)
-            
+
+            new_content = "\n".join(new_lines)
+
             # Clean up multiple blank lines
-            while '\n\n\n' in new_content:
-                new_content = new_content.replace('\n\n\n', '\n\n')
-            
+            while "\n\n\n" in new_content:
+                new_content = new_content.replace("\n\n\n", "\n\n")
+
             if new_content != original_content:
                 from utils import atomic_write_text
+
                 # The user's own rc, never backed up: a bare write_text() truncates before the new
                 # content lands and a crash mid-write would leave an empty ~/.zshrc. Atomic replace
                 # also follows a symlinked rc; preserve_mode keeps its bits/owner (sudo-run uninstalls).
@@ -176,19 +192,19 @@ def remove_wrapper_script():
         Path("/usr/local/bin/hermes-acp"),
         Path("/usr/local/bin/hermes-agent"),
     ]
-    
+
     removed = []
     for wrapper in wrapper_paths:
         if wrapper.exists():
             try:
                 # Check if it's our wrapper (contains hermes_cli reference)
                 content = wrapper.read_text(encoding="utf-8-sig")
-                if 'hermes_cli' in content or 'hermes-agent' in content:
+                if "hermes_cli" in content or "hermes-agent" in content:
                     wrapper.unlink()
                     removed.append(wrapper)
             except Exception as e:
                 log_warn(f"Could not remove {wrapper}: {e}")
-    
+
     return removed
 
 
@@ -230,7 +246,11 @@ def remove_node_symlinks(hermes_home: Path) -> list:
         link.unlink()
         return True
 
-    candidates = (bin_dir / name for name in ("node", "npm", "npx") for bin_dir in _node_symlink_candidate_dirs())
+    candidates = (
+        bin_dir / name
+        for name in ("node", "npm", "npx")
+        for bin_dir in _node_symlink_candidate_dirs()
+    )
     return _remove_each(candidates, _unlink_ours)
 
 
@@ -245,11 +265,13 @@ def uninstall_gateway_service():
     - All platforms: standalone ``hermes gateway run`` processes
     """
     import platform
+
     stopped_something = False
 
     # 1. Kill any standalone gateway processes (all platforms)
     try:
         from hermes_cli.gateway import kill_gateway_processes, find_gateway_pids
+
         killed = kill_gateway_processes() if find_gateway_pids() else 0
         if killed:
             log_success(f"Killed {killed} running gateway process(es)")
@@ -274,17 +296,27 @@ def uninstall_gateway_service():
 def _remove_systemd_gateway() -> bool:
     """Linux: uninstall systemd services (both user and system scopes)."""
     from hermes_cli.gateway import (
-        _systemctl_cmd, _systemd_unit_belongs_to_current_home, get_service_name, get_systemd_unit_path,
+        _systemctl_cmd,
+        _systemd_unit_belongs_to_current_home,
+        get_service_name,
+        get_systemd_unit_path,
     )
+
     svc_name = get_service_name()
     removed_any = False
     for is_system, scope in ((False, "user"), (True, "system")):
         unit_path = get_systemd_unit_path(system=is_system)
-        if not unit_path.exists() or not _systemd_unit_belongs_to_current_home(is_system):
+        if not unit_path.exists() or not _systemd_unit_belongs_to_current_home(
+            is_system
+        ):
             continue
         try:
-            if is_system and os.geteuid() != 0:  # windows-footgun: ok — Linux-only systemd path
-                log_warn(f"System gateway service exists at {unit_path} but needs sudo to remove")
+            if (
+                is_system and os.geteuid() != 0
+            ):  # windows-footgun: ok — Linux-only systemd path
+                log_warn(
+                    f"System gateway service exists at {unit_path} but needs sudo to remove"
+                )
                 continue
             cmd = _systemctl_cmd(is_system)
             for verb in ("stop", "disable"):
@@ -313,7 +345,13 @@ def _launchd_gateway_plists() -> list[Path]:
     from hermes_cli.gateway import get_launchd_plist_path
 
     launch_agents = get_launchd_plist_path().parent
-    return sorted({p for pattern in _LAUNCHD_GATEWAY_PLIST_PATTERNS for p in launch_agents.glob(pattern)})
+    return sorted(
+        {
+            p
+            for pattern in _LAUNCHD_GATEWAY_PLIST_PATTERNS
+            for p in launch_agents.glob(pattern)
+        }
+    )
 
 
 def _remove_launchd_gateway() -> bool:
@@ -327,12 +365,20 @@ def _remove_launchd_gateway() -> bool:
     job whose plist is gone.
     """
     plists = _launchd_gateway_plists()
-    uid = os.getuid()  # windows-footgun: ok — darwin-only (called from the macOS branch)
+    uid = (
+        os.getuid()
+    )  # windows-footgun: ok — darwin-only (called from the macOS branch)
     for plist_path in plists:
         label = plist_path.stem
         for domain in (f"gui/{uid}", f"user/{uid}"):
-            subprocess.run(["launchctl", "bootout", f"{domain}/{label}"], capture_output=True, check=False)
-        subprocess.run(["launchctl", "unload", str(plist_path)], capture_output=True, check=False)
+            subprocess.run(
+                ["launchctl", "bootout", f"{domain}/{label}"],
+                capture_output=True,
+                check=False,
+            )
+        subprocess.run(
+            ["launchctl", "unload", str(plist_path)], capture_output=True, check=False
+        )
         plist_path.unlink()
         log_success(f"Removed macOS gateway service ({plist_path})")
     return bool(plists)
@@ -342,7 +388,15 @@ def _remove_windows_gateway() -> bool:
     """Windows: uninstall Scheduled Task + Startup-folder entry via ``gateway_windows`` (it owns
     schtasks /Delete, the .cmd unlink and stopping the detached pythonw gateway)."""
     from hermes_cli import gateway_windows as gw
-    if not any(probe() for probe in (gw.is_installed, gw.is_task_registered, gw.is_startup_entry_installed)):
+
+    if not any(
+        probe()
+        for probe in (
+            gw.is_installed,
+            gw.is_task_registered,
+            gw.is_startup_entry_installed,
+        )
+    ):
         return False
     try:
         gw.stop()
@@ -351,7 +405,9 @@ def _remove_windows_gateway() -> bool:
     try:
         removed = gw.uninstall()
         if removed is False:
-            log_warn("Windows gateway Scheduled Task is still registered; remove it manually in Task Scheduler")
+            log_warn(
+                "Windows gateway Scheduled Task is still registered; remove it manually in Task Scheduler"
+            )
             return False
         log_success("Removed Windows gateway (Scheduled Task + Startup entry)")
         return True
@@ -364,7 +420,8 @@ def _remove_windows_gateway() -> bool:
 _GATEWAY_SERVICE_REMOVERS = {
     "Linux": (_remove_systemd_gateway, "Could not check systemd gateway services"),
     "Darwin": (_remove_launchd_gateway, "Could not remove launchd gateway service"),
-    "Windows": (_remove_windows_gateway, "Could not check Windows gateway service")}
+    "Windows": (_remove_windows_gateway, "Could not check Windows gateway service"),
+}
 
 # Windows helpers. install.ps1 leaves four things no rc file covers: User-scope env vars
 # HERMES_HOME / HERMES_GIT_BASH_PATH (HKCU\Environment), User-scope PATH entries
@@ -373,18 +430,29 @@ _GATEWAY_SERVICE_REMOVERS = {
 # they work under Constrained Language Mode; new shells see them without WM_SETTINGCHANGE.
 
 
-def _hermes_path_markers(hermes_home: Path, *, include_managed_bin: bool = False) -> list[str]:
+def _hermes_path_markers(
+    hermes_home: Path, *, include_managed_bin: bool = False
+) -> list[str]:
     r"""Prefixes identifying Hermes-owned User-PATH entries (prefix match sweeps git\cmd, git\bin,
     node...). ``include_managed_bin`` adds ``<root>\bin`` (launchers + managed uv) — only when that
     dir is about to be deleted, so a keep-data uninstall keeps the working uv resolvable."""
     root = str(hermes_home).rstrip("\\/")
-    subs = ("hermes-agent", "git", "node", "venv") + (("bin",) if include_managed_bin else ())
+    subs = ("hermes-agent", "git", "node", "venv") + (
+        ("bin",) if include_managed_bin else ()
+    )
     return [f"{root}\\{sub}" for sub in subs]
 
 
-def remove_path_from_windows_registry(hermes_home: Path, *, include_managed_bin: bool = False) -> list[str]:
+def remove_path_from_windows_registry(
+    hermes_home: Path, *, include_managed_bin: bool = False
+) -> list[str]:
     """Strip Hermes-owned entries from User-scope PATH in the registry (see ``_hermes_path_markers``)."""
-    markers = tuple(m.lower() for m in _hermes_path_markers(hermes_home, include_managed_bin=include_managed_bin))
+    markers = tuple(
+        m.lower()
+        for m in _hermes_path_markers(
+            hermes_home, include_managed_bin=include_managed_bin
+        )
+    )
 
     def edit(winreg, key, removed):
         try:
@@ -399,11 +467,14 @@ def remove_path_from_windows_registry(hermes_home: Path, *, include_managed_bin:
         if removed:
             winreg.SetValueEx(key, "Path", 0, path_type, ";".join(kept))
 
-    return _edit_user_environment(edit, warn_label="Could not edit User PATH in registry")
+    return _edit_user_environment(
+        edit, warn_label="Could not edit User PATH in registry"
+    )
 
 
 def remove_hermes_env_vars_windows() -> list[str]:
     """Delete HERMES_HOME and HERMES_GIT_BASH_PATH from User-scope env vars."""
+
     def edit(winreg, key, removed):
         for name in ("HERMES_HOME", "HERMES_GIT_BASH_PATH"):
             try:
@@ -416,7 +487,9 @@ def remove_hermes_env_vars_windows() -> list[str]:
             except OSError as e:
                 log_warn(f"Could not delete {name} from User env: {e}")
 
-    return _edit_user_environment(edit, warn_label="Could not open User Environment key")
+    return _edit_user_environment(
+        edit, warn_label="Could not open User Environment key"
+    )
 
 
 def _edit_user_environment(edit, *, warn_label: str) -> list[str]:
@@ -429,8 +502,12 @@ def _edit_user_environment(edit, *, warn_label: str) -> list[str]:
     except ImportError:
         return removed  # not on Windows, nothing to do
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0,
-                            winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            "Environment",
+            0,
+            winreg.KEY_READ | winreg.KEY_WRITE,
+        ) as key:
             edit(winreg, key, removed)
     except OSError as e:
         log_warn(f"{warn_label}: {e}")
@@ -441,7 +518,9 @@ def remove_portable_tooling_windows(hermes_home: Path) -> list[Path]:
     """Delete the PortableGit / Node / gateway-service dirs the Windows installer created under
     ``hermes_home`` (isolated from any system Git / Node, so nothing else breaks)."""
     targets = (hermes_home / sub for sub in ("git", "node", "gateway-service"))
-    return _remove_each((t for t in targets if t.exists()), lambda t: shutil.rmtree(t) or True)
+    return _remove_each(
+        (t for t in targets if t.exists()), lambda t: shutil.rmtree(t) or True
+    )
 
 
 def _xdg_leftover_paths(full_uninstall: bool) -> tuple[list[Path], list[Path]]:
@@ -477,7 +556,13 @@ def remove_desktop_app_leftovers(*, full_uninstall: bool) -> list[Path]:
     home = Path.home()
     if _sys.platform == "darwin":
         library = home / "Library"
-        for parent in ("Caches", "Logs", "WebKit", "HTTPStorages", "Saved Application State"):
+        for parent in (
+            "Caches",
+            "Logs",
+            "WebKit",
+            "HTTPStorages",
+            "Saved Application State",
+        ):
             parent_dir = library / parent
             if not parent_dir.is_dir():
                 continue
@@ -609,6 +694,7 @@ def _is_default_hermes_home(hermes_home: Path) -> bool:
     """Return True when ``hermes_home`` points at the default (non-profile) root."""
     try:
         from hermes_constants import get_default_hermes_root
+
         return hermes_home.resolve() == get_default_hermes_root().resolve()
     except Exception:
         return False
@@ -635,12 +721,25 @@ def _uninstall_profile(profile) -> None:
     log_info(f"Uninstalling profile '{name}'...")
 
     # 1. Gateway service, via `python -m hermes_cli.main` (the `hermes` wrapper may be half-gone).
-    hermes_invocation = [sys.executable, "-P", "-m", "hermes_cli.main", "--profile", name]
+    hermes_invocation = [
+        sys.executable,
+        "-P",
+        "-m",
+        "hermes_cli.main",
+        "--profile",
+        name,
+    ]
     for subcmd in ("stop", "uninstall"):
         try:
             subprocess.run(
-                hermes_invocation + ["gateway", subcmd], capture_output=True, text=True,
-                encoding='utf-8', errors='replace', timeout=60, check=False)
+                hermes_invocation + ["gateway", subcmd],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+                check=False,
+            )
         except subprocess.TimeoutExpired:
             log_warn(f"  Gateway {subcmd} timed out for '{name}'")
         except Exception as e:
@@ -660,14 +759,22 @@ def _uninstall_profile(profile) -> None:
 
 def run_data_uninstall(args):
     """Erase this home's data, preserving installed runtimes and sibling profiles."""
-    from hermes_cli.data_cleanup import guard_data_removal_home, plan_data_removal, remove_data
+    from hermes_cli.data_cleanup import (
+        guard_data_removal_home,
+        plan_data_removal,
+        remove_data,
+    )
     from hermes_cli.gui_uninstall import desktop_userdata_dir
 
     home = get_hermes_home()
     try:
         userdata = getattr(args, "desktop_userdata", None)
         guard_data_removal_home(home, get_project_root())
-        plan = plan_data_removal(home, get_project_root(), Path(userdata) if userdata else desktop_userdata_dir())
+        plan = plan_data_removal(
+            home,
+            get_project_root(),
+            Path(userdata) if userdata else desktop_userdata_dir(),
+        )
     except (OSError, ValueError, RuntimeError) as exc:
         log_warn(str(exc))
         raise SystemExit(1) from exc
@@ -685,7 +792,9 @@ def run_data_uninstall(args):
     if bool(getattr(args, "dry_run", False)):
         print("Dry run: no data or processes changed.")
         return
-    if not bool(getattr(args, "yes", False)) and not _confirm_yes("to remove this home's data"):
+    if not bool(getattr(args, "yes", False)) and not _confirm_yes(
+        "to remove this home's data"
+    ):
         return
     from hermes_cli.data_cleanup_holders import quiescent_home
 
@@ -727,7 +836,9 @@ def run_gui_uninstall(args):
     skip_confirm = bool(getattr(args, "yes", False))
 
     print()
-    _print_box("│         ☤ Hermes Chat GUI Uninstaller                  │", Colors.MAGENTA)
+    _print_box(
+        "│         ☤ Hermes Chat GUI Uninstaller                  │", Colors.MAGENTA
+    )
     print()
 
     if not summary["gui_installed"]:
@@ -735,7 +846,12 @@ def run_gui_uninstall(args):
         print(f"  Checked: {hermes_home}, and the standard app locations for this OS.")
         return
 
-    print(color("This removes the Chat GUI only. The Hermes agent stays installed.", Colors.CYAN))
+    print(
+        color(
+            "This removes the Chat GUI only. The Hermes agent stays installed.",
+            Colors.CYAN,
+        )
+    )
     print()
     print(color("Will remove:", Colors.YELLOW, Colors.BOLD))
     for p in (*summary["source_built_artifacts"], *summary["packaged_app_paths"]):
@@ -766,7 +882,9 @@ def run_gui_uninstall(args):
     uninstall_gui(hermes_home)
 
     print()
-    _print_box("│            ✓ Chat GUI Uninstalled!                      │", Colors.GREEN)
+    _print_box(
+        "│            ✓ Chat GUI Uninstalled!                      │", Colors.GREEN
+    )
     print()
     print("The Hermes agent is still installed. Run 'hermes' to use the CLI,")
     print("or 'hermes uninstall' to remove the agent too.")
@@ -788,7 +906,10 @@ def dispatch_uninstall(args, *, require_tty) -> None:
     if migrate_arg is not None and not str(migrate_arg).strip():
         import sys as _sys
 
-        print("Error: --migrate-from-source requires a non-empty checkout path.", file=_sys.stderr)
+        print(
+            "Error: --migrate-from-source requires a non-empty checkout path.",
+            file=_sys.stderr,
+        )
         raise SystemExit(2)
 
     if inspect_migration or migrate_arg is not None:
@@ -817,7 +938,11 @@ def dispatch_uninstall(args, *, require_tty) -> None:
             ("bundle_commit_date", "--bundle-commit-date", False),
             ("json", "--json", True),
         )
-        if (bool(getattr(args, attr, False)) if is_bool else getattr(args, attr, None) is not None)
+        if (
+            bool(getattr(args, attr, False))
+            if is_bool
+            else getattr(args, attr, None) is not None
+        )
     ]
     if migration_only_flags:
         import sys as _sys
@@ -848,14 +973,17 @@ def dispatch_uninstall(args, *, require_tty) -> None:
 def run_uninstall(args):
     """
     Run the uninstall process.
-    
+
     Options:
     - Full uninstall: removes code + ~/.hermes/ (configs, data, logs)
     - Keep data: removes code but keeps ~/.hermes/ for future reinstall
     """
     _refuse_if_steward_owned()
 
-    from hermes_cli.data_cleanup import guard_data_removal_home, guard_whole_home_removal
+    from hermes_cli.data_cleanup import (
+        guard_data_removal_home,
+        guard_whole_home_removal,
+    )
 
     project_root = get_project_root()
     configured_home = get_hermes_home()
@@ -863,10 +991,14 @@ def run_uninstall(args):
     # Keep-data mode still deletes under the home (node/, bin/uv, Windows git/), so every mode
     # vets the home before its first step; the dry run reports the same refusal.
     hermes_home = _guarded_home(
-        guard_whole_home_removal if full_flag else guard_data_removal_home, configured_home, project_root)
+        guard_whole_home_removal if full_flag else guard_data_removal_home,
+        configured_home,
+        project_root,
+    )
     if bool(getattr(args, "dry_run", False)):
         _print_uninstall_dry_run(
-            project_root=project_root, hermes_home=hermes_home, full_uninstall=full_flag)
+            project_root=project_root, hermes_home=hermes_home, full_uninstall=full_flag
+        )
         return
 
     # Named profiles (only when uninstalling from the default root) are offered for cleanup too,
@@ -878,12 +1010,18 @@ def run_uninstall(args):
     # Named profiles are NOT auto-removed here — too destructive a default for an unattended run.
     if bool(getattr(args, "yes", False)):
         _perform_uninstall(
-            project_root=project_root, hermes_home=hermes_home, full_uninstall=full_flag,
-            remove_profiles=False, named_profiles=named_profiles)
+            project_root=project_root,
+            hermes_home=hermes_home,
+            full_uninstall=full_flag,
+            remove_profiles=False,
+            named_profiles=named_profiles,
+        )
         return
 
     print()
-    _print_box("│            ☤ Hermes Agent Uninstaller                  │", Colors.MAGENTA)
+    _print_box(
+        "│            ☤ Hermes Agent Uninstaller                  │", Colors.MAGENTA
+    )
     print()
 
     # Show what will be affected
@@ -891,25 +1029,40 @@ def run_uninstall(args):
     print(f"  Code:    {project_root}")
     print(f"  Config:  {hermes_home / 'config.yaml'}")
     print(f"  Secrets: {hermes_home / '.env'}")
-    print(f"  Data:    {hermes_home / 'cron/'}, {hermes_home / 'sessions/'}, {hermes_home / 'logs/'}")
+    print(
+        f"  Data:    {hermes_home / 'cron/'}, {hermes_home / 'sessions/'}, {hermes_home / 'logs/'}"
+    )
     from hermes_cli.gui_uninstall import desktop_userdata_dir
+
     if (desktop_userdata := desktop_userdata_dir()).exists():
-        print(f"  Desktop: {desktop_userdata}  (app data - kept by 'Keep data', removed by 'Full uninstall')")
+        print(
+            f"  Desktop: {desktop_userdata}  (app data - kept by 'Keep data', removed by 'Full uninstall')"
+        )
     print()
 
     if named_profiles:
         print(color("Other profiles detected:", Colors.CYAN, Colors.BOLD))
         for p in named_profiles:
-            print(f"  • {p.name}{' (gateway running)' if getattr(p, 'gateway_running', False) else ''}: {p.path}")
+            print(
+                f"  • {p.name}{' (gateway running)' if getattr(p, 'gateway_running', False) else ''}: {p.path}"
+            )
         print()
 
     # Ask for confirmation
     print(color("Uninstall Options:", Colors.YELLOW, Colors.BOLD))
     print()
-    print("  1) " + color("Keep data", Colors.GREEN) + " - Remove code only, keep configs/sessions/logs")
+    print(
+        "  1) "
+        + color("Keep data", Colors.GREEN)
+        + " - Remove code only, keep configs/sessions/logs"
+    )
     print("     (Recommended - you can reinstall later with your settings intact)")
     print()
-    print("  2) " + color("Full uninstall", Colors.RED) + " - Remove everything including all data")
+    print(
+        "  2) "
+        + color("Full uninstall", Colors.RED)
+        + " - Remove everything including all data"
+    )
     print("     (Warning: This deletes all configs, sessions, and logs permanently)")
     print()
     print("  3) " + color("Cancel", Colors.CYAN) + " - Don't uninstall")
@@ -923,7 +1076,7 @@ def run_uninstall(args):
         _cancelled()
         return
 
-    full_uninstall = (choice == "2")
+    full_uninstall = choice == "2"
     if full_uninstall:
         _guarded_home(guard_whole_home_removal, configured_home, project_root)
 
@@ -937,7 +1090,12 @@ def run_uninstall(args):
         print(color("Other profiles will NOT be removed by default.", Colors.YELLOW))
         print(f"Found {n_profiles} named profile(s): {profile_names}")
         print()
-        resp = _prompt(color(f"Also stop and remove these {n_profiles} profile(s)? [y/N]: ", Colors.BOLD))
+        resp = _prompt(
+            color(
+                f"Also stop and remove these {n_profiles} profile(s)? [y/N]: ",
+                Colors.BOLD,
+            )
+        )
         if resp is None:
             return
         remove_profiles = resp in {"y", "yes"}
@@ -945,10 +1103,23 @@ def run_uninstall(args):
     # Final confirmation
     print()
     if full_uninstall:
-        print(color("⚠️  WARNING: This will permanently delete ALL Hermes data!", Colors.RED, Colors.BOLD))
-        print(color("   Including: configs, API keys, sessions, scheduled jobs, logs", Colors.RED))
+        print(
+            color(
+                "⚠️  WARNING: This will permanently delete ALL Hermes data!",
+                Colors.RED,
+                Colors.BOLD,
+            )
+        )
+        print(
+            color(
+                "   Including: configs, API keys, sessions, scheduled jobs, logs",
+                Colors.RED,
+            )
+        )
         if remove_profiles:
-            print(color(f"   Plus {n_profiles} profile(s): {profile_names}", Colors.RED))
+            print(
+                color(f"   Plus {n_profiles} profile(s): {profile_names}", Colors.RED)
+            )
     else:
         print("This will remove the Hermes code but keep your configuration and data.")
 
@@ -957,8 +1128,12 @@ def run_uninstall(args):
         return
 
     _perform_uninstall(
-        project_root=project_root, hermes_home=hermes_home, full_uninstall=full_uninstall,
-        remove_profiles=remove_profiles, named_profiles=named_profiles)
+        project_root=project_root,
+        hermes_home=hermes_home,
+        full_uninstall=full_uninstall,
+        remove_profiles=remove_profiles,
+        named_profiles=named_profiles,
+    )
 
 
 def _guarded_home(guard, home: Path, project_root: Path) -> Path:
@@ -967,15 +1142,25 @@ def _guarded_home(guard, home: Path, project_root: Path) -> Path:
         return guard(home, project_root)
     except (OSError, ValueError, RuntimeError) as exc:
         log_warn(str(exc))
-        log_info(f"Nothing was removed. HERMES_HOME is {home}: check where it is set "
-                 "(shell profile, service environment, or a Hermes .env file).")
+        log_info(
+            f"Nothing was removed. HERMES_HOME is {home}: check where it is set "
+            "(shell profile, service environment, or a Hermes .env file)."
+        )
         raise SystemExit(1) from exc
 
 
-def _print_uninstall_dry_run(*, project_root: Path, hermes_home: Path, full_uninstall: bool) -> None:
+def _print_uninstall_dry_run(
+    *, project_root: Path, hermes_home: Path, full_uninstall: bool
+) -> None:
     """Print the uninstall plan without stopping services or deleting files."""
     print()
-    print(color("Dry run: no files, services, or environment entries will be changed.", Colors.CYAN, Colors.BOLD))
+    print(
+        color(
+            "Dry run: no files, services, or environment entries will be changed.",
+            Colors.CYAN,
+            Colors.BOLD,
+        )
+    )
     print()
     print(color("Would inspect/remove:", Colors.YELLOW, Colors.BOLD))
     print("  • Gateway services and standalone gateway processes")
@@ -984,6 +1169,7 @@ def _print_uninstall_dry_run(*, project_root: Path, hermes_home: Path, full_unin
     print("  • Desktop Chat GUI artifacts")
     print(f"  • Code checkout: {project_root}")
     from hermes_cli.gui_uninstall import desktop_userdata_dir
+
     userdata = desktop_userdata_dir()
     if not full_uninstall:
         print(f"  • Keep Hermes config/data: {hermes_home}")
@@ -995,7 +1181,9 @@ def _print_uninstall_dry_run(*, project_root: Path, hermes_home: Path, full_unin
             print("  • macOS: dashboard/serve launchd jobs, Electron + setup caches")
         if userdata.exists():
             print(f"  • Desktop app data: {userdata}")
-        profiles = _discover_named_profiles() if _is_default_hermes_home(hermes_home) else []
+        profiles = (
+            _discover_named_profiles() if _is_default_hermes_home(hermes_home) else []
+        )
         if profiles:
             print("  • Named profiles (interactive uninstall asks before removing):")
             for prof in profiles:
@@ -1021,6 +1209,7 @@ def _rmtree(path: Path) -> None:
     """
     if _is_windows():
         from hermes_cli.fs_utils import rmtree_force
+
         rmtree_force(path)
     else:
         shutil.rmtree(path)
@@ -1097,7 +1286,9 @@ def _remove_home(hermes_home: Path, *, remove_profiles: bool) -> None:
     if not removed_home:
         # The checkout and launchers are already gone: claiming success here
         # would leave an orphaned home with no way to re-run the uninstall.
-        log_warn(f"Uninstall did not finish: Hermes data is still present in {hermes_home}")
+        log_warn(
+            f"Uninstall did not finish: Hermes data is still present in {hermes_home}"
+        )
         raise SystemExit(1)
 
 
@@ -1174,7 +1365,10 @@ def remove_dashboard_launchd_jobs() -> list[Path]:
                 try:
                     subprocess.run(
                         ["launchctl", "bootout", f"{domain}/{label}"],
-                        capture_output=True, check=False, timeout=90)
+                        capture_output=True,
+                        check=False,
+                        timeout=90,
+                    )
                 except (OSError, subprocess.TimeoutExpired) as e:
                     log_warn(f"Could not boot out {domain}/{label}: {e}")
             try:
@@ -1191,7 +1385,8 @@ def _perform_uninstall(
     hermes_home: Path,
     full_uninstall: bool,
     remove_profiles: bool,
-    named_profiles: list) -> None:
+    named_profiles: list,
+) -> None:
     """The uninstall steps shared by the interactive and ``--yes`` paths: stop gateway -> strip PATH
     (rc files + Windows registry) -> wrapper/launchers/node symlinks -> Chat GUI artifacts -> delete
     the checkout -> (Windows) PortableGit/Node -> optionally ``$HERMES_HOME`` and named profiles."""
@@ -1209,22 +1404,55 @@ def _perform_uninstall(
     #    resolvable), while the launchers themselves always go. Symlinks go only when they still
     #    point into this home's node dir (never clobber nvm / user-managed Node).
     windows = _is_windows()
-    sweep_managed_bin = windows and full_uninstall and _is_default_hermes_home(hermes_home)
+    sweep_managed_bin = (
+        windows and full_uninstall and _is_default_hermes_home(hermes_home)
+    )
     for on_this_platform, label, remove, success_fmt, none_msg in (
-        (True, "Removing PATH entries from shell configs...",
-         remove_path_from_shell_configs, "Updated {}", "No PATH entries found to remove in shell rc files"),
-        (windows, "Removing PATH entries from Windows User environment...",
-         lambda: remove_path_from_windows_registry(
-             Path(os.path.expandvars(str(hermes_home))), include_managed_bin=sweep_managed_bin),
-         "Removed from User PATH: {}", "No Hermes-owned PATH entries in User environment"),
-        (windows, "Removing HERMES_HOME / HERMES_GIT_BASH_PATH User env vars...",
-         remove_hermes_env_vars_windows, "Removed User env var: {}", "No Hermes-set User env vars to remove"),
-        (True, "Removing hermes command...", remove_wrapper_script, "Removed {}", "No wrapper script found"),
-        (windows, "Removing Windows hermes launchers...",
-         lambda: remove_windows_bin_launchers(project_root),
-         "Removed {}", "No owned Windows hermes launchers removed"),
-        (True, "Removing Hermes-managed node/npm/npx symlinks...",
-         lambda: remove_node_symlinks(hermes_home), "Removed {}", "No Hermes-managed node/npm/npx symlinks found"),
+        (
+            True,
+            "Removing PATH entries from shell configs...",
+            remove_path_from_shell_configs,
+            "Updated {}",
+            "No PATH entries found to remove in shell rc files",
+        ),
+        (
+            windows,
+            "Removing PATH entries from Windows User environment...",
+            lambda: remove_path_from_windows_registry(
+                Path(os.path.expandvars(str(hermes_home))),
+                include_managed_bin=sweep_managed_bin,
+            ),
+            "Removed from User PATH: {}",
+            "No Hermes-owned PATH entries in User environment",
+        ),
+        (
+            windows,
+            "Removing HERMES_HOME / HERMES_GIT_BASH_PATH User env vars...",
+            remove_hermes_env_vars_windows,
+            "Removed User env var: {}",
+            "No Hermes-set User env vars to remove",
+        ),
+        (
+            True,
+            "Removing hermes command...",
+            remove_wrapper_script,
+            "Removed {}",
+            "No wrapper script found",
+        ),
+        (
+            windows,
+            "Removing Windows hermes launchers...",
+            lambda: remove_windows_bin_launchers(project_root),
+            "Removed {}",
+            "No owned Windows hermes launchers removed",
+        ),
+        (
+            True,
+            "Removing Hermes-managed node/npm/npx symlinks...",
+            lambda: remove_node_symlinks(hermes_home),
+            "Removed {}",
+            "No Hermes-managed node/npm/npx symlinks found",
+        ),
     ):
         if on_this_platform:
             _remove_step(label, remove, success_fmt, none_msg)
@@ -1236,6 +1464,7 @@ def _perform_uninstall(
     log_info("Removing desktop Chat GUI artifacts...")
     try:
         from hermes_cli.gui_uninstall import uninstall_gui
+
         if not uninstall_gui(hermes_home, remove_userdata=full_uninstall):
             log_info("No desktop GUI artifacts found")
     except Exception as e:
@@ -1260,8 +1489,10 @@ def _perform_uninstall(
     if windows:
         _remove_step(
             "Removing Windows installer artifacts (PortableGit, Node, gateway-service)...",
-            lambda: remove_portable_tooling_windows(hermes_home), "Removed {}",
-            "No Windows installer artifacts to remove")
+            lambda: remove_portable_tooling_windows(hermes_home),
+            "Removed {}",
+            "No Windows installer artifacts to remove",
+        )
 
     # 4c. Remove managed-runtime trees a PRE-SPLIT install left in
     #     HERMES_HOME. Current installs keep these inside the checkout, so
@@ -1290,27 +1521,34 @@ def _perform_uninstall(
         if sys.platform == "darwin":
             _remove_step(
                 "Removing dashboard/serve launchd jobs...",
-                remove_dashboard_launchd_jobs, "Removed {}",
-                "No dashboard/serve launchd jobs found")
+                remove_dashboard_launchd_jobs,
+                "Removed {}",
+                "No dashboard/serve launchd jobs found",
+            )
         # 5c. macOS: Electron/Chromium and setup cache dirs written OUTSIDE HERMES_HOME
         #     survive both the checkout removal and the home rmtree below (#62209).
         if sys.platform == "darwin":
             _remove_step(
                 "Removing Electron and setup caches...",
-                lambda: _remove_each(_macos_cache_leftover_dirs(), _rmtree_if_exists), "Removed {}",
-                "No Electron or setup caches found")
+                lambda: _remove_each(_macos_cache_leftover_dirs(), _rmtree_if_exists),
+                "Removed {}",
+                "No Electron or setup caches found",
+            )
         _remove_home(hermes_home, remove_profiles=remove_profiles)
     else:
         log_info(f"Keeping configuration and data in {hermes_home}")
 
     print()
-    _print_box("│              ✓ Uninstall Complete!                      │", Colors.GREEN)
+    _print_box(
+        "│              ✓ Uninstall Complete!                      │", Colors.GREEN
+    )
     print()
 
     if not full_uninstall:
         print(color("Your configuration and data have been preserved:", Colors.CYAN))
         print(f"  {hermes_home}/")
         from hermes_cli.gui_uninstall import desktop_userdata_dir
+
         if (desktop_userdata := desktop_userdata_dir()).exists():
             print(f"  {desktop_userdata}  (desktop app data)")
         _, preserved = _xdg_leftover_paths(full_uninstall=False)
@@ -1330,13 +1568,22 @@ def _perform_uninstall(
 
 _REINSTALL_HINT = {
     True: "  iex (irm https://hermes-agent.nousresearch.com/install.ps1)",
-    False: "  curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"}
+    False: "  curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
+}
 # windows -> [(line, color or None)]
 _RELOAD_HINT = {
-    True: [("Open a new terminal (PowerShell / Windows Terminal) to pick up", Colors.YELLOW),
-           ("the updated User PATH and environment variables.", Colors.YELLOW)],
-    False: [("Reload your shell to complete the process:", Colors.YELLOW),
-            ("  source ~/.bashrc  # or ~/.zshrc", None)]}
+    True: [
+        (
+            "Open a new terminal (PowerShell / Windows Terminal) to pick up",
+            Colors.YELLOW,
+        ),
+        ("the updated User PATH and environment variables.", Colors.YELLOW),
+    ],
+    False: [
+        ("Reload your shell to complete the process:", Colors.YELLOW),
+        ("  source ~/.bashrc  # or ~/.zshrc", None),
+    ],
+}
 
 
 class _UninstallArgs:
@@ -1370,6 +1617,7 @@ def main(argv=None) -> int:
     environment being removed.
     """
     import argparse
+
     parser = argparse.ArgumentParser(prog="python -m hermes_cli.uninstall")
     parser.add_argument(
         "--mode",

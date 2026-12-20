@@ -24,7 +24,9 @@ from hermes_constants import PROFILE_ID_RE, _account_home, hermes_root_for_envir
 _RUNTIMES = frozenset({"docker", "podman"})
 _FIELD_SHAPES = {
     "container_name": re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*"),
-    "exec_user": re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?"),
+    "exec_user": re.compile(
+        r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?"
+    ),
     "hermes_bin": re.compile(r"/[^\x00-\x1f]*"),
 }
 
@@ -33,18 +35,35 @@ def _unusable_field(container_info: dict) -> str | None:
     """The first ``.container-mode`` field the host will not act on, or None when all are usable."""
     if container_info["backend"] not in _RUNTIMES:
         return "backend"
-    return next((key for key, shape in _FIELD_SHAPES.items() if not shape.fullmatch(container_info[key])), None)
+    return next(
+        (
+            key
+            for key, shape in _FIELD_SHAPES.items()
+            if not shape.fullmatch(container_info[key])
+        ),
+        None,
+    )
 
 
-def _probe_container(cmd: list, backend: str, env: dict[str, str], via_sudo: bool = False):
+def _probe_container(
+    cmd: list, backend: str, env: dict[str, str], via_sudo: bool = False
+):
     """Run a container inspect probe, returning the CompletedProcess.
 
     Catches TimeoutExpired specifically for a human-readable message;
     all other exceptions propagate naturally.
     """
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
-                              check=False, env=env)
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            check=False,
+            env=env,
+        )
     except subprocess.TimeoutExpired:
         label = f"sudo {backend}" if via_sudo else backend
         print(
@@ -80,7 +99,8 @@ def parse_container_mode(lines) -> dict:
         "backend": info.get("backend", "docker"),
         "container_name": info.get("container_name", "hermes-agent"),
         "exec_user": info.get("exec_user", "hermes"),
-        "hermes_bin": info.get("hermes_bin", "/data/current-package/bin/hermes")}
+        "hermes_bin": info.get("hermes_bin", "/data/current-package/bin/hermes"),
+    }
 
 
 def _names(root: Path, scope: str) -> bool:
@@ -110,7 +130,10 @@ def _module_profile(home: Path, module_home: str) -> str | None:
         if _names(root, scope):
             return profile
     real_scope = _real_entry(scope)
-    return next((profile for root, profile in roots if _reaches(os.fspath(root), real_scope)), None)
+    return next(
+        (profile for root, profile in roots if _reaches(os.fspath(root), real_scope)),
+        None,
+    )
 
 
 def _real_entry(path: str) -> str:
@@ -121,14 +144,18 @@ def _real_entry(path: str) -> str:
 def _reaches(path: str, real_scope: str) -> bool:
     """*path* names the module's entry, itself or through a chain of links, without following that entry:
     the container can turn ``<stateDir>/.hermes`` into a link naming any other home."""
-    for _ in range(41):  # the start, then at most 40 links: the kernel's own limit in one lookup
+    for _ in range(
+        41
+    ):  # the start, then at most 40 links: the kernel's own limit in one lookup
         if _real_entry(path) == real_scope:
             return True
         try:
             path = os.path.join(os.path.dirname(path), os.readlink(path))
         except OSError:  # not a link: the chain ends here
             return False
-        while os.path.basename(path) in ("", ".") and os.path.dirname(path) != path:  # "x/", "x/." name x
+        while (
+            os.path.basename(path) in ("", ".") and os.path.dirname(path) != path
+        ):  # "x/", "x/." name x
             path = os.path.dirname(path)
     return False
 
@@ -142,17 +169,27 @@ def _launch_home() -> Path | None:
     launch_env = environ_before_dotenv_all()
     home = launch_env.get("HOME") or str(_account_home())  # what ``~`` stands for
     raw = launch_env.get("HERMES_HOME", "").strip()
-    return _expand_in(raw, launch_env, home) if raw else hermes_root_for_environment({**launch_env, "HOME": home})
+    return (
+        _expand_in(raw, launch_env, home)
+        if raw
+        else hermes_root_for_environment({**launch_env, "HOME": home})
+    )
 
 
 def _expand_in(raw: str, environ: dict[str, str], home: str) -> Path:
     """``hermes_constants._expand_hermes_home`` (``expandvars``, then a leading ``~``) against *environ*: an
     unset ``$NAME`` (``$HOME`` included) stays literal, as ``expandvars`` leaves it, and ``~`` is *home*."""
-    expanded = re.sub(r"\$(\w+|\{[^}]*\})", lambda m: environ.get(m.group(1).strip("{}"), m.group(0)), raw,
-                      flags=re.ASCII)
+    expanded = re.sub(
+        r"\$(\w+|\{[^}]*\})",
+        lambda m: environ.get(m.group(1).strip("{}"), m.group(0)),
+        raw,
+        flags=re.ASCII,
+    )
     if expanded == "~" or expanded.startswith("~/"):
         return Path(home + expanded[1:])
-    return Path(os.path.expanduser(expanded))  # ``~user`` comes from the password database, not HOME
+    return Path(
+        os.path.expanduser(expanded)
+    )  # ``~user`` comes from the password database, not HOME
 
 
 def read_root_copy() -> dict | None:
@@ -171,28 +208,48 @@ def read_root_copy() -> dict | None:
     except FileNotFoundError:
         return None
     except OSError as exc:  # ELOOP: a symlink
-        _refuse_root_copy(path, f"cannot be opened without following links ({exc.strerror})")
+        _refuse_root_copy(
+            path, f"cannot be opened without following links ({exc.strerror})"
+        )
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
         os.close(fd)
-        _refuse_root_copy(path, f"is not a regular file owned by root that only root can write "
-                                f"(uid {st.st_uid}, mode {stat.filemode(st.st_mode)})")
+        _refuse_root_copy(
+            path,
+            f"is not a regular file owned by root that only root can write "
+            f"(uid {st.st_uid}, mode {stat.filemode(st.st_mode)})",
+        )
     with os.fdopen(fd, encoding="utf-8-sig") as f:
         lines = f.read().splitlines()
     module_home = _fields(lines).get("hermes_home", "")
-    if not os.path.isabs(module_home):  # the scope is unknown, so no home can be judged out of it
-        _refuse_root_copy(path, f"has no absolute hermes_home= line (found {module_home!r})")
+    if not os.path.isabs(
+        module_home
+    ):  # the scope is unknown, so no home can be judged out of it
+        _refuse_root_copy(
+            path, f"has no absolute hermes_home= line (found {module_home!r})"
+        )
     module_profile = _module_profile(get_hermes_home(), module_home)
-    if module_profile is None:  # dotenv may have moved the live home; judge the launch-named one
+    if (
+        module_profile is None
+    ):  # dotenv may have moved the live home; judge the launch-named one
         launch_home = _launch_home()
-        module_profile = None if launch_home is None else _module_profile(launch_home, module_home)
+        module_profile = (
+            None if launch_home is None else _module_profile(launch_home, module_home)
+        )
         if module_profile is None:
             return None
-    return {**parse_container_mode(lines), "source": path, "module_profile": module_profile}
+    return {
+        **parse_container_mode(lines),
+        "source": path,
+        "module_profile": module_profile,
+    }
 
 
 def _refuse_root_copy(path: str, why: str) -> NoReturn:
-    print(f"Error: {path} {why}.\nRe-run the NixOS activation (nixos-rebuild switch) to rewrite it.", file=sys.stderr)
+    print(
+        f"Error: {path} {why}.\nRe-run the NixOS activation (nixos-rebuild switch) to rewrite it.",
+        file=sys.stderr,
+    )
     sys.exit(1)
 
 
@@ -210,14 +267,19 @@ def container_exec_info() -> dict | None:
 
     if not routing_off_at_launch() and (root_copy := read_root_copy()) is not None:
         return root_copy
-    if os.path.lexists(get_hermes_home() / ".container-mode") and run_elsewhere_refusal() is not None:
+    if (
+        os.path.lexists(get_hermes_home() / ".container-mode")
+        and run_elsewhere_refusal() is not None
+    ):
         return None
     info = get_container_exec_info()
     # The backend can write the file between the look above and this read, so the question is asked again.
     return None if info and run_elsewhere_refusal() is not None else info
 
 
-def exec_in_container(container_info: dict, cli_args: list, *, explicit_profile: str | None = None):
+def exec_in_container(
+    container_info: dict, cli_args: list, *, explicit_profile: str | None = None
+):
     """Replace the current process with a command inside the managed container.
 
     Probes whether sudo is needed (rootful containers), then os.execve
@@ -247,7 +309,10 @@ def exec_in_container(container_info: dict, cli_args: list, *, explicit_profile:
 
     module_profile = container_info.get("module_profile")
     if module_profile and not PROFILE_ID_RE.fullmatch(module_profile):
-        print(f"Error: cannot route invalid profile name {module_profile!r} into the container.", file=sys.stderr)
+        print(
+            f"Error: cannot route invalid profile name {module_profile!r} into the container.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     backend = container_info["backend"]
@@ -280,7 +345,12 @@ def exec_in_container(container_info: dict, cli_args: list, *, explicit_profile:
             )
             sys.exit(1)
         cmd_prefix = [sudo_path, "-n", runtime]
-        if _probe_container(cmd_prefix[:2] + inspect_cmd, backend, launch_env, via_sudo=True).returncode != 0:
+        if (
+            _probe_container(
+                cmd_prefix[:2] + inspect_cmd, backend, launch_env, via_sudo=True
+            ).returncode
+            != 0
+        ):
             print(
                 f"Error: container '{container_name}' not found via {backend}.\n"
                 f"\n"
@@ -310,7 +380,11 @@ def exec_in_container(container_info: dict, cli_args: list, *, explicit_profile:
     if module_profile and explicit_profile is None:
         # The NixOS module mounts its stateDir at /data. Map only the validated ID, not a host path.
         env_flags.extend(["-e", f"HERMES_HOME=/data/.hermes/profiles/{module_profile}"])
-    profile_args = ["--profile", explicit_profile] if module_profile is not None and explicit_profile else []
+    profile_args = (
+        ["--profile", explicit_profile]
+        if module_profile is not None and explicit_profile
+        else []
+    )
     exec_cmd = (
         cmd_prefix
         + ["exec", "-it" if sys.stdin.isatty() else "-i", "-u", exec_user]
@@ -319,4 +393,6 @@ def exec_in_container(container_info: dict, cli_args: list, *, explicit_profile:
         + profile_args
         + cli_args
     )
-    os.execve(exec_cmd[0], exec_cmd, launch_env)  # the path checked above; no second PATH search
+    os.execve(
+        exec_cmd[0], exec_cmd, launch_env
+    )  # the path checked above; no second PATH search

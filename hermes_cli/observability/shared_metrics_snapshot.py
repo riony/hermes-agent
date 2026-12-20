@@ -31,7 +31,11 @@ def _mcp_server_count(config: dict[str, Any]) -> int:
     servers = _sub(config, "mcp_servers")
     if not isinstance(servers, dict):
         return 0
-    return sum(1 for spec in servers.values() if not (isinstance(spec, dict) and spec.get("enabled") is False))
+    return sum(
+        1
+        for spec in servers.values()
+        if not (isinstance(spec, dict) and spec.get("enabled") is False)
+    )
 
 
 def _plugin_count(config: dict[str, Any]) -> int:
@@ -42,7 +46,9 @@ def _plugin_count(config: dict[str, Any]) -> int:
 def _cron_job_count() -> int:
     try:
         # utf-8-sig: same dialect as cron/jobs.load_jobs (Windows editors may leave a BOM).
-        with open(get_hermes_home() / "cron" / "jobs.json", encoding="utf-8-sig") as handle:
+        with open(
+            get_hermes_home() / "cron" / "jobs.json", encoding="utf-8-sig"
+        ) as handle:
             jobs = json.load(handle).get("jobs", [])
     except (OSError, ValueError, AttributeError):
         return 0
@@ -55,7 +61,9 @@ def _skill_count() -> int:
     skills_dir = get_hermes_home() / "skills"
     if not skills_dir.is_dir():
         return 0
-    return sum(1 for _ in islice(iter_skill_index_files(skills_dir, "SKILL.md"), _COUNT_CAP))
+    return sum(
+        1 for _ in islice(iter_skill_index_files(skills_dir, "SKILL.md"), _COUNT_CAP)
+    )
 
 
 def _profile_count() -> int:
@@ -124,12 +132,24 @@ def install_age_bucket(home: Path | None = None) -> str:
 
 
 def install_snapshot_fields(
-    *, memory_provider: Any, mcp_servers: int, plugins: int, skills: int, cron_jobs: int,
-    profiles: int, messaging_platforms: int, install_age_bucket: str, main_provider: Any,
-    terminal_backend: Any, display_language: Any,
+    *,
+    memory_provider: Any,
+    mcp_servers: int,
+    plugins: int,
+    skills: int,
+    cron_jobs: int,
+    profiles: int,
+    messaging_platforms: int,
+    install_age_bucket: str,
+    main_provider: Any,
+    terminal_backend: Any,
+    display_language: Any,
 ) -> dict[str, str]:
     """Bounded daily configuration snapshot: counts, closed enums and public names only."""
-    from .shared_metrics_catalog import display_language_metric_name, provider_metric_name
+    from .shared_metrics_catalog import (
+        display_language_metric_name,
+        provider_metric_name,
+    )
 
     size_bucket = contract.size_bucket
     provider = contract._norm(memory_provider)
@@ -137,17 +157,29 @@ def install_snapshot_fields(
     return {
         "cron_job_count_bucket": size_bucket(cron_jobs),
         "display_language": display_language_metric_name(display_language),
-        "install_age_bucket": install_age_bucket if install_age_bucket in contract.INSTALL_AGE_BUCKETS else "unknown",
-        "main_provider": "none" if not main_provider else "auto" if contract._norm(main_provider) == "auto"
-        else provider_metric_name(main_provider),  # ``auto`` is a setting, not a user-named endpoint
+        "install_age_bucket": install_age_bucket
+        if install_age_bucket in contract.INSTALL_AGE_BUCKETS
+        else "unknown",
+        "main_provider": "none"
+        if not main_provider
+        else "auto"
+        if contract._norm(main_provider) == "auto"
+        else provider_metric_name(
+            main_provider
+        ),  # ``auto`` is a setting, not a user-named endpoint
         "mcp_server_count_bucket": size_bucket(mcp_servers),
-        "memory_provider": "builtin" if not provider
-        else provider if provider in contract.MEMORY_PROVIDERS else "plugin",
+        "memory_provider": "builtin"
+        if not provider
+        else provider
+        if provider in contract.MEMORY_PROVIDERS
+        else "plugin",
         "messaging_platform_count_bucket": size_bucket(messaging_platforms),
         "plugin_count_bucket": size_bucket(plugins),
         "profile_count_bucket": size_bucket(profiles),
         "skill_count_bucket": size_bucket(skills),
-        "terminal_backend": backend if backend in contract.TERMINAL_BACKENDS else "other",
+        "terminal_backend": backend
+        if backend in contract.TERMINAL_BACKENDS
+        else "other",
     }
 
 
@@ -161,17 +193,22 @@ def collect_install_snapshot(config: dict[str, Any]) -> dict[str, str]:
     from .shared_metrics_install import install_hosting, install_v4_snapshot_fields
     from .shared_metrics_prepared_compaction import prepare_ahead_state
 
-    return {**install_snapshot_fields(
-        memory_provider=_sub(_sub(config, "memory"), "provider"),
-        mcp_servers=_mcp_server_count(config),
-        plugins=_plugin_count(config),
-        skills=_skill_count(),
-        cron_jobs=_cron_job_count(),
-        profiles=_profile_count(),
-        messaging_platforms=_safe_count(_messaging_platform_count),
-        install_age_bucket=install_age_bucket(),
-        main_provider=_sub(model, "provider") if isinstance(model, dict) else None,
-        terminal_backend=_sub(_sub(config, "terminal"), "backend"),
-        display_language=language,
-    ), **install_v4_snapshot_fields(config), "compression_prepare_ahead": prepare_ahead_state(config),
-        **group_chat_snapshot_fields(), "hosting": install_hosting()}
+    return {
+        **install_snapshot_fields(
+            memory_provider=_sub(_sub(config, "memory"), "provider"),
+            mcp_servers=_mcp_server_count(config),
+            plugins=_plugin_count(config),
+            skills=_skill_count(),
+            cron_jobs=_cron_job_count(),
+            profiles=_profile_count(),
+            messaging_platforms=_safe_count(_messaging_platform_count),
+            install_age_bucket=install_age_bucket(),
+            main_provider=_sub(model, "provider") if isinstance(model, dict) else None,
+            terminal_backend=_sub(_sub(config, "terminal"), "backend"),
+            display_language=language,
+        ),
+        **install_v4_snapshot_fields(config),
+        "compression_prepare_ahead": prepare_ahead_state(config),
+        **group_chat_snapshot_fields(),
+        "hosting": install_hosting(),
+    }

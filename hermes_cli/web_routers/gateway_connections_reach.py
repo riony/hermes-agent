@@ -23,7 +23,10 @@ from starlette.concurrency import run_in_threadpool
 from hermes_cli import gateway_connections as store
 from hermes_cli import gateway_connections_oauth as oauth
 from hermes_cli import gateway_connections_ssh as ssh
-from hermes_cli.oauth_callback_page import CALLBACK_SECURITY_HEADERS, render_oauth_callback_page
+from hermes_cli.oauth_callback_page import (
+    CALLBACK_SECURITY_HEADERS,
+    render_oauth_callback_page,
+)
 
 router = APIRouter()
 
@@ -62,7 +65,9 @@ def _ssh_entry(connection_id: str) -> dict:
     if entry is None:
         raise store.NoSuchConnection(f'No connection with id "{connection_id}".')
     if entry.get("kind") != "ssh":
-        raise store.ConnectionStoreError(f'"{entry.get("label")}" is not an SSH connection.')
+        raise store.ConnectionStoreError(
+            f'"{entry.get("label")}" is not an SSH connection.'
+        )
     return entry
 
 
@@ -75,15 +80,24 @@ async def oauth_status(connection_id: str) -> dict:
 
 
 @router.post("/api/gateway-connections/{connection_id}/oauth/start")
-async def oauth_start(connection_id: str, request: Request, body: dict = Body(default={})) -> dict:
+async def oauth_start(
+    connection_id: str, request: Request, body: dict = Body(default={})
+) -> dict:
     state = request.app.state
     port = getattr(state, "bound_port", None)
     if not port:
-        raise HTTPException(status_code=503, detail="This gateway's listener has not bound a port yet.")
+        raise HTTPException(
+            status_code=503, detail="This gateway's listener has not bound a port yet."
+        )
     provider = str(body.get("provider") or "") if isinstance(body, dict) else ""
-    started = await _call(lambda: oauth.start_sign_in(
-        connection_id, bound_host=str(getattr(state, "bound_host", "") or ""), bound_port=int(port),
-        provider=provider))
+    started = await _call(
+        lambda: oauth.start_sign_in(
+            connection_id,
+            bound_host=str(getattr(state, "bound_host", "") or ""),
+            bound_port=int(port),
+            provider=provider,
+        )
+    )
     return {"ok": True, **started}
 
 
@@ -92,7 +106,12 @@ async def oauth_complete(connection_id: str, body: dict = Body(...)) -> dict:
     url = str(body.get("url") or "") if isinstance(body, dict) else ""
     # The flight is matched to this connection before its code is redeemed (a mismatch is a 400
     # that leaves the other connection's flight usable).
-    return {"ok": True, **await _call(lambda: oauth.complete_from_url(url, connection_id=connection_id))}
+    return {
+        "ok": True,
+        **await _call(
+            lambda: oauth.complete_from_url(url, connection_id=connection_id)
+        ),
+    }
 
 
 @router.delete("/api/gateway-connections/{connection_id}/oauth")
@@ -102,14 +121,23 @@ async def oauth_sign_out(connection_id: str) -> dict:
 
 
 @router.get(oauth.CALLBACK_PATH)
-async def oauth_callback(code: str = "", state: str = "", error: str = "", error_description: str = ""):
+async def oauth_callback(
+    code: str = "", state: str = "", error: str = "", error_description: str = ""
+):
     """The loopback redirect the remote sends the browser to. Answers a page only: the tokens stay
     on this server."""
     try:
-        await run_in_threadpool(lambda: oauth.complete_sign_in(
-            code=code, state=state, error=error, error_description=error_description))
-    except (oauth.OAuthSignInError, store.NoSuchConnection, store.ConnectionStoreError,
-            store.ConnectionStoreBusy):
+        await run_in_threadpool(
+            lambda: oauth.complete_sign_in(
+                code=code, state=state, error=error, error_description=error_description
+            )
+        )
+    except (
+        oauth.OAuthSignInError,
+        store.NoSuchConnection,
+        store.ConnectionStoreError,
+        store.ConnectionStoreBusy,
+    ):
         page = render_oauth_callback_page(
             heading="Sign-in failed.",
             subtitle="Return to Hermes Agent and try signing in again.",
@@ -136,14 +164,24 @@ def _tunnel_view(connection_id: str) -> dict:
 
 @router.get("/api/gateway-connections/{connection_id}/ssh")
 async def ssh_status(connection_id: str) -> dict:
-    return await _call(lambda: (_ssh_entry(connection_id), _tunnel_view(connection_id))[1])
+    return await _call(
+        lambda: (_ssh_entry(connection_id), _tunnel_view(connection_id))[1]
+    )
 
 
 @router.post("/api/gateway-connections/{connection_id}/ssh")
 async def ssh_connect(connection_id: str) -> dict:
-    return await _call(lambda: (ssh.ensure_tunnel(_ssh_entry(connection_id)), _tunnel_view(connection_id))[1])
+    return await _call(
+        lambda: (
+            ssh.ensure_tunnel(_ssh_entry(connection_id)),
+            _tunnel_view(connection_id),
+        )[1]
+    )
 
 
 @router.delete("/api/gateway-connections/{connection_id}/ssh")
 async def ssh_disconnect(connection_id: str) -> dict:
-    return {"ok": True, "disconnected": await _call(lambda: ssh.disconnect(connection_id))}
+    return {
+        "ok": True,
+        "disconnected": await _call(lambda: ssh.disconnect(connection_id)),
+    }

@@ -38,7 +38,11 @@ def _profile_homes(hermes_home: Path) -> list[tuple[str, Path]]:
     profiles_dir = hermes_home / "profiles"
     if not profiles_dir.is_dir():
         return homes
-    from hermes_constants import PROFILE_ID_RE, named_profile_has_identity, named_profile_is_deleted
+    from hermes_constants import (
+        PROFILE_ID_RE,
+        named_profile_has_identity,
+        named_profile_is_deleted,
+    )
 
     try:
         entries = sorted(profiles_dir.iterdir(), key=lambda p: p.name)
@@ -47,7 +51,11 @@ def _profile_homes(hermes_home: Path) -> list[tuple[str, Path]]:
     for entry in entries:
         if entry.name == "default" or not PROFILE_ID_RE.match(entry.name):
             continue
-        if entry.is_dir() and named_profile_has_identity(entry) and not named_profile_is_deleted(entry):
+        if (
+            entry.is_dir()
+            and named_profile_has_identity(entry)
+            and not named_profile_is_deleted(entry)
+        ):
             homes.append((entry.name, entry))
     return homes
 
@@ -68,7 +76,9 @@ def _extract_path_candidates(text: str) -> list[str]:
             if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", key.strip()):
                 line = rest.strip()
         tokens = [
-            m.group(1) if m.group(1) is not None else (m.group(2) if m.group(2) is not None else m.group(3))
+            m.group(1)
+            if m.group(1) is not None
+            else (m.group(2) if m.group(2) is not None else m.group(3))
             for m in re.finditer(r'"([^"]*)"|\'([^\']*)\'|(\S+)', line)
         ]
         for tok in tokens:
@@ -137,7 +147,9 @@ def _argv_references_source(
         return False
     if any(_is_bundle_path_text(arg) for arg in argv):
         return False
-    path_markers, install_sha16 = _source_match_targets(source_root, hermes_home, platform=platform)
+    path_markers, install_sha16 = _source_match_targets(
+        source_root, hermes_home, platform=platform
+    )
     for arg in argv:
         if not arg:
             continue
@@ -158,7 +170,9 @@ def _text_references_source(
 ) -> bool:
     if not text or _is_bundle_path_text(text):
         return False
-    path_markers, install_sha16 = _source_match_targets(source_root, hermes_home, platform=platform)
+    path_markers, install_sha16 = _source_match_targets(
+        source_root, hermes_home, platform=platform
+    )
     for raw_tok in _extract_path_candidates(text):
         norm_tok = _norm_slash_path(raw_tok)
         if any(_token_matches_path_prefix(norm_tok, marker) for marker in path_markers):

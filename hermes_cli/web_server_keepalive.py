@@ -26,6 +26,7 @@ The strike policy overrides the sansio keepalive, so it applies only while uvico
 to extend, and the listener keeps uvicorn's transport untouched rather than a subclass whose ping
 never fires.
 """
+
 from __future__ import annotations
 
 import logging
@@ -67,7 +68,9 @@ def _ws_ping_setting(dash_cfg: Mapping[str, Any], key: str) -> Any:
     return number
 
 
-def listener_ws_ping(host: str, dash_cfg: Mapping[str, Any]) -> tuple[Optional[float], Optional[float]]:
+def listener_ws_ping(
+    host: str, dash_cfg: Mapping[str, Any]
+) -> tuple[Optional[float], Optional[float]]:
     """``(ws_ping_interval, ws_ping_timeout)`` for a listener bound to *host*.
 
     ``(None, None)`` (no protocol ping) on loopback, and on any bind whose config sets either key
@@ -77,7 +80,9 @@ def listener_ws_ping(host: str, dash_cfg: Mapping[str, Any]) -> tuple[Optional[f
 
     if host in _LOOPBACK_HOST_VALUES:
         return None, None
-    if not isinstance(dash_cfg, Mapping):  # a malformed ``dashboard:`` section reads as unset
+    if not isinstance(
+        dash_cfg, Mapping
+    ):  # a malformed ``dashboard:`` section reads as unset
         dash_cfg = {}
     interval = _ws_ping_setting(dash_cfg, "ws_ping_interval")
     timeout = _ws_ping_setting(dash_cfg, "ws_ping_timeout")
@@ -86,7 +91,9 @@ def listener_ws_ping(host: str, dash_cfg: Mapping[str, Any]) -> tuple[Optional[f
     return interval, timeout
 
 
-def ws_ping_strikes(ping_interval: Optional[float], ping_timeout: Optional[float]) -> int:
+def ws_ping_strikes(
+    ping_interval: Optional[float], ping_timeout: Optional[float]
+) -> int:
     """Missed pongs to tolerate for a listener with this cadence.
 
     Two cycles only buy rescue time if detection still lands under ``WS_KEEPALIVE_DETECT_CAP_S``
@@ -96,7 +103,10 @@ def ws_ping_strikes(ping_interval: Optional[float], ping_timeout: Optional[float
     """
     if ping_interval is None or ping_timeout is None:  # pings off
         return 1
-    if ping_interval + DEFAULT_WS_PING_STRIKES * ping_timeout <= WS_KEEPALIVE_DETECT_CAP_S:
+    if (
+        ping_interval + DEFAULT_WS_PING_STRIKES * ping_timeout
+        <= WS_KEEPALIVE_DETECT_CAP_S
+    ):
         return DEFAULT_WS_PING_STRIKES
     return 1
 
@@ -119,20 +129,28 @@ def _make_strike_protocol(base: type, strikes: int) -> type:
         def handle_pong(self, event) -> None:
             # Match against the pending payload BEFORE super() clears it: a matching pong means
             # the peer is alive however many strikes we have already counted.
-            answered = (self.pending_ping_payload is not None
-                        and bytes(event.data) == self.pending_ping_payload)
+            answered = (
+                self.pending_ping_payload is not None
+                and bytes(event.data) == self.pending_ping_payload
+            )
             super().handle_pong(event)
             if answered:
                 self._missed_pongs = 0
 
         def keepalive_timeout(self) -> None:
-            if (self._missed_pongs + 1 < strikes
-                    and not self.close_sent and not self.transport.is_closing()):
+            if (
+                self._missed_pongs + 1 < strikes
+                and not self.close_sent
+                and not self.transport.is_closing()
+            ):
                 self._missed_pongs += 1
                 self.pong_timer = None
                 self.pending_ping_payload = None
-                self.logger.debug("WebSocket keepalive ping timeout (strike %d/%d)",
-                                  self._missed_pongs, strikes)
+                self.logger.debug(
+                    "WebSocket keepalive ping timeout (strike %d/%d)",
+                    self._missed_pongs,
+                    strikes,
+                )
                 self.send_keepalive_ping()  # arms the next pong deadline; handle_pong chains the rest
                 return
             super().keepalive_timeout()
@@ -167,9 +185,14 @@ def _sansio_strike_base() -> Optional[Any]:
     """
     try:
         from uvicorn.protocols.websockets.auto import AutoWebSocketsProtocol
-    except ImportError:  # pragma: no cover -- a uvicorn build without websocket protocols
+    except (
+        ImportError
+    ):  # pragma: no cover -- a uvicorn build without websocket protocols
         return None
-    if not all(callable(getattr(AutoWebSocketsProtocol, hook, None)) for hook in _KEEPALIVE_HOOKS):
+    if not all(
+        callable(getattr(AutoWebSocketsProtocol, hook, None))
+        for hook in _KEEPALIVE_HOOKS
+    ):
         return None
     return AutoWebSocketsProtocol
 
@@ -202,7 +225,9 @@ def strike_keepalive_protocol(ws_ping: tuple[Optional[float], Optional[float]]) 
                 "uvicorn %s has no sansio keepalive to extend, so the two-strike tolerance is "
                 "not applied to non-loopback listeners: a suspended peer still fails after ONE "
                 "missed pong (half-open detection itself is unchanged; uvicorn's own transport "
-                "runs). Upgrade uvicorn to get the rescue band.", uvicorn.__version__)
+                "runs). Upgrade uvicorn to get the rescue band.",
+                uvicorn.__version__,
+            )
         return "auto"
     protocol = _make_strike_protocol(base, strikes)
     _STRIKE_PROTOCOLS[strikes] = protocol

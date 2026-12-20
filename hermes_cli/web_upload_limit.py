@@ -47,12 +47,18 @@ class ChatFileUploadLimitMiddleware:
         if root and path.startswith(root + "/"):
             path = path[len(root) :]
         body_max = _BODY_MAX_BYTES.get(path)
-        if (scope["type"] != "http" or scope["method"] != "POST" or body_max is None
-                or not policy(getattr(scope.get("app"), "state", None)).browser_files):
+        if (
+            scope["type"] != "http"
+            or scope["method"] != "POST"
+            or body_max is None
+            or not policy(getattr(scope.get("app"), "state", None)).browser_files
+        ):
             await self.app(scope, receive, send)
             return
 
-        rejection = JSONResponse(status_code=413, content={"detail": "Upload request is too large"})
+        rejection = JSONResponse(
+            status_code=413, content={"detail": "Upload request is too large"}
+        )
         length = Headers(scope=scope).get("content-length", "").lstrip("0") or "0"
         if (
             length.isascii()

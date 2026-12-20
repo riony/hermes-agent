@@ -6,6 +6,7 @@ independent and may coexist. v1 enforcement is filesystem permissions only (see
 ``docs/design/managed-scope.md`` §7); ``get_managed_dir()`` is the single seam for adding
 macOS / Windows native locations later.
 """
+
 from __future__ import annotations
 
 import copy
@@ -23,7 +24,11 @@ from hermes_cli.stale_modules import drop_stale_root_modules
 
 drop_stale_root_modules()
 
-from utils import fast_safe_load, file_cache_version, file_signature  # file_signature: bound for the bridge above
+from utils import (
+    fast_safe_load,
+    file_cache_version,
+    file_signature,
+)  # file_signature: bound for the bridge above
 from hermes_cli.profile_env import load_env_file
 from hermes_platform.host.facts import os_family
 
@@ -121,14 +126,18 @@ def _cached_read(path: Path, cache: dict[str, tuple], parse, *, strict: bool = F
         logger.warning(
             "managed scope: failed to parse %s: %s — IGNORING this managed file. "
             "Admin policy from this file is NOT being applied. Fix and restart.",
-            path, exc)
+            path,
+            exc,
+        )
         return None
     with _CACHE_LOCK:
         cache[path_key] = (*key, copy.deepcopy(parsed))
     return parsed
 
 
-def _load_managed_file(name: str, cache: dict[str, tuple], parse, *, strict: bool = False) -> dict:
+def _load_managed_file(
+    name: str, cache: dict[str, tuple], parse, *, strict: bool = False
+) -> dict:
     managed_dir = get_managed_dir()
     if managed_dir is None:
         if strict:
@@ -150,12 +159,16 @@ def load_managed_config(*, strict: bool = False) -> dict:
 
     if not get_config_backend().honors_managed_config():
         return {}
-    return _load_managed_file("config.yaml", _CONFIG_CACHE, _parse_managed_config, strict=strict)
+    return _load_managed_file(
+        "config.yaml", _CONFIG_CACHE, _parse_managed_config, strict=strict
+    )
 
 
 def _parse_managed_config(path: Path):
     doc = fast_safe_load(path.read_text(encoding="utf-8-sig"))
-    return {} if doc is None else doc  # an empty file is an empty layer; `[]` or `false` is malformed
+    return (
+        {} if doc is None else doc
+    )  # an empty file is an empty layer; `[]` or `false` is malformed
 
 
 def load_managed_env() -> dict[str, str]:
@@ -164,7 +177,9 @@ def load_managed_env() -> dict[str, str]:
 
 
 def _parse_managed_env(path: Path) -> dict[str, str]:
-    path.read_text(encoding="utf-8-sig")  # load_env_file swallows decode errors; an admin file must fail LOUD
+    path.read_text(
+        encoding="utf-8-sig"
+    )  # load_env_file swallows decode errors; an admin file must fail LOUD
     return load_env_file(path)
 
 
@@ -180,7 +195,9 @@ def promote_bare_models(config: dict, managed: dict) -> tuple[dict, dict]:
     return config, managed
 
 
-def apply_managed_overlay(config: dict, *, strict: bool = False, expand: bool = True) -> dict:
+def apply_managed_overlay(
+    config: dict, *, strict: bool = False, expand: bool = True
+) -> dict:
     """Overlay administrator-pinned config values on top of an already-built dict.
 
     ``${VAR}`` refs in the managed config expand against the PROCESS env only, so a user cannot
@@ -196,8 +213,15 @@ def apply_managed_overlay(config: dict, *, strict: bool = False, expand: bool = 
         if not managed:
             return config
         # Imported lazily to avoid an import cycle (config imports managed_scope).
-        from hermes_cli.config import _deep_merge, _expand_env_vars, _normalize_root_model_keys
-        normalized = _normalize_root_model_keys(_expand_env_vars(managed) if expand else managed)
+        from hermes_cli.config import (
+            _deep_merge,
+            _expand_env_vars,
+            _normalize_root_model_keys,
+        )
+
+        normalized = _normalize_root_model_keys(
+            _expand_env_vars(managed) if expand else managed
+        )
         return _deep_merge(*promote_bare_models(config, normalized))
     except Exception:
         if strict:

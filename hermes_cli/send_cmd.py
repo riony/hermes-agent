@@ -24,7 +24,9 @@ def _fail(msg: str, exit_code: int | None = None) -> int:
     return _FAILURE_EXIT
 
 
-def _read_message_body(positional: Optional[str], file_path: Optional[str]) -> Optional[str]:
+def _read_message_body(
+    positional: Optional[str], file_path: Optional[str]
+) -> Optional[str]:
     """Resolve the message body: positional arg, then ``--file PATH`` / ``--file -`` (stdin), then
     piped stdin when not attached to a TTY. ``None`` when nothing is available (a usage error)."""
     if positional:
@@ -44,7 +46,8 @@ def _read_message_body(positional: Optional[str], file_path: Optional[str]) -> O
                 f'  hermes send --to telegram "optional caption MEDIA:{file_path}"\n'
                 "Add [[as_document]] to deliver an image as an uncompressed file:\n"
                 f'  hermes send --to telegram "[[as_document]] MEDIA:{file_path}"',
-                _USAGE_EXIT)
+                _USAGE_EXIT,
+            )
         except OSError as exc:
             _fail(f"hermes send: cannot read {file_path}: {exc}", _USAGE_EXIT)
 
@@ -56,7 +59,9 @@ def _invalid_whatsapp_mentions(mentions: list[str]) -> list[str]:
     """Return mention values that cannot identify a WhatsApp participant."""
     from gateway.whatsapp_identity import normalize_whatsapp_mention_jid
 
-    return [mention for mention in mentions if not normalize_whatsapp_mention_jid(mention)]
+    return [
+        mention for mention in mentions if not normalize_whatsapp_mention_jid(mention)
+    ]
 
 
 def _emit_result(result_json: str, *, json_mode: bool, quiet: bool) -> int:
@@ -70,14 +75,18 @@ def _emit_result(result_json: str, *, json_mode: bool, quiet: bool) -> int:
     if json_mode:
         print(json.dumps(payload, indent=2))
     elif not quiet:
-        for warning in payload.get("warnings") or ():  # the cause behind an error, or a partial send
+        for warning in (
+            payload.get("warnings") or ()
+        ):  # the cause behind an error, or a partial send
             print(f"hermes send: warning: {warning}", file=sys.stderr)
         if payload.get("error"):
             print(f"hermes send: {payload['error']}", file=sys.stderr)
         elif payload.get("success"):
             print(payload.get("note") or "sent")
         else:
-            print(json.dumps(payload, indent=2))  # unknown shape — dump it, drop nothing
+            print(
+                json.dumps(payload, indent=2)
+            )  # unknown shape — dump it, drop nothing
     if not payload.get("error") and (payload.get("skipped") or payload.get("success")):
         return _SUCCESS_EXIT
     return _FAILURE_EXIT
@@ -87,7 +96,10 @@ def _list_targets(platform_filter: Optional[str], *, json_mode: bool) -> int:
     """Print the channel directory (all configured targets across platforms), reusing the
     ``format_directory_for_display`` rendering the send_message tool shows the model."""
     try:
-        from gateway.channel_directory import format_directory_for_display, load_directory
+        from gateway.channel_directory import (
+            format_directory_for_display,
+            load_directory,
+        )
     except Exception as exc:
         return _fail(f"hermes send: failed to load channel directory: {exc}")
     try:
@@ -100,6 +112,7 @@ def _list_targets(platform_filter: Optional[str], *, json_mode: bool) -> int:
     # outbound sends) so `--list` never hides a working send target.
     try:
         from gateway.config import load_gateway_config
+
         for plat in load_gateway_config().get_connected_platforms():
             plat_name = getattr(plat, "value", str(plat))
             if plat_name not in ("local", "api_server", "webhook"):
@@ -112,7 +125,8 @@ def _list_targets(platform_filter: Optional[str], *, json_mode: bool) -> int:
         if not filtered:
             return _fail(
                 f"hermes send: no targets found for platform '{platform_filter}'. "
-                f"Configured: {', '.join(sorted(platforms)) or '(none)'}")
+                f"Configured: {', '.join(sorted(platforms)) or '(none)'}"
+            )
         platforms = filtered
     if json_mode:
         print(json.dumps({"platforms": platforms}, indent=2, default=str))
@@ -120,13 +134,23 @@ def _list_targets(platform_filter: Optional[str], *, json_mode: bool) -> int:
     if not platforms:
         print("No messaging platforms configured or no channels discovered yet.")
         print("Set one up with `hermes gateway setup`, or run the gateway once so")
-        from hermes_constants import get_default_hermes_root, get_hermes_home, hermes_home_key
+        from hermes_constants import (
+            get_default_hermes_root,
+            get_hermes_home,
+            hermes_home_key,
+        )
+
         home, root = get_hermes_home(), get_default_hermes_root()
         print(f"channel discovery can populate {home / 'channel_directory.json'}.")
         # A gateway started from the default root writes that root's directory, never this profile's.
-        if hermes_home_key(root) != hermes_home_key(home) and (root / "channel_directory.json").exists():
-            print(f"A gateway running from {root} already has {root / 'channel_directory.json'}; "
-                  f"this shell is scoped to profile home {home}, which has none.")
+        if (
+            hermes_home_key(root) != hermes_home_key(home)
+            and (root / "channel_directory.json").exists()
+        ):
+            print(
+                f"A gateway running from {root} already has {root / 'channel_directory.json'}; "
+                f"this shell is scoped to profile home {home}, which has none."
+            )
         return _SUCCESS_EXIT
 
     # Unfiltered: the shared formatter over the merged view. Filtered: a minimal view of our own.
@@ -141,7 +165,10 @@ def _list_targets(platform_filter: Optional[str], *, json_mode: bool) -> int:
         for ch in platforms[plat_name]:
             name = ch.get("name", "?")
             chat_id = ch.get("id") or ch.get("chat_id") or ""
-            print(f"  {plat_name}:{name}" + (f"  [{chat_id}]" if chat_id and chat_id != name else ""))
+            print(
+                f"  {plat_name}:{name}"
+                + (f"  [{chat_id}]" if chat_id and chat_id != name else "")
+            )
         print()
     return _SUCCESS_EXIT
 
@@ -160,12 +187,15 @@ def _load_hermes_env() -> None:
     """
     from hermes_cli.config_backend import config_exists
     import os
+
     try:
         from hermes_cli.config import get_hermes_home
+
         home = get_hermes_home()
     except Exception:
         return
     from agent.secret_scope import current_secret_scope, is_multiplex_active
+
     scope = current_secret_scope() if is_multiplex_active() else None
     if isinstance(scope, dict):
         target: dict = scope
@@ -175,6 +205,7 @@ def _load_hermes_env() -> None:
         if env_path.exists():
             try:
                 from hermes_cli.env_loader import _load_dotenv_with_fallback
+
                 _load_dotenv_with_fallback(env_path, override=True)
             except Exception:
                 pass
@@ -186,10 +217,12 @@ def _load_hermes_env() -> None:
         return
     try:
         from hermes_cli.config_effective import load_user_config_effective
+
         cfg = load_user_config_effective(config_path)
     except Exception:
         return
     from hermes_cli.env_loader import bridge_config_scalars
+
     bridge_config_scalars(cfg, target)
 
 
@@ -198,36 +231,47 @@ def cmd_send(args: argparse.Namespace) -> None:
     # A profile a plugin runs elsewhere sends from that backend: this would load the credentials that
     # backend wrote into the home (its .env and config.yaml) and message a platform with them.
     from hermes_cli.profiles_run_elsewhere import exit_if_profile_runs_elsewhere
+
     exit_if_profile_runs_elsewhere("send")
     _load_hermes_env()  # the downstream gateway config loader reads credentials from os.environ
     if getattr(args, "list_targets", False):  # --list short-circuits everything else
         # `hermes send --list telegram` lands "telegram" in the `message` positional.
-        exit_code = _list_targets(getattr(args, "message", None), json_mode=getattr(args, "json", False))
+        exit_code = _list_targets(
+            getattr(args, "message", None), json_mode=getattr(args, "json", False)
+        )
         sys.exit(exit_code)
     target = (getattr(args, "to", None) or "").strip()
     if not target:
         _fail(
             "hermes send: --to PLATFORM[:channel[:thread]] is required\n"
             "Examples:\n"
-            "  hermes send --to telegram \"hello\"\n"
+            '  hermes send --to telegram "hello"\n'
             "  hermes send --to discord:#ops --file report.md\n"
             "  hermes send --list      # list available targets",
-            _USAGE_EXIT)
+            _USAGE_EXIT,
+        )
     mentions = list(getattr(args, "mentions", None) or [])
     if mentions and target.split(":", 1)[0].strip().lower() != "whatsapp":
-        _fail("hermes send: --mention is only supported for WhatsApp targets.", _USAGE_EXIT)
+        _fail(
+            "hermes send: --mention is only supported for WhatsApp targets.",
+            _USAGE_EXIT,
+        )
     invalid_mentions = _invalid_whatsapp_mentions(mentions)
     if invalid_mentions:
         _fail(
             "hermes send: invalid --mention value(s): "
             f"{', '.join(invalid_mentions)}. Use a phone number or participant JID.",
-            _USAGE_EXIT)
-    message = _read_message_body(getattr(args, "message", None), getattr(args, "file", None))
+            _USAGE_EXIT,
+        )
+    message = _read_message_body(
+        getattr(args, "message", None), getattr(args, "file", None)
+    )
     if message is None or not message.strip():
         _fail(
             "hermes send: no message provided. Pass text as a positional "
             "argument, use --file PATH, or pipe data via stdin.",
-            _USAGE_EXIT)
+            _USAGE_EXIT,
+        )
 
     # Optional subject line: a consistent header for alerting scripts.
     subject = getattr(args, "subject", None)
@@ -247,34 +291,102 @@ def cmd_send(args: argparse.Namespace) -> None:
     if mentions:
         tool_args["mentions"] = mentions
     result = send_message_tool(tool_args)
-    sys.exit(_emit_result(result, json_mode=getattr(args, "json", False), quiet=getattr(args, "quiet", False)))
+    sys.exit(
+        _emit_result(
+            result,
+            json_mode=getattr(args, "json", False),
+            quiet=getattr(args, "quiet", False),
+        )
+    )
 
 
 # (flags, add_argument kwargs) in --help order.
 _SEND_ARGUMENTS = (
-    (("-t", "--to"), dict(metavar="TARGET", default=None, help=(
-        "Delivery target. Format: 'platform' (home channel), "
-        "'platform:chat_id', 'platform:chat_id:thread_id', or "
-        "'platform:#channel-name'. Examples: telegram, "
-        "telegram:-1001234567890:17585, discord:#ops, slack:C0123ABCD, signal:+15551234567."))),
-    (("message",), dict(nargs="?", default=None, help="Message text. If omitted, read from --file or stdin.")),
-    (("-f", "--file"), dict(metavar="PATH", default=None, help=(
-        "Read message body from PATH (text only). Use '-' to force stdin. "
-        "To send an image/document as an attachment, use MEDIA:<path> in the message text instead."))),
-    (("-s", "--subject"), dict(metavar="LINE", default=None, help="Prepend a subject/header line before the message body.")),
-    (("--mention",), dict(dest="mentions", action="append", default=None, metavar="PHONE_OR_JID", help=(
-        "WhatsApp only: add a native participant mention. Repeat for multiple recipients; "
-        "bare phone numbers are normalized to JIDs. Include each matching @<number> near the start of the message text."))),
-    (("-l", "--list"), dict(dest="list_targets", action="store_true", default=False,
-                            help="List available targets. Optional positional filter: `hermes send --list telegram`.")),
-    (("-q", "--quiet"), dict(action="store_true", default=False, help="Suppress stdout on success (exit code only).")),
-    (("--json",), dict(action="store_true", default=False, help="Emit raw JSON result instead of human-readable output.")),
+    (
+        ("-t", "--to"),
+        dict(
+            metavar="TARGET",
+            default=None,
+            help=(
+                "Delivery target. Format: 'platform' (home channel), "
+                "'platform:chat_id', 'platform:chat_id:thread_id', or "
+                "'platform:#channel-name'. Examples: telegram, "
+                "telegram:-1001234567890:17585, discord:#ops, slack:C0123ABCD, signal:+15551234567."
+            ),
+        ),
+    ),
+    (
+        ("message",),
+        dict(
+            nargs="?",
+            default=None,
+            help="Message text. If omitted, read from --file or stdin.",
+        ),
+    ),
+    (
+        ("-f", "--file"),
+        dict(
+            metavar="PATH",
+            default=None,
+            help=(
+                "Read message body from PATH (text only). Use '-' to force stdin. "
+                "To send an image/document as an attachment, use MEDIA:<path> in the message text instead."
+            ),
+        ),
+    ),
+    (
+        ("-s", "--subject"),
+        dict(
+            metavar="LINE",
+            default=None,
+            help="Prepend a subject/header line before the message body.",
+        ),
+    ),
+    (
+        ("--mention",),
+        dict(
+            dest="mentions",
+            action="append",
+            default=None,
+            metavar="PHONE_OR_JID",
+            help=(
+                "WhatsApp only: add a native participant mention. Repeat for multiple recipients; "
+                "bare phone numbers are normalized to JIDs. Include each matching @<number> near the start of the message text."
+            ),
+        ),
+    ),
+    (
+        ("-l", "--list"),
+        dict(
+            dest="list_targets",
+            action="store_true",
+            default=False,
+            help="List available targets. Optional positional filter: `hermes send --list telegram`.",
+        ),
+    ),
+    (
+        ("-q", "--quiet"),
+        dict(
+            action="store_true",
+            default=False,
+            help="Suppress stdout on success (exit code only).",
+        ),
+    ),
+    (
+        ("--json",),
+        dict(
+            action="store_true",
+            default=False,
+            help="Emit raw JSON result instead of human-readable output.",
+        ),
+    ),
 )
 
 
 def register_send_subparser(subparsers) -> argparse.ArgumentParser:
     """Create the ``send`` subparser and return it."""
     from hermes_constants import get_hermes_home
+
     hermes_home = get_hermes_home()
     parser = subparsers.add_parser(
         "send",
@@ -289,18 +401,19 @@ def register_send_subparser(subparsers) -> argparse.ArgumentParser:
         ),
         epilog=(
             "Examples:\n"
-            "  hermes send --to telegram \"deploy finished\"\n"
-            "  echo \"RAM 92%\" | hermes send --to telegram:-1001234567890\n"
+            '  hermes send --to telegram "deploy finished"\n'
+            '  echo "RAM 92%" | hermes send --to telegram:-1001234567890\n'
             "  hermes send --to discord:#ops --file ./report.md\n"
-            "  hermes send --to slack:#eng --subject \"[CI]\" --file build.log\n"
-            "  hermes send --to whatsapp:GROUP@g.us --mention 15551234567 \"@15551234567 hello\"\n"
-            "  hermes send --to telegram \"MEDIA:./chart.png\"   # send a media attachment\n"
+            '  hermes send --to slack:#eng --subject "[CI]" --file build.log\n'
+            '  hermes send --to whatsapp:GROUP@g.us --mention 15551234567 "@15551234567 hello"\n'
+            '  hermes send --to telegram "MEDIA:./chart.png"   # send a media attachment\n'
             "  hermes send --list                  # all platforms\n"
             "  hermes send --list telegram         # filter by platform\n"
             "\n"
             "Exit codes: 0 ok, 1 delivery/backend error, 2 usage error."
         ),
-        formatter_class=argparse.RawDescriptionHelpFormatter)
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     for flags, kwargs in _SEND_ARGUMENTS:
         parser.add_argument(*flags, **kwargs)
     parser.set_defaults(func=cmd_send)

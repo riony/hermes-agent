@@ -128,6 +128,16 @@ enable it only with intent. The executor prompt forbids irreversible
 actions without an explicit authorizing directive, and the evaluator
 escalates to the human rather than deciding outside the goal's envelope.
 
+## Cost attribution
+
+Each role child's settlement record carries its session-cumulative token
+usage (when the driver can read it); the supervisor books the per-cycle
+delta into `run/state.json` under `usage_totals` (per role: cycles,
+input/output/total tokens). `hermes mission status` prints the totals, so
+the executor/evaluator model split and `eval_cadence` choices can be made
+against measured cost rather than estimates. Missing usage is skipped,
+never fabricated.
+
 ## Self-continue (evaluator cadence)
 
 By default the evaluator runs after every executor cycle. For long

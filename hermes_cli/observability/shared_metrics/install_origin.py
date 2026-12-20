@@ -15,7 +15,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-_ORIGIN: ContextVar[str | None] = ContextVar("hermes_extension_install_origin", default=None)
+_ORIGIN: ContextVar[str | None] = ContextVar(
+    "hermes_extension_install_origin", default=None
+)
 
 
 @contextmanager

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 @dataclass
 class ConfigIssue:
     """A detected config structure problem."""
+
     severity: str  # "error", "warning"
     message: str
     hint: str

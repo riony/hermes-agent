@@ -18,11 +18,13 @@ logger = logging.getLogger("hermes_cli.plugins")
 
 def _ignore_after_abandoned_load(method):
     """Turn one registrar into a no-op once the context's load timed out."""
+
     @wraps(method)
     def wrapped(self, *args, **kwargs):
         if getattr(self, "_load_abandoned", False):
             logger.warning(
-                "Plugin '%s' called %s() after its load timed out; ignored", self.manifest.name,
+                "Plugin '%s' called %s() after its load timed out; ignored",
+                self.manifest.name,
                 method.__name__,
             )
             return None
@@ -36,8 +38,12 @@ def ignore_registrars_after_abandoned_load(cls: type) -> None:
     ``register_*``, ``subscribe`` and ``on_unload`` that ``cls`` defines or inherits from a mixin.
     Applied by name over the MRO, so the guard cannot drift from the surface as registrars or
     mixins are added."""
-    names = {name for klass in cls.__mro__ for name in vars(klass)
-             if name.startswith("register_") or name in {"subscribe", "on_unload"}}
+    names = {
+        name
+        for klass in cls.__mro__
+        for name in vars(klass)
+        if name.startswith("register_") or name in {"subscribe", "on_unload"}
+    }
     for name in sorted(names):
         if callable(method := getattr(cls, name)):
             setattr(cls, name, _ignore_after_abandoned_load(method))

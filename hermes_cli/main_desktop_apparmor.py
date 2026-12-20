@@ -48,9 +48,15 @@ def _build_answers_probe(packaged_executable: Path) -> bool:
     """
     resources = packaged_executable.parent / "resources"
     needle = SANDBOX_PROBE_SWITCH.encode()
-    for bundle in (resources / "app.asar.unpacked" / "dist" / "electron-main.mjs", resources / "app.asar"):
+    for bundle in (
+        resources / "app.asar.unpacked" / "dist" / "electron-main.mjs",
+        resources / "app.asar",
+    ):
         try:
-            with bundle.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            with (
+                bundle.open("rb") as handle,
+                mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data,
+            ):
                 if data.find(needle) != -1:
                     return True
         except (OSError, ValueError):
@@ -70,13 +76,24 @@ def chromium_userns_sandbox_verdict(packaged_executable: Path) -> Optional[bool]
         return None
     if not _build_answers_probe(packaged_executable):
         return None
-    env = {key: value for key, value in os.environ.items() if key != "ELECTRON_RUN_AS_NODE"}
+    env = {
+        key: value for key, value in os.environ.items() if key != "ELECTRON_RUN_AS_NODE"
+    }
     try:
         completed = subprocess.run(
-            [str(packaged_executable), "--disable-setuid-sandbox", SANDBOX_PROBE_SWITCH],
-            cwd=packaged_executable.parent, env=env, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=_PROBE_TIMEOUT_S, check=False)
+            [
+                str(packaged_executable),
+                "--disable-setuid-sandbox",
+                SANDBOX_PROBE_SWITCH,
+            ],
+            cwd=packaged_executable.parent,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=_PROBE_TIMEOUT_S,
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired):
         return False
     return completed.returncode == 0
@@ -84,7 +101,9 @@ def chromium_userns_sandbox_verdict(packaged_executable: Path) -> Optional[bool]
 
 def profile_name(packaged_executable: Path) -> str:
     """One profile per install path, so two checkouts never overwrite each other's grant."""
-    digest = hashlib.sha256(str(packaged_executable.resolve()).encode()).hexdigest()[:10]
+    digest = hashlib.sha256(str(packaged_executable.resolve()).encode()).hexdigest()[
+        :10
+    ]
     return f"hermes-desktop-{digest}"
 
 
@@ -111,21 +130,33 @@ def profile_path(packaged_executable: Path) -> Path:
 def unsafe_path_characters(packaged_executable: Path) -> str:
     """The characters of the install path an AppArmor attachment cannot carry literally."""
     path = str(packaged_executable.resolve())
-    return "".join(sorted({ch for ch in path if ch in _AARE_UNSAFE or not ch.isprintable()}))
+    return "".join(
+        sorted({ch for ch in path if ch in _AARE_UNSAFE or not ch.isprintable()})
+    )
 
 
 def _user_can_replace(packaged_executable: Path) -> bool:
     exe = packaged_executable.resolve()
-    return os.access(exe, os.W_OK) or any(os.access(parent, os.W_OK) for parent in exe.parents)
+    return os.access(exe, os.W_OK) or any(
+        os.access(parent, os.W_OK) for parent in exe.parents
+    )
 
 
-def _run(command: list[str], stdin_text: Optional[str] = None) -> Optional[subprocess.CompletedProcess]:
+def _run(
+    command: list[str], stdin_text: Optional[str] = None
+) -> Optional[subprocess.CompletedProcess]:
     """Run one install step; ``None`` (after printing why) when it could not start or timed out."""
     try:
         return subprocess.run(
-            command, input=stdin_text, text=True, encoding="utf-8", errors="replace",
-            check=False, timeout=_SUDO_TIMEOUT_S,
-            stdout=subprocess.DEVNULL if stdin_text is not None else None)
+            command,
+            input=stdin_text,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=_SUDO_TIMEOUT_S,
+            stdout=subprocess.DEVNULL if stdin_text is not None else None,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"✗ {' '.join(command)} failed: {exc}")
         return None
@@ -135,15 +166,21 @@ def _profile_parses(parser: str, text: str) -> bool:
     """Compile *text* as this user without loading it, so a bad profile never reaches /etc."""
     from hermes_constants import get_scratch_dir
 
-    with tempfile.TemporaryDirectory(dir=get_scratch_dir(), prefix="apparmor-") as scratch:
+    with tempfile.TemporaryDirectory(
+        dir=get_scratch_dir(), prefix="apparmor-"
+    ) as scratch:
         candidate = Path(scratch) / "hermes-desktop.profile"
         candidate.write_text(text, encoding="utf-8")
         completed = _run([parser, "--skip-kernel-load", "--skip-cache", str(candidate)])
     if completed is None:
-        print("✗ Could not check the generated profile; nothing was written to /etc/apparmor.d.")
+        print(
+            "✗ Could not check the generated profile; nothing was written to /etc/apparmor.d."
+        )
         return False
     if completed.returncode != 0:
-        print("✗ apparmor_parser rejected the generated profile; nothing was written to /etc/apparmor.d.")
+        print(
+            "✗ apparmor_parser rejected the generated profile; nothing was written to /etc/apparmor.d."
+        )
         return False
     return True
 
@@ -167,33 +204,53 @@ def _write_and_load(sudo: str, parser: str, target: Path, text: str) -> bool:
                 return True
             failure = f"✗ The profile is loaded until reboot, but moving it to {target} failed."
     removed = _run([sudo, "rm", "-f", str(staged)])
-    print(failure + (" Any profile already there is unchanged."
-                     if removed is not None and removed.returncode == 0 else f" Remove {staged} with sudo rm."))
+    print(
+        failure
+        + (
+            " Any profile already there is unchanged."
+            if removed is not None and removed.returncode == 0
+            else f" Remove {staged} with sudo rm."
+        )
+    )
     return False
 
 
 def install_profile(packaged_executable: Path) -> bool:
     """Write and load the profile through sudo (prompting on a terminal). Prints the outcome."""
     if sys.platform != "linux":
-        print("✗ --install-apparmor-profile is Linux only: AppArmor profiles do not exist on this OS.")
+        print(
+            "✗ --install-apparmor-profile is Linux only: AppArmor profiles do not exist on this OS."
+        )
         return False
     target = profile_path(packaged_executable)
     unsafe = unsafe_path_characters(packaged_executable)
     if unsafe:
-        print(f"✗ The install path {packaged_executable.resolve()} contains {unsafe!r}, which AppArmor reads as")
-        print("  pattern syntax (apparmor.d(5), Globbing), so a profile could not name this binary alone.")
-        print("  Move the checkout to a path without these characters, or use the setuid chrome-sandbox helper.")
+        print(
+            f"✗ The install path {packaged_executable.resolve()} contains {unsafe!r}, which AppArmor reads as"
+        )
+        print(
+            "  pattern syntax (apparmor.d(5), Globbing), so a profile could not name this binary alone."
+        )
+        print(
+            "  Move the checkout to a path without these characters, or use the setuid chrome-sandbox helper."
+        )
         return False
     from hermes_platform.resolver import locate_command
 
     sudo = next(iter(locate_command("sudo").command), None)
-    parser = next(iter(locate_command("apparmor_parser", known_dirs=("/usr/sbin", "/sbin")).command),
-                  "apparmor_parser")
+    parser = next(
+        iter(
+            locate_command("apparmor_parser", known_dirs=("/usr/sbin", "/sbin")).command
+        ),
+        "apparmor_parser",
+    )
     text = profile_text(packaged_executable)
     if _user_can_replace(packaged_executable):
-        print("⚠ This profile lets whatever program sits at this path, which your account can replace, use user"
-              " namespaces, so any code running as you gains what the restriction withholds; the setuid"
-              " chrome-sandbox helper avoids that.")
+        print(
+            "⚠ This profile lets whatever program sits at this path, which your account can replace, use user"
+            " namespaces, so any code running as you gains what the restriction withholds; the setuid"
+            " chrome-sandbox helper avoids that."
+        )
     if not sudo:
         print("✗ Installing the AppArmor profile needs sudo, which was not found.")
         print(f"  As root, write {target} with:\n\n{text}")
@@ -206,9 +263,13 @@ def install_profile(packaged_executable: Path) -> bool:
         return False
     verdict = chromium_userns_sandbox_verdict(packaged_executable)
     if verdict is False:
-        print("✗ The profile is loaded, but Chromium's sandbox still cannot start for this binary.")
+        print(
+            "✗ The profile is loaded, but Chromium's sandbox still cannot start for this binary."
+        )
         return False
-    print(f"✓ AppArmor profile installed; Hermes Desktop can use Chromium's user-namespace sandbox ({target}).")
+    print(
+        f"✓ AppArmor profile installed; Hermes Desktop can use Chromium's user-namespace sandbox ({target})."
+    )
     return True
 
 
@@ -216,15 +277,27 @@ def print_no_sandbox_fallback(packaged_executable: Path) -> None:
     """Why the launch falls back to ``--no-sandbox``; the AppArmor fix-it lines only on a host whose
     userns restriction is the reason (``ELECTRON_DISABLE_SANDBOX=1`` alone is the user's choice)."""
     if not apparmor_restricts_userns():
-        print("⚠ Falling back to --no-sandbox because ELECTRON_DISABLE_SANDBOX=1 is set and the Electron"
-              " sandbox helper could not be configured.")
+        print(
+            "⚠ Falling back to --no-sandbox because ELECTRON_DISABLE_SANDBOX=1 is set and the Electron"
+            " sandbox helper could not be configured."
+        )
         return
-    print("⚠ Falling back to --no-sandbox because this Linux host restricts unprivileged user namespaces"
-          " and the Electron sandbox helper could not be configured.")
+    print(
+        "⚠ Falling back to --no-sandbox because this Linux host restricts unprivileged user namespaces"
+        " and the Electron sandbox helper could not be configured."
+    )
     helper = shlex.quote(str(packaged_executable.parent / "chrome-sandbox"))
-    print("  Ubuntu's AppArmor policy (kernel.apparmor_restrict_unprivileged_userns=1) blocks Chromium's")
-    print("  user-namespace sandbox for Hermes Desktop. To keep the sandbox on, run ONE of these:")
+    print(
+        "  Ubuntu's AppArmor policy (kernel.apparmor_restrict_unprivileged_userns=1) blocks Chromium's"
+    )
+    print(
+        "  user-namespace sandbox for Hermes Desktop. To keep the sandbox on, run ONE of these:"
+    )
     print(f"    sudo chown root:root {helper} && sudo chmod 4755 {helper}")
-    print("        Chromium's setuid sandbox helper (recommended; redo after each rebuild)")
+    print(
+        "        Chromium's setuid sandbox helper (recommended; redo after each rebuild)"
+    )
     print("    hermes desktop --install-apparmor-profile")
-    print("        AppArmor profile for this path (survives rebuilds; any program running as you can use it)")
+    print(
+        "        AppArmor profile for this path (survives rebuilds; any program running as you can use it)"
+    )

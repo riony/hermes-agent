@@ -25,7 +25,10 @@ from hermes_cli.bundle_migration.git_safety import (
     parse_semver,
     read_checkout_version,
 )
-from hermes_cli.bundle_migration.inspect import detect_source_root, inspect_source_install
+from hermes_cli.bundle_migration.inspect import (
+    detect_source_root,
+    inspect_source_install,
+)
 from hermes_cli.bundle_migration.launchers import (
     find_source_cli_shims,
     find_source_gui_leftovers,

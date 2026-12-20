@@ -24,7 +24,9 @@ from sqlite_support import read_only_db_uri
 
 _log = logging.getLogger("hermes_cli.web_server")
 
-_WAITING_REMAINING_RE = re.compile(r"^\s*⏳\s+still waiting for idle\s+—\s+(\d+)s left\b")
+_WAITING_REMAINING_RE = re.compile(
+    r"^\s*⏳\s+still waiting for idle\s+—\s+(\d+)s left\b"
+)
 _WAITING_BUDGET_RE = re.compile(r"^\s*⏳\s+Waiting up to (\d+)s for in-flight turns\b")
 _HEARTBEAT_START_RE = re.compile(r"^\s*⏳\s+still waiting for idle\b")
 _HEARTBEAT_CONT_RE = re.compile(
@@ -45,18 +47,28 @@ _POST_PAUSE_LINE_RES = (
 )
 _SESSION_ROUTE_RE = re.compile(r"^agent:([^:]+):([^:]+):([^:]+)(?::(.+))?$")
 _UPDATE_START_PREFIX = "=== hermes-update started "
-_UPDATE_START_RE = re.compile(r"^=== hermes-update started \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?: ([A-Za-z0-9_-]{8,128}))? ===$")
-_UPDATE_CANCELLED_RE = re.compile(r"^=== hermes-update cancelled \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?: ([A-Za-z0-9_-]{8,128}))? ===$")
+_UPDATE_START_RE = re.compile(
+    r"^=== hermes-update started \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?: ([A-Za-z0-9_-]{8,128}))? ===$"
+)
+_UPDATE_CANCELLED_RE = re.compile(
+    r"^=== hermes-update cancelled \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?: ([A-Za-z0-9_-]{8,128}))? ===$"
+)
 
 
-def parse_session_route(session_key: Optional[str]) -> tuple[Optional[str], Optional[str], Optional[str]]:
+def parse_session_route(
+    session_key: Optional[str],
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
     """Parse ``agent:<ns>:<platform>:<chat_type>[:<chat_id>]`` into ``(profile, platform, chat_id)``."""
     if not session_key or not isinstance(session_key, str):
         return None, None, None
     match = _SESSION_ROUTE_RE.match(session_key.strip())
     if not match:
         return None, None, None
-    return profile_from_session_key_namespace(match.group(1)), match.group(2), match.group(4) or None
+    return (
+        profile_from_session_key_namespace(match.group(1)),
+        match.group(2),
+        match.group(4) or None,
+    )
 
 
 def _profile_name_from_home(home: Optional[Any], root_home: Path) -> Optional[str]:
@@ -85,6 +97,7 @@ def _profile_home_for_name(profile: Optional[str], root_home: Path) -> Path:
         return candidate
     with contextlib.suppress(Exception):
         from hermes_cli.profiles import get_profile_dir
+
         resolved = get_profile_dir(profile)
         if resolved.is_dir():
             return resolved
@@ -103,7 +116,9 @@ def _lookup_session_metadata(
         return session_id, None
     uri = read_only_db_uri(db_path)
     try:
-        with contextlib.closing(connect_tracked(uri, tracking_path=db_path, uri=True, timeout=0.5)) as conn:
+        with contextlib.closing(
+            connect_tracked(uri, tracking_path=db_path, uri=True, timeout=0.5)
+        ) as conn:
             row = None
             if session_id:
                 row = conn.execute(
@@ -130,6 +145,7 @@ def _cron_title(job_id: Optional[str], home: Path) -> Optional[str]:
         return None
     with contextlib.suppress(Exception):
         from hermes_cli.update_cmd_drain_report import _cron_job_name
+
         return _cron_job_name(str(job_id), home)
     return None
 
@@ -146,7 +162,11 @@ def _candidate_gateway_homes() -> list[Path]:
     if profiles_dir.is_dir():
         with contextlib.suppress(OSError):
             for entry in sorted(profiles_dir.iterdir()):
-                if entry.is_dir() and not entry.name.startswith(".") and named_profile_has_identity(entry):
+                if (
+                    entry.is_dir()
+                    and not entry.name.startswith(".")
+                    and named_profile_has_identity(entry)
+                ):
                     candidates.append(entry)
     for candidate in candidates:
         resolved = candidate.resolve()
@@ -187,7 +207,9 @@ def _raw_active_work_units(homes: list[Path], root_home: Path) -> list[dict[str,
                 continue
             # Only trust fallback state when the recorded gateway process is live and fresh;
             # a killed/crashed gateway must not leave ghost active work on future pre-flights.
-            if not runtime_status_pid_is_live(record) or runtime_status_is_stale(record):
+            if not runtime_status_pid_is_live(record) or runtime_status_is_stale(
+                record
+            ):
                 continue
             pid = record.get("pid")
             if isinstance(pid, int) and pid in seen_pids:
@@ -209,7 +231,9 @@ def _enrich_chat_identity(
     direct_sid: Optional[str],
     _profile: Optional[str],
 ) -> tuple[Optional[str], Optional[str]]:
-    return _lookup_session_metadata(profile_home, session_id=direct_sid, session_key=raw_session)
+    return _lookup_session_metadata(
+        profile_home, session_id=direct_sid, session_key=raw_session
+    )
 
 
 def _enrich_cron_identity(
@@ -220,7 +244,9 @@ def _enrich_cron_identity(
     _profile: Optional[str],
 ) -> tuple[Optional[str], Optional[str]]:
     job_id = str(unit.get("job_id") or "").strip() or None
-    title = _cron_title(job_id, profile_home) or (f"Routine {job_id}" if job_id else "Routine")
+    title = _cron_title(job_id, profile_home) or (
+        f"Routine {job_id}" if job_id else "Routine"
+    )
     return direct_sid, title
 
 
@@ -242,7 +268,9 @@ def _enrich_delegation_identity(
 ) -> tuple[Optional[str], Optional[str]]:
     goal = str(unit.get("goal") or "").strip()
     title = goal or f"Subagent {unit.get('delegation_id') or ''}".strip()
-    sid, _ = _lookup_session_metadata(profile_home, session_id=direct_sid, session_key=raw_route)
+    sid, _ = _lookup_session_metadata(
+        profile_home, session_id=direct_sid, session_key=raw_route
+    )
     return sid or direct_sid, title
 
 
@@ -253,7 +281,10 @@ def _enrich_process_identity(
     direct_sid: Optional[str],
     _profile: Optional[str],
 ) -> tuple[Optional[str], Optional[str]]:
-    title = str(unit.get("command") or "").strip() or f"Background process {unit.get('process_id') or ''}".strip()
+    title = (
+        str(unit.get("command") or "").strip()
+        or f"Background process {unit.get('process_id') or ''}".strip()
+    )
     return direct_sid, title
 
 
@@ -282,13 +313,21 @@ def _enrich_unit(unit: dict[str, Any], root_home: Path) -> dict[str, Any]:
     route_key = raw_route or raw_session
     route_profile, platform, chat_id = parse_session_route(route_key)
     session_profile, session_platform, session_chat_id = (
-        parse_session_route(raw_session) if raw_session != route_key else (route_profile, platform, chat_id)
+        parse_session_route(raw_session)
+        if raw_session != route_key
+        else (route_profile, platform, chat_id)
     )
 
     explicit_profile = str(unit.get("profile") or "").strip() or None
     home_profile = _profile_name_from_home(unit.get("profile_home"), root_home)
     gateway_profile = str(unit.get("_gateway_profile") or "").strip() or None
-    profile = explicit_profile or route_profile or home_profile or gateway_profile or "default"
+    profile = (
+        explicit_profile
+        or route_profile
+        or home_profile
+        or gateway_profile
+        or "default"
+    )
 
     if parent_sid:
         direct_sid: Optional[str] = parent_sid
@@ -338,7 +377,9 @@ def collect_update_active_work() -> list[dict[str, Any]]:
         if unit.get("kind") == "cron" and unit.get("restart_safe"):
             continue
         enriched = _enrich_unit(unit, root_home)
-        identity = enriched["work_id"] or enriched["session_key"] or enriched["session_id"]
+        identity = (
+            enriched["work_id"] or enriched["session_key"] or enriched["session_id"]
+        )
         if identity is not None:
             key = (enriched["kind"], enriched["profile"], identity, enriched["pid"])
             if key in seen_keys:
@@ -399,7 +440,12 @@ def detect_update_wait_state(
 ) -> dict[str, Any]:
     """Classify whether an in-flight ``hermes-update`` is waiting on active work, cancelling, or safe to cancel."""
     if not running:
-        return {"waiting_for_idle": False, "can_cancel": False, "cancelling": False, "wait_remaining_s": None}
+        return {
+            "waiting_for_idle": False,
+            "can_cancel": False,
+            "cancelling": False,
+            "wait_remaining_s": None,
+        }
 
     from hermes_cli.update_cancel_gate import read_gate_state
 
@@ -407,7 +453,12 @@ def detect_update_wait_state(
     if gate_state == "cancel":
         # Once Cancel wins the gate, surface cancelling explicitly and withdraw both waiting_for_idle
         # and can_cancel so no tab can confirm Force or re-issue Cancel while rollback finishes.
-        return {"waiting_for_idle": False, "can_cancel": False, "cancelling": True, "wait_remaining_s": None}
+        return {
+            "waiting_for_idle": False,
+            "can_cancel": False,
+            "cancelling": True,
+            "wait_remaining_s": None,
+        }
 
     run_lines = _current_run_lines(lines)
     past_pause = gate_state == "committed"
@@ -496,13 +547,21 @@ def escalate_running_update_force(action_id: Optional[str] = None) -> bool:
         escalated = False
         for home in targets:
             with contextlib.suppress(Exception):
-                ack = pause_gateway_for_update(home, force=True, only_if_draining=True, timeout=5.0)
-                if isinstance(ack, dict) and not ack.get("not_draining") and (ack.get("pausing") or ack.get("force")):
+                ack = pause_gateway_for_update(
+                    home, force=True, only_if_draining=True, timeout=5.0
+                )
+                if (
+                    isinstance(ack, dict)
+                    and not ack.get("not_draining")
+                    and (ack.get("pausing") or ack.get("force"))
+                ):
                     escalated = True
         return escalated
 
 
-def _current_run_has_cancel_log(lines: list[str], *, action_id: Optional[str] = None) -> bool:
+def _current_run_has_cancel_log(
+    lines: list[str], *, action_id: Optional[str] = None
+) -> bool:
     """True when the current run in *lines* ended with a cancel log marker (and no completion).
 
     Untagged cancel text (``Update cancelled before modifying files``) only attributes to
@@ -527,7 +586,11 @@ def _current_run_has_cancel_log(lines: list[str], *, action_id: Optional[str] = 
         m = _UPDATE_CANCELLED_RE.match(stripped)
         if m:
             line_id = m.group(1)
-            if (not action_id) or (line_id == action_id) or (not line_id and allow_untagged):
+            if (
+                (not action_id)
+                or (line_id == action_id)
+                or (not line_id and allow_untagged)
+            ):
                 cancelled = True
             continue
         if allow_untagged and "Update cancelled before modifying files" in stripped:
@@ -568,7 +631,12 @@ def resolve_update_cancel_status(
     gate_is_cancel = read_gate_state(target_action_id, log_dir=log_dir) == "cancel"
     id_tagged_log = has_cancel_marker_for_action(lines, target_action_id)
     run_log_cancel = _current_run_has_cancel_log(lines, action_id=target_action_id)
-    if rec_state is None and not gate_is_cancel and not id_tagged_log and not run_log_cancel:
+    if (
+        rec_state is None
+        and not gate_is_cancel
+        and not id_tagged_log
+        and not run_log_cancel
+    ):
         return False, False
 
     if running and (not active_action_id or active_action_id == target_action_id):
@@ -609,4 +677,6 @@ def append_cancel_log(log_path: Path, action_id: Optional[str] = None) -> None:
     with contextlib.suppress(OSError):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with open(log_path, "ab", buffering=0) as log_file:
-            log_file.write(f"\n=== hermes-update cancelled {time.strftime('%Y-%m-%d %H:%M:%S')}{suffix} ===\n".encode())
+            log_file.write(
+                f"\n=== hermes-update cancelled {time.strftime('%Y-%m-%d %H:%M:%S')}{suffix} ===\n".encode()
+            )

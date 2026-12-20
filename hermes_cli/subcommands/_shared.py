@@ -11,12 +11,17 @@ import argparse
 def add_accept_hooks_flag(parser: argparse.ArgumentParser) -> None:
     """Attach ``--accept-hooks`` (shared by every agent subparser so it works in any position)."""
     parser.add_argument(
-        "--accept-hooks", action="store_true", default=argparse.SUPPRESS,
+        "--accept-hooks",
+        action="store_true",
+        default=argparse.SUPPRESS,
         help="Auto-approve unseen shell hooks without a TTY prompt "
-            "(equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).")
+        "(equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).",
+    )
 
 
-def add_yes_flag(parser: argparse.ArgumentParser, help: str = "Skip confirmation prompt") -> None:
+def add_yes_flag(
+    parser: argparse.ArgumentParser, help: str = "Skip confirmation prompt"
+) -> None:
     """Attach ``--yes/-y`` (store_true) with the given help text."""
     parser.add_argument("--yes", "-y", action="store_true", help=help)
 

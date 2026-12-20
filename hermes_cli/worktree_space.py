@@ -27,9 +27,11 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-_GB = 1024 ** 3
+_GB = 1024**3
 _DEFAULT_MIN_FREE_GB = 2
-_UNKNOWN_BLOB_BYTES = 64 * 1024  # a blob a partial clone lacks, when no present blob gives a mean
+_UNKNOWN_BLOB_BYTES = (
+    64 * 1024
+)  # a blob a partial clone lacks, when no present blob gives a mean
 
 
 @dataclass(frozen=True)
@@ -44,17 +46,27 @@ class WorktreeSpaceShortfall:
         return self.floor_bytes + 2 * self.checkout_bytes
 
     def as_detail(self) -> dict:
-        return {"path": self.path, "free_bytes": self.free_bytes, "need_bytes": self.need_bytes,
-                "checkout_bytes": self.checkout_bytes, "floor_bytes": self.floor_bytes}
+        return {
+            "path": self.path,
+            "free_bytes": self.free_bytes,
+            "need_bytes": self.need_bytes,
+            "checkout_bytes": self.checkout_bytes,
+            "floor_bytes": self.floor_bytes,
+        }
 
 
 def _floor_bytes() -> int:
     from hermes_cli.config import load_config_readonly
+
     raw = load_config_readonly().get("worktree_min_free_gb", _DEFAULT_MIN_FREE_GB)
     try:
         return int(float(raw) * _GB)
     except (TypeError, ValueError):
-        logger.debug("worktree_min_free_gb=%r is not a number; using %s", raw, _DEFAULT_MIN_FREE_GB)
+        logger.debug(
+            "worktree_min_free_gb=%r is not a number; using %s",
+            raw,
+            _DEFAULT_MIN_FREE_GB,
+        )
         return _DEFAULT_MIN_FREE_GB * _GB
 
 
@@ -82,13 +94,32 @@ def _checkout_bytes(repo_root: str, ref: str) -> int:
     mean size of the blobs that are here (``_UNKNOWN_BLOB_BYTES`` when none are). A git too old
     for ``--no-lazy-fetch`` (before 2.44) fails the call: 0, and the floor alone gates."""
     from hermes_cli._subprocess_compat import workspace_git
+
     guarded = workspace_git(repo_root)
     if guarded is None:
         return 0
     try:
-        out = subprocess.run([guarded.git, "--no-lazy-fetch", "ls-tree", "-r", "-l", "-z", "--end-of-options", ref],
-                             cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
-                             stdin=subprocess.DEVNULL, env=guarded.env, check=False)
+        out = subprocess.run(
+            [
+                guarded.git,
+                "--no-lazy-fetch",
+                "ls-tree",
+                "-r",
+                "-l",
+                "-z",
+                "--end-of-options",
+                ref,
+            ],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            stdin=subprocess.DEVNULL,
+            env=guarded.env,
+            check=False,
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         logger.debug("worktree space: git ls-tree failed in %s: %s", repo_root, exc)
         return 0
@@ -102,10 +133,14 @@ def _checkout_bytes(repo_root: str, ref: str) -> int:
                 known.append(int(fields[3]))
             else:  # "BAD": not in this partial clone
                 unknown += 1
-    return sum(known) + unknown * (sum(known) // len(known) if known else _UNKNOWN_BLOB_BYTES)
+    return sum(known) + unknown * (
+        sum(known) // len(known) if known else _UNKNOWN_BLOB_BYTES
+    )
 
 
-def worktree_space_shortfall(repo_root: str, ref: str = "HEAD") -> Optional[WorktreeSpaceShortfall]:
+def worktree_space_shortfall(
+    repo_root: str, ref: str = "HEAD"
+) -> Optional[WorktreeSpaceShortfall]:
     """How far the disk under ``<repo_root>/.worktrees`` is from room for one more checkout of
     *ref* (the branch or base the new tree starts from), or
     None when there is room, the check is off (``worktree_min_free_gb`` <= 0) or free space
@@ -117,59 +152,80 @@ def worktree_space_shortfall(repo_root: str, ref: str = "HEAD") -> Optional[Work
     if free is None:
         return None
     checkout = 0 if free < floor else _checkout_bytes(repo_root, ref)
-    shortfall = WorktreeSpaceShortfall(str(_existing_dir(Path(repo_root) / ".worktrees")), free, checkout, floor)
+    shortfall = WorktreeSpaceShortfall(
+        str(_existing_dir(Path(repo_root) / ".worktrees")), free, checkout, floor
+    )
     return shortfall if free < shortfall.need_bytes else None
 
 
 def _size(n: int) -> str:
     if n >= _GB:
         return f"{n / _GB:.1f}".removesuffix(".0") + " GB"
-    return f"{max(1, round(n / 1024 ** 2))} MB" if n else "0 MB"
+    return f"{max(1, round(n / 1024**2))} MB" if n else "0 MB"
 
 
 def shortfall_summary(s: WorktreeSpaceShortfall) -> str:
     """What happened, without any command: for every surface."""
-    checkout = (f"A new worktree of this repo needs about {_size(s.checkout_bytes)}, and Hermes keeps"
-                if s.checkout_bytes else "Hermes keeps")
-    return (f"Not creating a worktree: {s.path} is on a disk with {_size(s.free_bytes)} free. {checkout} "
-            f"{_size(s.floor_bytes)} free so sessions and tools can still write.")
+    checkout = (
+        f"A new worktree of this repo needs about {_size(s.checkout_bytes)}, and Hermes keeps"
+        if s.checkout_bytes
+        else "Hermes keeps"
+    )
+    return (
+        f"Not creating a worktree: {s.path} is on a disk with {_size(s.free_bytes)} free. {checkout} "
+        f"{_size(s.floor_bytes)} free so sessions and tools can still write."
+    )
 
 
-def shortfall_message(s: WorktreeSpaceShortfall, *, anyway: str = "run hermes without -w") -> str:
+def shortfall_message(
+    s: WorktreeSpaceShortfall, *, anyway: str = "run hermes without -w"
+) -> str:
     """The refusal a terminal prints: ``shortfall_summary`` plus the ways past it. *anyway* is the
     surface's own way to go ahead without the margin."""
     from hermes_constants import profile_cli_selector
+
     sel = profile_cli_selector()
-    return "\n".join([
-        shortfall_summary(s),
-        "To get past this:",
-        f"  - free space: hermes {sel}worktree prune --emergency  (deletes dependency folders and idle worktrees"
-        " Hermes made; no work is lost)",
-        f"  - lower or turn off the margin: hermes {sel}config set worktree_min_free_gb 0",
-        f"  - or {anyway}",
-    ])
+    return "\n".join(
+        [
+            shortfall_summary(s),
+            "To get past this:",
+            f"  - free space: hermes {sel}worktree prune --emergency  (deletes dependency folders and idle worktrees"
+            " Hermes made; no work is lost)",
+            f"  - lower or turn off the margin: hermes {sel}config set worktree_min_free_gb 0",
+            f"  - or {anyway}",
+        ]
+    )
 
 
 def _wrapped(text: str) -> str:
     """*text* folded to the terminal: the curses list cuts description lines at its edge."""
     width = max(40, shutil.get_terminal_size().columns - 4)
-    return "\n".join(textwrap.fill(line, width, subsequent_indent="    " if line.startswith("  -") else "")
-                     for line in text.splitlines())
+    return "\n".join(
+        textwrap.fill(
+            line, width, subsequent_indent="    " if line.startswith("  -") else ""
+        )
+        for line in text.splitlines()
+    )
 
 
 def _free_space_now(repo_root: str) -> None:
     """The same reclaim as ``hermes worktree prune --emergency``, run in this process."""
     from hermes_cli.worktree_cmd import cmd_worktree
+
     cmd_worktree(argparse.Namespace(repo=repo_root, emergency=True, dry_run=False))
 
 
-_CHOICES = ["Free space now (hermes worktree prune --emergency)",
-            "Create the worktree anyway (this time only)",
-            "Cancel"]
+_CHOICES = [
+    "Free space now (hermes worktree prune --emergency)",
+    "Create the worktree anyway (this time only)",
+    "Cancel",
+]
 _FREE, _ANYWAY, _CANCEL = range(3)
 
 
-def resolve_shortfall(repo_root: str, ref: str = "HEAD", *, anyway: str = "run hermes without -w") -> bool:
+def resolve_shortfall(
+    repo_root: str, ref: str = "HEAD", *, anyway: str = "run hermes without -w"
+) -> bool:
     """True when a fresh worktree of *repo_root* checking out *ref* may be created. On a terminal
     a shortfall is put to the user (free space and re-measure / create anyway / cancel, the
     default, also on Esc and Ctrl-C); otherwise it is printed to stderr, with *anyway* as the
@@ -179,14 +235,22 @@ def resolve_shortfall(repo_root: str, ref: str = "HEAD", *, anyway: str = "run h
     if s is None:
         return True
     # A gateway worker rebuilding a removed tree must never open a curses prompt.
-    if threading.current_thread() is not threading.main_thread() or not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if threading.current_thread() is not threading.main_thread() or not (
+        sys.stdin.isatty() and sys.stdout.isatty()
+    ):
         print(shortfall_message(s, anyway=anyway), file=sys.stderr)
         return False
     from hermes_cli.curses_ui import curses_radiolist
+
     while s is not None:
         print(f"\n{shortfall_message(s)}")
-        choice = curses_radiolist("Not enough disk space for a new worktree", list(_CHOICES), _CANCEL,
-                                  cancel_returns=_CANCEL, description=_wrapped(shortfall_message(s)))
+        choice = curses_radiolist(
+            "Not enough disk space for a new worktree",
+            list(_CHOICES),
+            _CANCEL,
+            cancel_returns=_CANCEL,
+            description=_wrapped(shortfall_message(s)),
+        )
         if choice == _ANYWAY:
             return True
         if choice != _FREE:
@@ -206,5 +270,11 @@ def anyway_flag(rest: str) -> tuple[bool, str]:
     return "--anyway" in tokens, " ".join(t for t in tokens if t != "--anyway")
 
 
-__all__ = ["WorktreeSpaceShortfall", "anyway_flag", "resolve_shortfall", "shortfall_message",
-           "shortfall_summary", "worktree_space_shortfall"]
+__all__ = [
+    "WorktreeSpaceShortfall",
+    "anyway_flag",
+    "resolve_shortfall",
+    "shortfall_message",
+    "shortfall_summary",
+    "worktree_space_shortfall",
+]

@@ -3,7 +3,11 @@
 from pathlib import Path
 from typing import NoReturn
 
-from hermes_cli._old_updater import in_historical_update, stop_for_relaunch, stop_historical_updater
+from hermes_cli._old_updater import (
+    in_historical_update,
+    stop_for_relaunch,
+    stop_historical_updater,
+)
 
 # Frozen data for old imports, not a download performed by this module.
 PSUTIL_URL = (

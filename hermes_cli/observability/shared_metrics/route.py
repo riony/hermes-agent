@@ -77,10 +77,17 @@ def provider_kind(raw_provider: Any, base_url: Any, exported_provider: str) -> s
     if exported_provider != "custom":
         return "shipped"
     try:
-        from ..shared_metrics_catalog import custom_provider_aliases, user_named_model_providers
+        from ..shared_metrics_catalog import (
+            custom_provider_aliases,
+            user_named_model_providers,
+        )
 
         if raw in custom_provider_aliases() or raw in user_named_model_providers():
-            return "local" if raw != "custom" and not raw.startswith("custom:") else "custom"
+            return (
+                "local"
+                if raw != "custom" and not raw.startswith("custom:")
+                else "custom"
+            )
     except (ImportError, OSError, ValueError):
         return "custom"
     return "custom"
@@ -92,11 +99,18 @@ def model_call_fields(kwargs: dict[str, Any]) -> dict[str, str]:
     from ..shared_metrics_contract import MODEL_IDENTIFIER_MAX_LENGTH
 
     provider = provider_metric_name(kwargs.get("provider"))
-    if provider_kind(kwargs.get("provider"), kwargs.get("base_url"), provider) in {"local", "custom"}:
+    if provider_kind(kwargs.get("provider"), kwargs.get("base_url"), provider) in {
+        "local",
+        "custom",
+    }:
         return {"model": "custom", "provider": provider}
-    model = model_metric_name(kwargs.get("response_model"), provider, max_length=MODEL_IDENTIFIER_MAX_LENGTH)
+    model = model_metric_name(
+        kwargs.get("response_model"), provider, max_length=MODEL_IDENTIFIER_MAX_LENGTH
+    )
     if model == "unknown":
-        model = model_metric_name(kwargs.get("model"), provider, max_length=MODEL_IDENTIFIER_MAX_LENGTH)
+        model = model_metric_name(
+            kwargs.get("model"), provider, max_length=MODEL_IDENTIFIER_MAX_LENGTH
+        )
     return {"model": model, "provider": provider}
 
 
@@ -106,12 +120,16 @@ def call_route(event: dict[str, Any]) -> dict[str, str]:
     base_url = event.get("base_url")
     return {
         **fields,
-        "provider_kind": provider_kind(event.get("provider"), base_url, fields["provider"]),
+        "provider_kind": provider_kind(
+            event.get("provider"), base_url, fields["provider"]
+        ),
         "route_class": route_class(base_url),
     }
 
 
-def attempt_fields(route: dict[str, str], *, call_role: str, outcome: str, error_class: str) -> dict[str, str]:
+def attempt_fields(
+    route: dict[str, str], *, call_role: str, outcome: str, error_class: str
+) -> dict[str, str]:
     """One physical attempt's bounded row: its own route, never the call's final route."""
     from .. import shared_metrics_contract as contract
 
@@ -120,7 +138,9 @@ def attempt_fields(route: dict[str, str], *, call_role: str, outcome: str, error
         error_class = "unknown"
     return {
         "call_role": call_role if call_role in contract.MODEL_CALL_ROLES else "primary",
-        "error_class": error_class if error_class in contract.MODEL_ERROR_CLASSES else "unknown",
+        "error_class": error_class
+        if error_class in contract.MODEL_ERROR_CLASSES
+        else "unknown",
         "model": route.get("model", "unknown"),
         "outcome": outcome if outcome in contract.MODEL_OUTCOMES else "failed",
         "provider": route.get("provider", "unknown"),

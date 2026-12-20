@@ -19,7 +19,13 @@ def create() -> dict | None:
     """
     wt_info = None
     try:
-        from cli import _git_repo_root, _maintain_pack_health, _prune_stale_worktrees, _setup_worktree
+        from cli import (
+            _git_repo_root,
+            _maintain_pack_health,
+            _prune_stale_worktrees,
+            _setup_worktree,
+        )
+
         repo = _git_repo_root()
         if repo:
             _prune_stale_worktrees(repo)
@@ -28,11 +34,17 @@ def create() -> dict | None:
             import threading as _threading
 
             _threading.Thread(
-                target=_maintain_pack_health, args=(repo,), name="pack-maintenance", daemon=True).start()
+                target=_maintain_pack_health,
+                args=(repo,),
+                name="pack-maintenance",
+                daemon=True,
+            ).start()
         from hermes_cli.worktree_space import resolve_shortfall
+
         if repo and not resolve_shortfall(repo):
             return None
         from hermes_cli.worktree_ops import _retention_store
+
         # The session's frozen cwd keeps this checkout; name the store from creation so a
         # launcher killed with its terminal still leaves the tree to its sessions.
         wt_info = _setup_worktree(retain_db=_retention_store())
@@ -45,8 +57,11 @@ def _frozen_cwd(db, session_id) -> str:
     """The cwd the owner runs *session_id*'s tools in (its local policy), or "" without one. The
     row's cwd is main's stamp, which for a classic ``-w`` session is the repo root, not the tree."""
     from persistence.core.errors import PersistenceError
+
     try:
-        return str(db.persistence.bindings.receipt(session_id).policy.get("cwd") or "").strip()
+        return str(
+            db.persistence.bindings.receipt(session_id).policy.get("cwd") or ""
+        ).strip()
     except (PersistenceError, AttributeError):  # no readable policy: use the row's cwd
         return ""
 
@@ -60,6 +75,7 @@ def restore(session_id: str) -> str | None:
     """
     cwd = ""
     from hermes_cli.main import _session_db
+
     with _session_db() as db:  # a store error is swallowed: nothing to recreate
         cwd = _frozen_cwd(db, session_id)
         if not cwd:
@@ -68,6 +84,7 @@ def restore(session_id: str) -> str | None:
     if not cwd or os.path.isdir(cwd):
         return None
     from hermes_cli.tui_worktree_resume import recreate_tui_worktree
+
     return recreate_tui_worktree(cwd, session_id)
 
 
@@ -81,7 +98,11 @@ def _remove_idle_clean_tui_worktree(wt_info: dict) -> bool:
     something no branch keeps.
     """
     from hermes_cli.worktree_exit import _still_in_use
-    from hermes_cli.worktree_ops import _retained_tree_is_live, _retention_store, _tree_still_served
+    from hermes_cli.worktree_ops import (
+        _retained_tree_is_live,
+        _retention_store,
+        _tree_still_served,
+    )
 
     path = wt_info.get("path")
     if not path or not Path(path).is_dir():
@@ -96,6 +117,7 @@ def _remove_idle_clean_tui_worktree(wt_info: dict) -> bool:
         if _tree_still_served(db_path, path):
             return False
         from cli import _cleanup_worktree
+
         _cleanup_worktree(wt_info)
     except Exception:
         logger.debug("TUI worktree cleanup failed; keeping %s", path, exc_info=True)
@@ -113,8 +135,10 @@ def finish(info: dict, session_id: str | None, *, ask: bool) -> None:
     """
     if ask:
         from hermes_cli.worktree_exit import ask_exit_choice
+
         ask_exit_choice(info)
     from hermes_cli.worktree_exit import apply_exit_choice
+
     if apply_exit_choice(info, print):
         return  # archived or discarded at the user's request
     if _remove_idle_clean_tui_worktree(info):
@@ -124,7 +148,12 @@ def finish(info: dict, session_id: str | None, *, ask: bool) -> None:
     if session_id:
         # The launch lock names this (exiting) pid; hand it to the session so a later
         # launch's stale prune keeps the tree while the session is resumable.
-        from hermes_cli.worktree_ops import _retain_worktree_for_session, _retention_store
-        _retain_worktree_for_session(info["repo_root"], info["path"], session_id,
-                                     _retention_store())
+        from hermes_cli.worktree_ops import (
+            _retain_worktree_for_session,
+            _retention_store,
+        )
+
+        _retain_worktree_for_session(
+            info["repo_root"], info["path"], session_id, _retention_store()
+        )
     print(f"Worktree retained for this session: {info['path']}", file=sys.stderr)

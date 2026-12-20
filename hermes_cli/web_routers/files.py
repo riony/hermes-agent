@@ -30,36 +30,70 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from agent.file_safety import (
-    HOME_CREDENTIAL_DIRS, HOME_CREDENTIAL_FILES, deny_key, deny_path_under, get_nt_namespace_error,
-    get_write_denied_error, is_write_approval_required, resolved_home_credential_stores,
+    HOME_CREDENTIAL_DIRS,
+    HOME_CREDENTIAL_FILES,
+    deny_key,
+    deny_path_under,
+    get_nt_namespace_error,
+    get_write_denied_error,
+    is_write_approval_required,
+    resolved_home_credential_stores,
 )
 from hermes_cli import web_server_file_tickets as file_tickets
 from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_platform.resolver.git import resolve_usable_git
-from hermes_cli.home_data_layout import CREDENTIAL_STORE_DIRS, HOME_ENV_FILES, PROXY_TOKEN_FILE, SECRET_CACHE_STORES
+from hermes_cli.home_data_layout import (
+    CREDENTIAL_STORE_DIRS,
+    HOME_ENV_FILES,
+    PROXY_TOKEN_FILE,
+    SECRET_CACHE_STORES,
+)
 from hermes_cli.sqlite_safe_read import LiveConnectionError, offline_file_access
 from hermes_cli.staged_uploads import (
-    ensure_profile_subdir, is_staged_upload, removed_on_failure, resolve_upload_home,
+    ensure_profile_subdir,
+    is_staged_upload,
+    removed_on_failure,
+    resolve_upload_home,
 )
 from hermes_cli.web_deps import late
 from hermes_cli.web_server_remote_media import remote_media_response
 from hermes_cli.web_upload_limit import CHAT_IMAGE_MAX_BYTES, CHAT_MEDIA_MAX_BYTES
 from hermes_cli.web_server_surface import route_on
 from hermes_cli.web_server_files import (
-    SANDBOX_NOT_FOUND, _agent_fs_path, _agent_path_scope, _file_url_path, _fs_path, _hosted_fs_read_guard,
-    _is_unmapped_container_path, _managed_file_entry, _managed_files_policy, _managed_response_meta,
-    _resolve_managed_path, _session_workspace,
+    SANDBOX_NOT_FOUND,
+    _agent_fs_path,
+    _agent_path_scope,
+    _file_url_path,
+    _fs_path,
+    _hosted_fs_read_guard,
+    _is_unmapped_container_path,
+    _managed_file_entry,
+    _managed_files_policy,
+    _managed_response_meta,
+    _resolve_managed_path,
+    _session_workspace,
 )
 from hermes_cli.web_models import (
-    ChatImageUpload, FileTicketRequest, FsRename, FsWriteText, ManagedDirectoryCreate, ManagedFileDelete,
+    ChatImageUpload,
+    FileTicketRequest,
+    FsRename,
+    FsWriteText,
+    ManagedDirectoryCreate,
+    ManagedFileDelete,
     ManagedFileUpload,
 )
-from hermes_cli.web_fs_rename import AtomicRenameUnsupportedError, rename_local, validate_rename_name
+from hermes_cli.web_fs_rename import (
+    AtomicRenameUnsupportedError,
+    rename_local,
+    validate_rename_name,
+)
 from utils import atomic_write_bytes, atomic_write_text
 
 # v0.23.3 and earlier gateways cache agent.file_safety at boot before hermes_credential_homes existed.
 _file_safety = importlib.import_module("agent.file_safety")
-hermes_credential_homes = getattr(_file_safety, "hermes_credential_homes", _file_safety._credential_store_dirs)
+hermes_credential_homes = getattr(
+    _file_safety, "hermes_credential_homes", _file_safety._credential_store_dirs
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -74,18 +108,47 @@ _require_token = late("_require_token")
 # Image types GET /api/media serves — extension-allowlisted so an authenticated
 # caller can't pull non-image files through it.
 _MEDIA_CONTENT_TYPES = {
-    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-    ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp", ".ico": "image/x-icon",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".bmp": "image/bmp",
+    ".ico": "image/x-icon",
 }
 _MEDIA_MAX_BYTES = 25 * 1024 * 1024
 
-_STREAMABLE_MEDIA_EXTENSIONS = frozenset({
-    ".avi", ".flac", ".m4a", ".mkv", ".mov", ".mp3", ".mp4", ".ogg", ".opus", ".wav", ".webm",
-})
+_STREAMABLE_MEDIA_EXTENSIONS = frozenset(
+    {
+        ".avi",
+        ".flac",
+        ".m4a",
+        ".mkv",
+        ".mov",
+        ".mp3",
+        ".mp4",
+        ".ogg",
+        ".opus",
+        ".wav",
+        ".webm",
+    }
+)
 
 _FS_READDIR_HIDDEN = {
-    ".git", ".hg", ".svn", ".cache", ".next", ".turbo", ".venv", "__pycache__",
-    "build", "dist", "node_modules", "target", "venv",
+    ".git",
+    ".hg",
+    ".svn",
+    ".cache",
+    ".next",
+    ".turbo",
+    ".venv",
+    "__pycache__",
+    "build",
+    "dist",
+    "node_modules",
+    "target",
+    "venv",
 }
 
 # Basenames the managed-files API must never list, read or download: credential
@@ -95,14 +158,28 @@ _FS_READDIR_HIDDEN = {
 # ._ROOT_CREDENTIAL_FILES) so the Files tab never lags behind them.
 # These typically contain credentials (API keys, tokens) and exposing them through the dashboard file
 # browser is a security leak — see issue #57505.
-_SENSITIVE_MANAGED_FILE_BASENAMES = frozenset({
-    "auth.json", "auth.lock", "credentials", "config.yaml", ".anthropic_oauth.json",
-    "google_token.json", "google_client_secret.json", "google_oauth_pending.json", "google_oauth.json",
-    "webhook_subscriptions.json", *HOME_ENV_FILES, "vault.key", "vault.json.enc",
-    *(PurePosixPath(store).name for store in SECRET_CACHE_STORES),  # secret caches, Photon sidecar token
-    PROXY_TOKEN_FILE,  # `hermes proxy start` caller token
-    *HOME_CREDENTIAL_FILES,  # ~/.netrc, ~/.npmrc, ~/.git-credentials, ... (file_safety's write guard)
-})
+_SENSITIVE_MANAGED_FILE_BASENAMES = frozenset(
+    {
+        "auth.json",
+        "auth.lock",
+        "credentials",
+        "config.yaml",
+        ".anthropic_oauth.json",
+        "google_token.json",
+        "google_client_secret.json",
+        "google_oauth_pending.json",
+        "google_oauth.json",
+        "webhook_subscriptions.json",
+        *HOME_ENV_FILES,
+        "vault.key",
+        "vault.json.enc",
+        *(
+            PurePosixPath(store).name for store in SECRET_CACHE_STORES
+        ),  # secret caches, Photon sidecar token
+        PROXY_TOKEN_FILE,  # `hermes proxy start` caller token
+        *HOME_CREDENTIAL_FILES,  # ~/.netrc, ~/.npmrc, ~/.git-credentials, ... (file_safety's write guard)
+    }
+)
 
 # Directory names whose whole subtree is credential material (the canonical
 # guards deny these as trees: _ROOT_CREDENTIAL_DIRS and the mcp-tokens/ prefix
@@ -116,12 +193,17 @@ _SENSITIVE_MANAGED_FILE_BASENAMES = frozenset({
 # profile home (_HOME_ONLY_STORES): a project's own ``backend_migration/`` is not one.
 _HOME_ONLY_STORES = ("backend_migration", "backend_migration.json")
 _SENSITIVE_MANAGED_DIR_PARTS = tuple(
-    tuple(PurePosixPath(store).parts) for store in CREDENTIAL_STORE_DIRS if store not in ("vault", *_HOME_ONLY_STORES))
+    tuple(PurePosixPath(store).parts)
+    for store in CREDENTIAL_STORE_DIRS
+    if store not in ("vault", *_HOME_ONLY_STORES)
+)
 
 # OS/CLI credential trees (~/.ssh, ~/.aws, ~/.config/gh, ...) as lowercase component
 # sequences, matched as consecutive path components for the same reason: the default
 # managed root is $HOME, and a home-anchored check would miss them under any other root.
-_SENSITIVE_MANAGED_DIR_SEQUENCES = tuple(tuple(d.lower().split("/")) for d in HOME_CREDENTIAL_DIRS)
+_SENSITIVE_MANAGED_DIR_SEQUENCES = tuple(
+    tuple(d.lower().split("/")) for d in HOME_CREDENTIAL_DIRS
+)
 
 
 def _is_sensitive_filename(name: str) -> bool:
@@ -144,7 +226,7 @@ def _is_sensitive_path(path: PurePath) -> bool:
         return True
     parts = tuple(part.lower() for part in path.parts)
     return any(
-        parts[i:i + len(seq)] == seq
+        parts[i : i + len(seq)] == seq
         for seq in (*_SENSITIVE_MANAGED_DIR_PARTS, *_SENSITIVE_MANAGED_DIR_SEQUENCES)
         for i in range(len(parts) - len(seq) + 1)
     )
@@ -154,17 +236,28 @@ def _local_stores() -> tuple[set[str], list[str], list[str]]:
     """The resolved home credential stores and, case-folded, the Hermes-home-only store paths
     (``<home>/backend_migration`` and ``.json``, for the active home, the root and every profile home)."""
     files, dirs = resolved_home_credential_stores()
-    return files, dirs, [os.path.join(str(home), name).casefold()
-                         for home in hermes_credential_homes() for name in _HOME_ONLY_STORES]
+    return (
+        files,
+        dirs,
+        [
+            os.path.join(str(home), name).casefold()
+            for home in hermes_credential_homes()
+            for name in _HOME_ONLY_STORES
+        ],
+    )
 
 
 def _is_home_only_store(real: str, anchored: list[str]) -> bool:
     folded = real.casefold()  # without regard to case, as the name checks: a case-insensitive mount opens either
-    return any(folded == store or folded.startswith(store + os.sep) for store in anchored)
+    return any(
+        folded == store or folded.startswith(store + os.sep) for store in anchored
+    )
 
 
 def _is_local_sensitive_path(
-    path: Path, stores: Optional[tuple[set[str], list[str], list[str]]] = None, real: Optional[str] = None,
+    path: Path,
+    stores: Optional[tuple[set[str], list[str], list[str]]] = None,
+    real: Optional[str] = None,
 ) -> bool:
     """:func:`_is_sensitive_path`, or *path* (a path on THIS host) resolves to or under a home
     credential store: names alone miss ``~/.ssh -> ~/keys`` (both ``~/.ssh/id_rsa`` and
@@ -178,15 +271,22 @@ def _is_local_sensitive_path(
         real = real if real is not None else os.path.realpath(path)
     except (OSError, ValueError):
         return True  # fail closed: a path that cannot be resolved cannot be cleared
-    return (deny_key(real) in {deny_key(f) for f in files} or any(deny_path_under(real, d) for d in dirs)
-            or _is_home_only_store(real, anchored))
+    return (
+        deny_key(real) in {deny_key(f) for f in files}
+        or any(deny_path_under(real, d) for d in dirs)
+        or _is_home_only_store(real, anchored)
+    )
 
 
 def _scan_entry_realpath(base: str, entry: os.DirEntry) -> Optional[str]:
     """*entry*'s realpath given its directory's (*base*): only a link needs a walk of its own,
     so a large listing doesn't lstat every component of every entry. None: resolve it. Windows
     always resolves: a junction is no symlink to ``DirEntry``, but realpath follows it."""
-    return None if entry.is_symlink() or os.name == "nt" else os.path.join(base, entry.name)
+    return (
+        None
+        if entry.is_symlink() or os.name == "nt"
+        else os.path.join(base, entry.name)
+    )
 
 
 _LINK_CHAIN_MAX_HOPS = 40  # the kernel's symlink loop limit
@@ -198,7 +298,9 @@ def _link_chain(start: Path) -> Optional[list[Path]]:
     *start* is listed with its parent canonicalized, each later hop raw and canonicalized: ``d/srv.json``
     with ``d -> mcp-tokens`` only names the credential dir once ``d`` is resolved."""
     hops, current = [Path(os.path.realpath(start.parent), start.name)], start
-    for hop in range(_LINK_CHAIN_MAX_HOPS + 1):  # the extra readlink tells a 40-link chain from a longer one
+    for hop in range(
+        _LINK_CHAIN_MAX_HOPS + 1
+    ):  # the extra readlink tells a 40-link chain from a longer one
         try:
             link = os.readlink(current)
         except OSError:
@@ -210,13 +312,17 @@ def _link_chain(start: Path) -> Optional[list[Path]]:
     return None
 
 
-def _refuse_sensitive_write(target: Path, requested: str, root: Optional[Path] = None) -> None:
+def _refuse_sensitive_write(
+    target: Path, requested: str, root: Optional[Path] = None
+) -> None:
     """403 when a write/delete would land on a credential file the read side hides.
 
     *target* is the resolver's (symlink-resolved) path and *requested* the client's path as sent:
     a write through a link replaces the file it points at, and a credential name that is itself a
     link (``config.yaml -> settings-store``) resolves to an ordinary-looking backing file."""
-    requested = requested.strip()  # both resolvers strip it before the lookup: "config.yaml " is config.yaml
+    requested = (
+        requested.strip()
+    )  # both resolvers strip it before the lookup: "config.yaml " is config.yaml
     if requested.lower().startswith("file:"):
         # The spot editor accepts file: URLs (its resolver already refused a malformed one);
         # the managed routes take the text verbatim, so a URL they cannot parse stays as sent.
@@ -228,9 +334,17 @@ def _refuse_sensitive_write(target: Path, requested: str, root: Optional[Path] =
     if not anchor.is_absolute():
         anchor = root.expanduser() / anchor if root is not None else None
     hops = _link_chain(anchor) if anchor is not None else []
-    if (hops is None or any(_is_sensitive_path(p) for p in (Path(requested), Path(os.path.realpath(target)), *hops))
-            or _is_local_sensitive_path(target)):
-        raise HTTPException(status_code=403, detail="Writing sensitive files is not allowed")
+    if (
+        hops is None
+        or any(
+            _is_sensitive_path(p)
+            for p in (Path(requested), Path(os.path.realpath(target)), *hops)
+        )
+        or _is_local_sensitive_path(target)
+    ):
+        raise HTTPException(
+            status_code=403, detail="Writing sensitive files is not allowed"
+        )
 
 
 _FS_TEXT_SOURCE_MAX_BYTES = 64 * 1024 * 1024
@@ -241,20 +355,59 @@ _FS_HTML_DATA_URL_MAX_BYTES = _FS_TEXT_SOURCE_MAX_BYTES
 _FS_TEXT_WRITE_MAX_BYTES = 8 * 1024 * 1024
 
 _FS_PREVIEW_LANGUAGE_BY_EXT = {
-    ".c": "c", ".conf": "ini", ".cpp": "cpp", ".css": "css", ".csv": "csv", ".go": "go",
-    ".graphql": "graphql", ".h": "c", ".hpp": "cpp", ".html": "html", ".java": "java",
-    ".js": "javascript", ".json": "json", ".jsx": "jsx", ".kt": "kotlin", ".lua": "lua",
-    ".md": "markdown", ".mjs": "javascript", ".py": "python", ".rb": "ruby", ".rs": "rust",
-    ".sh": "shell", ".sql": "sql", ".svg": "xml", ".toml": "toml", ".ts": "typescript",
-    ".tsx": "tsx", ".txt": "text", ".xml": "xml", ".yaml": "yaml", ".yml": "yaml", ".zsh": "shell",
+    ".c": "c",
+    ".conf": "ini",
+    ".cpp": "cpp",
+    ".css": "css",
+    ".csv": "csv",
+    ".go": "go",
+    ".graphql": "graphql",
+    ".h": "c",
+    ".hpp": "cpp",
+    ".html": "html",
+    ".java": "java",
+    ".js": "javascript",
+    ".json": "json",
+    ".jsx": "jsx",
+    ".kt": "kotlin",
+    ".lua": "lua",
+    ".md": "markdown",
+    ".mjs": "javascript",
+    ".py": "python",
+    ".rb": "ruby",
+    ".rs": "rust",
+    ".sh": "shell",
+    ".sql": "sql",
+    ".svg": "xml",
+    ".toml": "toml",
+    ".ts": "typescript",
+    ".tsx": "tsx",
+    ".txt": "text",
+    ".xml": "xml",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".zsh": "shell",
 }
 
 _FS_MIME_TYPES = {
-    ".avi": "video/x-msvideo", ".bmp": "image/bmp", ".flac": "audio/flac", ".gif": "image/gif",
-    ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".m4a": "audio/mp4", ".mkv": "video/x-matroska",
-    ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".mp4": "video/mp4", ".ogg": "audio/ogg",
-    ".opus": "audio/ogg; codecs=opus", ".png": "image/png", ".svg": "image/svg+xml",
-    ".wav": "audio/wav", ".webm": "video/webm", ".webp": "image/webp",
+    ".avi": "video/x-msvideo",
+    ".bmp": "image/bmp",
+    ".flac": "audio/flac",
+    ".gif": "image/gif",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".m4a": "audio/mp4",
+    ".mkv": "video/x-matroska",
+    ".mov": "video/quicktime",
+    ".mp3": "audio/mpeg",
+    ".mp4": "video/mp4",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg; codecs=opus",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".wav": "audio/wav",
+    ".webm": "video/webm",
+    ".webp": "image/webp",
 }
 
 
@@ -279,7 +432,10 @@ def _fs_preview_type_path(requested: str, target) -> PurePath:
         except ValueError:
             return PurePath(target)
     alias = PurePath(requested)
-    known = alias.suffix.lower() in _FS_PREVIEW_LANGUAGE_BY_EXT or _fs_mime_type(alias) != "application/octet-stream"
+    known = (
+        alias.suffix.lower() in _FS_PREVIEW_LANGUAGE_BY_EXT
+        or _fs_mime_type(alias) != "application/octet-stream"
+    )
     return alias if known else PurePath(target)
 
 
@@ -303,20 +459,26 @@ def _io_errors(denied: str, failed: str):
         raise HTTPException(status_code=500, detail=f"{failed}: {exc}")
 
 
-def _fs_sandbox_not_found_detail(path: Path, profile_home: Optional[Path] = None) -> str:
+def _fs_sandbox_not_found_detail(
+    path: Path, profile_home: Optional[Path] = None
+) -> str:
     """Distinguish an untranslated agent-sandbox path from a plain missing file."""
     unmapped = _is_unmapped_container_path(path.as_posix(), profile_home=profile_home)
     return SANDBOX_NOT_FOUND if unmapped else "File not found"
 
 
-def _fs_regular_file(path: Path, profile_home: Optional[Path] = None) -> tuple[Path, os.stat_result]:
+def _fs_regular_file(
+    path: Path, profile_home: Optional[Path] = None
+) -> tuple[Path, os.stat_result]:
     # The caller already resolved *path* (a file: URL decoded once); decoding it again here would
     # read the name report%2fsecret.txt as report/secret.txt.
     target = _fs_path(str(path), decode_fallback=False)
     try:
         st = target.stat()
     except (FileNotFoundError, NotADirectoryError):
-        raise HTTPException(status_code=404, detail=_fs_sandbox_not_found_detail(target, profile_home))
+        raise HTTPException(
+            status_code=404, detail=_fs_sandbox_not_found_detail(target, profile_home)
+        )
     except PermissionError:
         raise HTTPException(status_code=403, detail="File is not readable")
     except OSError as exc:
@@ -326,7 +488,9 @@ def _fs_regular_file(path: Path, profile_home: Optional[Path] = None) -> tuple[P
     if not stat.S_ISREG(st.st_mode):
         raise HTTPException(status_code=400, detail="Only regular files can be read")
     if _is_local_sensitive_path(target):
-        raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+        raise HTTPException(
+            status_code=403, detail="Access to sensitive files is not allowed"
+        )
     return target, st
 
 
@@ -387,7 +551,10 @@ def _fs_find_git_root(start: Path) -> str | None:
 def _fs_default_cwd(profile: Optional[str] = None) -> str:
     """The host folder a new session or browser terminal of *profile* starts in: its
     ``terminal.cwd`` when that names a folder, else the home folder."""
-    from terminal_backends.terminal_scope import TerminalPolicyUnavailable, build_profile_terminal_scope
+    from terminal_backends.terminal_scope import (
+        TerminalPolicyUnavailable,
+        build_profile_terminal_scope,
+    )
 
     with _profile_scope(profile) as scoped:
         if scoped is None:
@@ -421,11 +588,18 @@ def _fs_git_branch(cwd: str) -> str:
     try:
         # git emits UTF-8 (branch names, localized "not a git repository" stderr); the locale codec
         # (cp936 on zh-CN Windows) raised inside communicate()'s reader threads on every poll (#83851).
-        run_kwargs: dict[str, Any] = {"capture_output": True, "text": True, "encoding": "utf-8",
-                                      "errors": "replace", "timeout": 2}
+        run_kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": 2,
+        }
         if sys.platform == "win32":
             run_kwargs["creationflags"] = windows_hide_flags()
-        result = subprocess.run(["git", "-C", cwd, "branch", "--show-current"], **run_kwargs, check=False)
+        result = subprocess.run(
+            ["git", "-C", cwd, "branch", "--show-current"], **run_kwargs, check=False
+        )
         return result.stdout.strip() if result.returncode == 0 else ""
     except Exception:
         return ""
@@ -468,12 +642,18 @@ def _fs_backend(profile: Optional[str] = None):
     """
     from hermes_cli.ssh_workspace_fs import SshWorkspaceFsError, get_ssh_workspace_fs
 
-    _fs_profile_home(profile)  # 409 for a profile a plugin runs elsewhere, before its config names a machine to dial
+    _fs_profile_home(
+        profile
+    )  # 409 for a profile a plugin runs elsewhere, before its config names a machine to dial
     profile_key, terminal = resolve_ssh_terminal_config(profile)
     try:
         return get_ssh_workspace_fs(profile_key, terminal)
     except SshWorkspaceFsError as exc:
-        logger.warning("SSH workspace for profile %s is unavailable: %s", profile_key, exc.__cause__ or exc)
+        logger.warning(
+            "SSH workspace for profile %s is unavailable: %s",
+            profile_key,
+            exc.__cause__ or exc,
+        )
         _raise_fs_backend_error(exc)
 
 
@@ -599,7 +779,9 @@ async def get_media(path: str):
         raise HTTPException(status_code=413, detail="File too large")
 
     encoded = await asyncio.to_thread(_read_base64_file, target)
-    return {"data_url": f"data:{_MEDIA_CONTENT_TYPES[target.suffix.lower()]};base64,{encoded}"}
+    return {
+        "data_url": f"data:{_MEDIA_CONTENT_TYPES[target.suffix.lower()]};base64,{encoded}"
+    }
 
 
 # Remote image URLs an authenticated proxy may fetch for a client that cannot
@@ -608,8 +790,12 @@ async def get_media(path: str):
 # hosts a working route to the CDN and already holds the generation credentials).
 # Host-allowlisted + size-capped like the rest of the media surface.
 _MEDIA_PROXY_ALLOWED_HOSTS = (
-    "fal.media", "fal.run", "v3.fal.media", "storage.googleapis.com",
-    "*.fal.media", "*.fal.run",
+    "fal.media",
+    "fal.run",
+    "v3.fal.media",
+    "storage.googleapis.com",
+    "*.fal.media",
+    "*.fal.run",
 )
 _MEDIA_PROXY_TIMEOUT_S = 20.0
 _MEDIA_PROXY_MAX_REDIRECTS = 3
@@ -619,7 +805,8 @@ _MEDIA_PROXY_REDIRECT_CODES = frozenset({301, 302, 303, 307, 308})
 def _media_proxy_host_allowed(host: str) -> bool:
     host = host.lower().rstrip(".")
     return any(
-        host == allowed.lstrip("*.") or (allowed.startswith("*.") and host.endswith(allowed[1:]))
+        host == allowed.lstrip("*.")
+        or (allowed.startswith("*.") and host.endswith(allowed[1:]))
         for allowed in _MEDIA_PROXY_ALLOWED_HOSTS
     )
 
@@ -633,7 +820,9 @@ async def _media_proxy_get(url: str):
 
     # Avoid expanding compressed chunks before we can count their bytes.
     async with httpx.AsyncClient(
-        timeout=_MEDIA_PROXY_TIMEOUT_S, follow_redirects=False, headers={"Accept-Encoding": "identity"}
+        timeout=_MEDIA_PROXY_TIMEOUT_S,
+        follow_redirects=False,
+        headers={"Accept-Encoding": "identity"},
     ) as client:
         for hop_index in range(_MEDIA_PROXY_MAX_REDIRECTS + 1):
             async with client.stream("GET", url) as response:
@@ -646,17 +835,28 @@ async def _media_proxy_get(url: str):
                     return await _read_proxy_image(response)
             url = urllib.parse.urljoin(url, location)
             hop = urllib.parse.urlparse(url)
-            if hop.scheme not in ("http", "https") or not _media_proxy_host_allowed(hop.hostname or ""):
-                raise HTTPException(status_code=403, detail="Image redirect host not allowed")
+            if hop.scheme not in ("http", "https") or not _media_proxy_host_allowed(
+                hop.hostname or ""
+            ):
+                raise HTTPException(
+                    status_code=403, detail="Image redirect host not allowed"
+                )
 
 
 async def _read_proxy_image(response) -> tuple[str, bytearray]:
     if response.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"Image fetch returned HTTP {response.status_code}")
-    content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+        raise HTTPException(
+            status_code=502, detail=f"Image fetch returned HTTP {response.status_code}"
+        )
+    content_type = (
+        (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+    )
     if content_type not in _MEDIA_CONTENT_TYPES.values():
         raise HTTPException(status_code=415, detail="Unsupported media type")
-    if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
+    if (
+        response.headers.get("content-encoding", "identity").strip().lower()
+        != "identity"
+    ):
         raise HTTPException(status_code=502, detail="Unsupported image encoding")
     data = bytearray()
     async for chunk in response.aiter_bytes():
@@ -675,7 +875,9 @@ async def proxy_remote_media(url: str, request: Request):
     try:
         parsed = urllib.parse.urlparse((url or "").strip())
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="A remote image URL is required") from exc
+        raise HTTPException(
+            status_code=400, detail="A remote image URL is required"
+        ) from exc
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise HTTPException(status_code=400, detail="A remote image URL is required")
     if not _media_proxy_host_allowed(parsed.hostname):
@@ -684,7 +886,10 @@ async def proxy_remote_media(url: str, request: Request):
         # Generated-image CDN URLs are content-hash paths with no extension;
         # a missing extension is expected, so only reject explicit non-image
         # extensions and let content type be sniffed from the response.
-        if Path(parsed.path).suffix and Path(parsed.path).suffix.lower() not in _MEDIA_CONTENT_TYPES:
+        if (
+            Path(parsed.path).suffix
+            and Path(parsed.path).suffix.lower() not in _MEDIA_CONTENT_TYPES
+        ):
             raise HTTPException(status_code=415, detail="Unsupported media type")
 
     try:
@@ -700,27 +905,37 @@ async def proxy_remote_media(url: str, request: Request):
 
 def _decode_data_url(data_url: str) -> tuple[bytes, str]:
     from hermes_cli.web_server import _MANAGED_FILE_MAX_BYTES
+
     text = (data_url or "").strip()
     if not text.startswith("data:") or "," not in text:
         raise HTTPException(status_code=400, detail="Upload payload must be a data URL")
     header, encoded = text.split(",", 1)
     mime_type = header[5:].split(";", 1)[0] or "application/octet-stream"
     if ";base64" not in header:
-        raise HTTPException(status_code=400, detail="Upload payload must be base64 encoded")
+        raise HTTPException(
+            status_code=400, detail="Upload payload must be base64 encoded"
+        )
     try:
         data = base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError):
-        raise HTTPException(status_code=400, detail="Upload payload is not valid base64")
+        raise HTTPException(
+            status_code=400, detail="Upload payload is not valid base64"
+        )
     if len(data) > _MANAGED_FILE_MAX_BYTES:
         raise HTTPException(status_code=413, detail="File is too large")
     return data, mime_type
 
 
 _CHAT_IMAGE_UPLOAD_MAX_BYTES = CHAT_IMAGE_MAX_BYTES
-_CHAT_IMAGE_ALLOWED_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
+_CHAT_IMAGE_ALLOWED_EXTENSIONS = frozenset(
+    {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+)
 _CHAT_IMAGE_MAGIC: tuple[tuple[bytes, str], ...] = (
-    (b"\x89PNG\r\n\x1a\n", ".png"), (b"\xff\xd8\xff", ".jpg"),
-    (b"GIF87a", ".gif"), (b"GIF89a", ".gif"), (b"BM", ".bmp"),
+    (b"\x89PNG\r\n\x1a\n", ".png"),
+    (b"\xff\xd8\xff", ".jpg"),
+    (b"GIF87a", ".gif"),
+    (b"GIF89a", ".gif"),
+    (b"BM", ".bmp"),
 )
 
 
@@ -766,7 +981,9 @@ def _transcode_heif_to_png(data: bytes) -> bytes | None:
             if image.width * image.height > _HEIF_MAX_DECODE_PIXELS:
                 return None
             if image.width * image.height > _HEIF_DOWNSCALE_PIXELS:
-                image.thumbnail((_HEIF_MAX_EDGE, _HEIF_MAX_EDGE), Image.Resampling.LANCZOS)
+                image.thumbnail(
+                    (_HEIF_MAX_EDGE, _HEIF_MAX_EDGE), Image.Resampling.LANCZOS
+                )
             if image.mode not in {"RGB", "RGBA", "L"}:
                 image = image.convert("RGBA")
             out = BytesIO()
@@ -783,7 +1000,9 @@ def _decode_chat_image_upload(payload: ChatImageUpload) -> tuple[bytes, str, str
         raise HTTPException(status_code=400, detail="Upload payload must be an image")
     if len(data) > _CHAT_IMAGE_UPLOAD_MAX_BYTES:
         mb = _CHAT_IMAGE_UPLOAD_MAX_BYTES // (1024 * 1024)
-        raise HTTPException(status_code=413, detail=f"Image is too large; cap is {mb} MB")
+        raise HTTPException(
+            status_code=413, detail=f"Image is too large; cap is {mb} MB"
+        )
     ext = _chat_image_extension(data)
     if ext not in _CHAT_IMAGE_ALLOWED_EXTENSIONS:
         from tools.vision_tools_image_prep import _detect_image_mime_type_from_bytes
@@ -793,7 +1012,8 @@ def _decode_chat_image_upload(payload: ChatImageUpload) -> tuple[bytes, str, str
             png = _transcode_heif_to_png(data)
             if png is None:
                 raise HTTPException(
-                    status_code=400, detail=f"Could not convert {heif_mime} image; save it as PNG or JPEG first",
+                    status_code=400,
+                    detail=f"Could not convert {heif_mime} image; save it as PNG or JPEG first",
                 )
             return png, "image/png", ".png"
         raise HTTPException(status_code=400, detail="Unsupported image type")
@@ -809,10 +1029,14 @@ async def upload_chat_image(payload: ChatImageUpload, profile: Optional[str] = N
     the returned gateway-visible path under ``HERMES_HOME/images/`` (the same
     dir ``clipboard.paste`` / ``image.attach`` use).
     """
+
     def _run():
         data, mime_type, ext = _decode_chat_image_upload(payload)
         home = resolve_upload_home(profile)
-        from hermes_constants import apply_secure_dir_policy, assert_named_profile_home_live
+        from hermes_constants import (
+            apply_secure_dir_policy,
+            assert_named_profile_home_live,
+        )
 
         img_dir = ensure_profile_subdir(
             home,
@@ -821,7 +1045,9 @@ async def upload_chat_image(payload: ChatImageUpload, profile: Optional[str] = N
             failed="Could not create image directory",
         )
         apply_secure_dir_policy(img_dir, home=home)
-        stem = Path(_sanitize_chat_image_filename(payload.filename)).stem or "pasted-image"
+        stem = (
+            Path(_sanitize_chat_image_filename(payload.filename)).stem or "pasted-image"
+        )
         stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", stem).strip("._-") or "pasted-image"
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         target = img_dir / f"dashboard_{ts}_{secrets.token_hex(4)}_{stem}{ext}"
@@ -833,7 +1059,9 @@ async def upload_chat_image(payload: ChatImageUpload, profile: Optional[str] = N
                 # A deletion recorded while the bytes were written wins: never report a path in it.
                 assert_named_profile_home_live(home)
             except FileNotFoundError as exc:
-                raise HTTPException(status_code=404, detail="Profile was deleted during upload") from exc
+                raise HTTPException(
+                    status_code=404, detail="Profile was deleted during upload"
+                ) from exc
 
         return {
             "ok": True,
@@ -851,10 +1079,23 @@ async def upload_chat_image(payload: ChatImageUpload, profile: Optional[str] = N
 # MIME a staged clip is admitted under (a server-owned queue's ``attachments``); others fall back to
 # ``audio/<ext>`` / ``video/<ext>``.
 _CHAT_MEDIA_MIMES = {
-    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
-    ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".weba": "audio/webm",
-    ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
-    ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".mpeg": "video/mpeg", ".mpg": "video/mpeg",
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".flac": "audio/flac",
+    ".weba": "audio/webm",
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo",
+    ".mpeg": "video/mpeg",
+    ".mpg": "video/mpeg",
 }
 
 
@@ -872,13 +1113,20 @@ async def upload_chat_media(payload: ChatImageUpload, profile: Optional[str] = N
         data, _mime = _decode_data_url(payload.data_url)
         if len(data) > CHAT_MEDIA_MAX_BYTES:
             mb = CHAT_MEDIA_MAX_BYTES // (1024 * 1024)
-            raise HTTPException(status_code=413, detail=f"Clip is too large; cap is {mb} MB")
+            raise HTTPException(
+                status_code=413, detail=f"Clip is too large; cap is {mb} MB"
+            )
         name = _sanitize_chat_image_filename(payload.filename)
         ext = Path(name).suffix.lower()
         if ext not in AUDIO_EXTENSIONS | VIDEO_EXTENSIONS:
-            raise HTTPException(status_code=400, detail="Unsupported audio or video type")
+            raise HTTPException(
+                status_code=400, detail="Unsupported audio or video type"
+            )
         home = resolve_upload_home(profile)
-        from hermes_constants import apply_secure_dir_policy, assert_named_profile_home_live
+        from hermes_constants import (
+            apply_secure_dir_policy,
+            assert_named_profile_home_live,
+        )
 
         media_dir = ensure_profile_subdir(
             home,
@@ -897,13 +1145,21 @@ async def upload_chat_media(payload: ChatImageUpload, profile: Optional[str] = N
             try:
                 assert_named_profile_home_live(home)
             except FileNotFoundError as exc:
-                raise HTTPException(status_code=404, detail="Profile was deleted during upload") from exc
+                raise HTTPException(
+                    status_code=404, detail="Profile was deleted during upload"
+                ) from exc
 
         # The streams decide (an audio-only .mp4/.webm/.mkv is audio), as the gateway's own staging does.
         kind = media_kind(target) or ("audio" if ext in AUDIO_EXTENSIONS else "video")
         subtype = _CHAT_MEDIA_MIMES.get(ext, f"/{ext.lstrip('.')}").split("/", 1)[1]
         mime_type = f"{kind}/{subtype}"
-        return {"ok": True, "path": str(target), "name": target.name, "bytes": len(data), "mime_type": mime_type}
+        return {
+            "ok": True,
+            "path": str(target),
+            "name": target.name,
+            "bytes": len(data),
+            "mime_type": mime_type,
+        }
 
     return await asyncio.to_thread(_run)
 
@@ -917,11 +1173,16 @@ def list_managed_files(request: Request, path: Optional[str] = None):
         raise HTTPException(status_code=400, detail="Path is not a directory")
 
     stores, base = _local_stores(), os.path.realpath(target)
-    with _io_errors("Directory is not readable", "Could not read directory"), os.scandir(target) as scan:
+    with (
+        _io_errors("Directory is not readable", "Could not read directory"),
+        os.scandir(target) as scan,
+    ):
         entries = []
         for entry in scan:
             entry_path = Path(entry.path)
-            if _is_local_sensitive_path(entry_path, stores, _scan_entry_realpath(base, entry)):
+            if _is_local_sensitive_path(
+                entry_path, stores, _scan_entry_realpath(base, entry)
+            ):
                 continue
             metadata = _managed_file_entry(policy, entry_path, skip_missing=True)
             if metadata is not None:
@@ -932,26 +1193,40 @@ def list_managed_files(request: Request, path: Optional[str] = None):
     parent = None
     if target.parent != target and (locked_root is None or target != locked_root):
         parent = str(target.parent)
-    return {"path": display_path, "parent": parent, "entries": entries, **_managed_response_meta(policy)}
+    return {
+        "path": display_path,
+        "parent": parent,
+        "entries": entries,
+        **_managed_response_meta(policy),
+    }
 
 
 def _managed_readable_file(
-    request: Request, path: str, *, create_root: bool = True,
+    request: Request,
+    path: str,
+    *,
+    create_root: bool = True,
 ) -> tuple[Any, Path, str, int, str]:
     """Resolve + guard a managed file for reading: existence, regular file,
     sensitive-path denylist. Returns (policy, target, display_path, max_bytes,
     mime_type). Callers own the live-SQLite 409 (held through the read for
     /api/files/read, point-in-time for streamed responses)."""
     from hermes_cli.web_server import _MANAGED_FILE_MAX_BYTES
+
     policy, target, display_path = _resolve_managed_path(
-        path, request, create_root=create_root, for_agent_read=True,
+        path,
+        request,
+        create_root=create_root,
+        for_agent_read=True,
     )
     if not target.exists():
         raise HTTPException(status_code=404, detail="File not found")
     if not target.is_file():
         raise HTTPException(status_code=400, detail="Path is not a file")
     if _is_local_sensitive_path(target):
-        raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+        raise HTTPException(
+            status_code=403, detail="Access to sensitive files is not allowed"
+        )
     mime_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     return policy, target, display_path, _MANAGED_FILE_MAX_BYTES, mime_type
 
@@ -968,19 +1243,23 @@ def _managed_file_size(target: Path, max_bytes: int) -> int:
 
 @router.get("/api/files/read")
 def read_managed_file(request: Request, path: str):
-    policy, target, display_path, max_bytes, mime_type = _managed_readable_file(request, path)
+    policy, target, display_path, max_bytes, mime_type = _managed_readable_file(
+        request, path
+    )
     size = _managed_file_size(target, max_bytes)
     with _io_errors("File is not readable", "Could not read file"):
         encoded = _read_base64_file(target)
     # Rendered here, on the worker: returned as a dict, the multi-MB data URL would be serialized on the event loop.
-    return JSONResponse({
-        "name": target.name,
-        "path": display_path,
-        "size": size,
-        "mime_type": mime_type,
-        "data_url": f"data:{mime_type};base64,{encoded}",
-        **_managed_response_meta(policy),
-    })
+    return JSONResponse(
+        {
+            "name": target.name,
+            "path": display_path,
+            "size": size,
+            "mime_type": mime_type,
+            "data_url": f"data:{mime_type};base64,{encoded}",
+            **_managed_response_meta(policy),
+        }
+    )
 
 
 async def _managed_file_response(
@@ -1005,7 +1284,9 @@ async def _managed_file_response(
             content_disposition_type=content_disposition_type,
             headers={"X-Content-Type-Options": "nosniff"} if media_only else None,
         )
-    _policy, target, _display_path, max_bytes, mime_type = await asyncio.to_thread(_managed_readable_file, request, path)
+    _policy, target, _display_path, max_bytes, mime_type = await asyncio.to_thread(
+        _managed_readable_file, request, path
+    )
     if media_only and target.suffix.lower() not in _STREAMABLE_MEDIA_EXTENSIONS:
         raise HTTPException(status_code=415, detail="Unsupported media type")
     if not media_only:
@@ -1020,11 +1301,16 @@ async def _managed_file_response(
     )
 
 
-def _open_ticket_file(request: Request, authority: file_tickets.FileAuthority, *, media_only: bool):
+def _open_ticket_file(
+    request: Request, authority: file_tickets.FileAuthority, *, media_only: bool
+):
     """Check the ticket's profile homes are still live and pin the file the ticket names."""
+
     def checked():
         _policy, target, _display, max_bytes, _mime = _managed_readable_file(
-            request, str(authority.target), create_root=False,
+            request,
+            str(authority.target),
+            create_root=False,
         )
         if media_only and target.suffix.lower() not in _STREAMABLE_MEDIA_EXTENSIONS:
             raise HTTPException(status_code=415, detail="Unsupported media type")
@@ -1046,7 +1332,9 @@ def _pin_ticket_file(authority: file_tickets.FileAuthority, checked):
         try:
             opened = os.fstat(handle.fileno())
             if not stat.S_ISREG(opened.st_mode):
-                raise HTTPException(status_code=400, detail="Only regular files can be read")
+                raise HTTPException(
+                    status_code=400, detail="Only regular files can be read"
+                )
             if max_bytes is not None and opened.st_size > max_bytes:
                 raise HTTPException(status_code=413, detail="File is too large")
             return handle
@@ -1054,7 +1342,9 @@ def _pin_ticket_file(authority: file_tickets.FileAuthority, checked):
             handle.close()
             raise
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="File ticket profile or resource is unavailable") from exc
+        raise HTTPException(
+            status_code=404, detail="File ticket profile or resource is unavailable"
+        ) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail="File is not readable") from exc
 
@@ -1069,7 +1359,9 @@ async def issue_file_ticket(payload: FileTicketRequest, request: Request):
         return Path(_history_profile_home(payload.profile))
 
     def capture():
-        _policy, target, _display, _max, _mime = _managed_readable_file(request, path, create_root=False)
+        _policy, target, _display, _max, _mime = _managed_readable_file(
+            request, path, create_root=False
+        )
         homes = [owner]
         target_home = named_profile_home(target)
         if target_home is not None and target_home not in homes:
@@ -1086,21 +1378,42 @@ async def issue_file_ticket(payload: FileTicketRequest, request: Request):
         session = await _fs_owned_session(payload.session_id, payload.profile)
         if payload.route == "download":
             authority = await _fs_download_authority(
-                request, payload.path, payload.profile, payload.session_id, owner, session,
+                request,
+                payload.path,
+                payload.profile,
+                payload.session_id,
+                owner,
+                session,
             )
         else:
             # An SSH profile's clip is captured on its SSH machine; a host-staged file on this host.
-            authority = await _remote_file_authority(payload.path, payload.profile, owner, _remote_stream_target)
+            authority = await _remote_file_authority(
+                payload.path, payload.profile, owner, _remote_stream_target
+            )
             path = payload.path
-            if authority is None and (payload.session_id is not None or path.lower().startswith("file:")):
-                path = str(await _fs_download_path(path, payload.profile, payload.session_id, session=session))
+            if authority is None and (
+                payload.session_id is not None or path.lower().startswith("file:")
+            ):
+                path = str(
+                    await _fs_download_path(
+                        path, payload.profile, payload.session_id, session=session
+                    )
+                )
             if authority is None:
                 authority = await asyncio.to_thread(capture)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="File ticket profile is unavailable") from exc
-    query = {"path": payload.path, "profile": payload.profile, "session_id": payload.session_id}
+        raise HTTPException(
+            status_code=404, detail="File ticket profile is unavailable"
+        ) from exc
+    query = {
+        "path": payload.path,
+        "profile": payload.profile,
+        "session_id": payload.session_id,
+    }
     ticket = file_tickets.mint(
-        payload.route, {key: value for key, value in query.items() if value is not None}, authority=authority,
+        payload.route,
+        {key: value for key, value in query.items() if value is not None},
+        authority=authority,
         session_token=file_tickets.session_token_of(request),
     )
     return JSONResponse({"ticket": ticket}, headers={"Cache-Control": "no-store"})
@@ -1129,7 +1442,10 @@ async def download_managed_file(request: Request, path: str):
 @router.get("/api/files/stream")
 @router.head("/api/files/stream")
 async def stream_managed_file(
-    request: Request, path: str, profile: Optional[str] = None, session_id: Optional[str] = None,
+    request: Request,
+    path: str,
+    profile: Optional[str] = None,
+    session_id: Optional[str] = None,
 ):
     """Stream managed audio/video inline with HTTP Range support — Electron's
     media pipeline may reject an attachment response as an ``<audio>``/
@@ -1144,22 +1460,32 @@ async def stream_managed_file(
     authority = getattr(request.state, "file_ticket_authority", None)
     if authority is not None and authority.workspace is not None:
         target, size = await _ticketed_remote_target(authority, _remote_stream_target)
-        return remote_media_response(request, authority.workspace, target, size, _fs_mime_type(Path(target)))
+        return remote_media_response(
+            request, authority.workspace, target, size, _fs_mime_type(Path(target))
+        )
     if authority is None:
         backend = await asyncio.to_thread(_remote_fs_backend, path, profile)
         if backend is not None:
             target, size = await asyncio.to_thread(_remote_stream_target, backend, path)
-            return remote_media_response(request, backend, target, size, _fs_mime_type(Path(target)))
+            return remote_media_response(
+                request, backend, target, size, _fs_mime_type(Path(target))
+            )
         if session_id is not None or path.lower().startswith("file:"):
-            path = str(await _fs_download_path(path, profile, session_id, session=session))
-    return await _managed_file_response(request, path, content_disposition_type="inline", media_only=True)
+            path = str(
+                await _fs_download_path(path, profile, session_id, session=session)
+            )
+    return await _managed_file_response(
+        request, path, content_disposition_type="inline", media_only=True
+    )
 
 
 def _managed_write_target(path: str, request: Request, overwrite: bool):
     policy, target, display_path = _resolve_managed_path(path, request, for_write=True)
     _refuse_sensitive_write(target, path, policy.locked_root)
     if target.exists() and target.is_dir():
-        raise HTTPException(status_code=409, detail="A directory already exists at that path")
+        raise HTTPException(
+            status_code=409, detail="A directory already exists at that path"
+        )
     if target.exists() and not overwrite:
         raise HTTPException(status_code=409, detail="File already exists")
     return policy, target, display_path
@@ -1176,15 +1502,21 @@ def _managed_write_result(policy, target: Path, display_path: str) -> dict:
 
 @router.post("/api/files/upload")
 def upload_managed_file(payload: ManagedFileUpload, request: Request):
-    policy, target, display_path = _managed_write_target(payload.path, request, payload.overwrite)
+    policy, target, display_path = _managed_write_target(
+        payload.path, request, payload.overwrite
+    )
     data, _mime_type = _decode_data_url(payload.data_url)
     with _io_errors("File is not writable", "Could not write file"):
         target.parent.mkdir(parents=True, exist_ok=True)
         owner = target.stat() if os.name == "posix" and target.exists() else None
         atomic_write_bytes(target, data)
-        if owner is not None:  # os.replace swaps in our uid; keep an overwritten file's owner/group
+        if (
+            owner is not None
+        ):  # os.replace swaps in our uid; keep an overwritten file's owner/group
             with contextlib.suppress(OSError):
-                os.chown(target, owner.st_uid, owner.st_gid, follow_symlinks=False)  # a swapped-in link: never chown its target
+                os.chown(
+                    target, owner.st_uid, owner.st_gid, follow_symlinks=False
+                )  # a swapped-in link: never chown its target
     return _managed_write_result(policy, target, display_path)
 
 
@@ -1205,7 +1537,10 @@ async def stream_upload_to_path(
     browser aborts a large upload mid-stream.
     """
     from hermes_cli.web_server import _MANAGED_FILE_MAX_BYTES, _UPLOAD_CHUNK_BYTES
-    tmp_fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".upload", dir=str(target.parent))
+
+    tmp_fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".upload", dir=str(target.parent)
+    )
     tmp_path = Path(tmp_name)
     total = 0
     renamed = False
@@ -1242,11 +1577,14 @@ async def upload_managed_file_stream(
 ):
     """Chunked multipart upload: constant memory and no base64 inflation, unlike
     the JSON data-URL endpoint that trips proxy body-size limits on large archives."""
-    policy, target, display_path = await asyncio.to_thread(_managed_write_target, path, request, overwrite)
+    policy, target, display_path = await asyncio.to_thread(
+        _managed_write_target, path, request, overwrite
+    )
     with _io_errors("File is not writable", "Could not create parent directory"):
         target.parent.mkdir(parents=True, exist_ok=True)
     await stream_upload_to_path(
-        file, target,
+        file,
+        target,
         too_large="File is too large",
         not_writable="File is not writable",
         write_failed="Could not write file",
@@ -1256,10 +1594,14 @@ async def upload_managed_file_stream(
 
 @router.post("/api/files/mkdir")
 def create_managed_directory(payload: ManagedDirectoryCreate, request: Request):
-    policy, target, display_path = _resolve_managed_path(payload.path, request, for_write=True)
+    policy, target, display_path = _resolve_managed_path(
+        payload.path, request, for_write=True
+    )
     _refuse_sensitive_write(target, payload.path, policy.locked_root)
     if target.exists() and not target.is_dir():
-        raise HTTPException(status_code=409, detail="A file already exists at that path")
+        raise HTTPException(
+            status_code=409, detail="A file already exists at that path"
+        )
     with _io_errors("Directory is not writable", "Could not create directory"):
         target.mkdir(parents=True, exist_ok=True)
     return _managed_write_result(policy, target, display_path)
@@ -1270,7 +1612,9 @@ def delete_managed_file(payload: ManagedFileDelete, request: Request):
     policy, target, display_path = _resolve_managed_path(payload.path, request)
     _refuse_sensitive_write(target, payload.path, policy.locked_root)
     if policy.locked_root is not None and target == policy.locked_root:
-        raise HTTPException(status_code=400, detail="Cannot delete the managed files root")
+        raise HTTPException(
+            status_code=400, detail="Cannot delete the managed files root"
+        )
     if target.parent == target:
         raise HTTPException(status_code=400, detail="Cannot delete the filesystem root")
     if not target.exists():
@@ -1286,7 +1630,9 @@ def delete_managed_file(payload: ManagedFileDelete, request: Request):
             target.unlink()
     except OSError as exc:
         status_code = 409 if target.is_dir() and not payload.recursive else 500
-        raise HTTPException(status_code=status_code, detail=f"Could not delete path: {exc}")
+        raise HTTPException(
+            status_code=status_code, detail=f"Could not delete path: {exc}"
+        )
     return {"ok": True, "path": display_path, **_managed_response_meta(policy)}
 
 
@@ -1302,14 +1648,20 @@ def _fs_list_entries(target: Path) -> list[dict[str, Any]]:
     with os.scandir(target) as scan:
         for entry in scan:
             real = _scan_entry_realpath(base, entry)
-            if entry.name in _FS_READDIR_HIDDEN or _is_local_sensitive_path(Path(entry.path), stores, real):
+            if entry.name in _FS_READDIR_HIDDEN or _is_local_sensitive_path(
+                Path(entry.path), stores, real
+            ):
                 continue
-            entries.append({
-                "name": entry.name,
-                "path": str(target / entry.name),
-                "isDirectory": entry.is_dir(follow_symlinks=False),
-            })
-    entries.sort(key=lambda item: (not item["isDirectory"], item["name"].lower(), item["name"]))
+            entries.append(
+                {
+                    "name": entry.name,
+                    "path": str(target / entry.name),
+                    "isDirectory": entry.is_dir(follow_symlinks=False),
+                }
+            )
+    entries.sort(
+        key=lambda item: (not item["isDirectory"], item["name"].lower(), item["name"])
+    )
     return entries
 
 
@@ -1318,11 +1670,17 @@ async def fs_list(path: str, request: Request, profile: Optional[str] = None):
     backend = await asyncio.to_thread(_fs_backend, profile)
     if backend is not None:
         try:
-            listing = await asyncio.to_thread(backend.list_dir, path, _FS_READDIR_HIDDEN)
+            listing = await asyncio.to_thread(
+                backend.list_dir, path, _FS_READDIR_HIDDEN
+            )
         except Exception as exc:
             _raise_fs_backend_error(exc)
         # Entry paths are the SSH host's own: hide its credential stores as the local scan does.
-        listing["entries"] = [e for e in listing["entries"] if not _is_sensitive_path(PurePosixPath(e["path"]))]
+        listing["entries"] = [
+            e
+            for e in listing["entries"]
+            if not _is_sensitive_path(PurePosixPath(e["path"]))
+        ]
         return listing
     target = _agent_fs_path(path, profile_home=_fs_profile_home(profile))
     await asyncio.to_thread(_hosted_fs_read_guard, target, request)
@@ -1368,7 +1726,9 @@ async def fs_read_text(
         return {
             "binary": _fs_looks_binary(data[:4096]),
             "byteSize": size,
-            "language": _FS_PREVIEW_LANGUAGE_BY_EXT.get(type_path.suffix.lower(), "text"),
+            "language": _FS_PREVIEW_LANGUAGE_BY_EXT.get(
+                type_path.suffix.lower(), "text"
+            ),
             "mimeType": _fs_mime_type(type_path),
             "path": target,
             "text": data.decode("utf-8", errors="replace"),
@@ -1385,7 +1745,9 @@ async def fs_read_text(
     if st.st_size > _FS_TEXT_SOURCE_MAX_BYTES:
         raise HTTPException(status_code=413, detail="File too large")
     data = await asyncio.to_thread(
-        _fs_read_bytes, target, min(st.st_size, read_limit),
+        _fs_read_bytes,
+        target,
+        min(st.st_size, read_limit),
     )
     type_path = _fs_preview_type_path(path, target)
     return {
@@ -1400,7 +1762,11 @@ async def fs_read_text(
 
 
 async def _guard_host_write(
-    target: Path, requested: str, session: Optional[dict], session_id: Optional[str], profile: Optional[str],
+    target: Path,
+    requested: str,
+    session: Optional[dict],
+    session_id: Optional[str],
+    profile: Optional[str],
 ) -> None:
     """Refuse (403) a host write the spot editor would refuse: sensitive files, the agent's write
     denylist, and a locked managed-files root. *target* is already resolved; *requested* is the path
@@ -1413,9 +1779,13 @@ async def _guard_host_write(
     # under the requested profile's scope so its own state.db / sessions/ count as protected. A save has
     # no approval channel, so a path the file tools gate on approval (~/.ssh/config) fails closed.
     with _config_profile_scope(profile):
-        denied = get_write_denied_error(str(target)) or is_write_approval_required(str(target))
+        denied = get_write_denied_error(str(target)) or is_write_approval_required(
+            str(target)
+        )
     if denied:
-        raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+        raise HTTPException(
+            status_code=403, detail="Access to sensitive files is not allowed"
+        )
     if not await asyncio.to_thread(_is_host_file, str(target), profile):
         await asyncio.to_thread(_hosted_fs_read_guard, target)
 
@@ -1441,7 +1811,9 @@ async def fs_write_text(payload: FsWriteText, profile: Optional[str] = None):
         with contextlib.suppress(ValueError, OSError):
             raw = _file_url_path(raw)
     if get_nt_namespace_error(raw, verb="Write"):
-        raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+        raise HTTPException(
+            status_code=403, detail="Access to sensitive files is not allowed"
+        )
     session = await _fs_owned_session(payload.session_id, profile)
     # Save where read-text read: a staged paste or pick on this host, all else on the SSH machine.
     backend = await asyncio.to_thread(_remote_fs_backend, payload.path, profile)
@@ -1455,7 +1827,9 @@ async def fs_write_text(payload: FsWriteText, profile: Optional[str] = None):
         except SshWorkspaceFsError as exc:
             _raise_fs_backend_error(exc)
         if _is_sensitive_path(Path(target)):
-            raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+            raise HTTPException(
+                status_code=403, detail="Access to sensitive files is not allowed"
+            )
         # mv follows a linked parent directory, so judge and write where the save lands, as reads judge the realpath.
         try:
             destination = await asyncio.to_thread(backend.resolve_write_target, target)
@@ -1474,18 +1848,31 @@ async def fs_write_text(payload: FsWriteText, profile: Optional[str] = None):
         return {"ok": True, "path": target, "byteSize": byte_size}
 
     target = await _fs_download_path(
-        payload.path, profile, payload.session_id, session=session, decode_fallback=False, own_sandbox_only=True,
+        payload.path,
+        profile,
+        payload.session_id,
+        session=session,
+        decode_fallback=False,
+        own_sandbox_only=True,
     )
     # A relative path resolved against the session's cwd (else the process's), so walk its chain from there.
-    cwd = (session or {}).get("cwd") or "" if payload.session_id is not None else os.getcwd()
+    cwd = (
+        (session or {}).get("cwd") or ""
+        if payload.session_id is not None
+        else os.getcwd()
+    )
     await asyncio.to_thread(_refuse_sensitive_write, target, payload.path, Path(cwd))
     # The agent's own write denylist (SSH keys, cloud credential dirs, the runtime's venv) applies here too,
     # under the requested profile's scope so its own state.db / sessions/ count as protected. A save has
     # no approval channel, so a path the file tools gate on approval (~/.ssh/config) fails closed.
     with _config_profile_scope(profile):
-        denied = get_write_denied_error(str(target)) or is_write_approval_required(str(target))
+        denied = get_write_denied_error(str(target)) or is_write_approval_required(
+            str(target)
+        )
     if denied:
-        raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+        raise HTTPException(
+            status_code=403, detail="Access to sensitive files is not allowed"
+        )
     if not await asyncio.to_thread(_is_host_file, str(target), profile):
         await asyncio.to_thread(_hosted_fs_read_guard, target)
     if len(text.encode("utf-8")) > _FS_TEXT_WRITE_MAX_BYTES:
@@ -1575,15 +1962,21 @@ async def fs_rename(
             status_code=501,
             content={
                 "code": "atomic_rename_unsupported",
-                "detail": exc.strerror or "Atomic rename is not supported on this filesystem",
+                "detail": exc.strerror
+                or "Atomic rename is not supported on this filesystem",
             },
         )
     return {"ok": True, "path": str(renamed_path)}
 
 
 async def _fs_download_path(
-    path: str, profile: Optional[str], session_id: Optional[str], *, session: Optional[dict] = None,
-    decode_fallback: bool = True, own_sandbox_only: bool = False,
+    path: str,
+    profile: Optional[str],
+    session_id: Optional[str],
+    *,
+    session: Optional[dict] = None,
+    decode_fallback: bool = True,
+    own_sandbox_only: bool = False,
 ) -> Path:
     # Resolve container paths in the requested profile's sandbox, not the active one's.
     # A write passes decode_fallback=False: it must never land on a decoded twin of its name.
@@ -1601,13 +1994,22 @@ async def _fs_download_path(
         with _agent_path_scope(profile_home):
             workspace_key, workspace_cwd = _session_workspace(session_id, cwd)
         return _agent_fs_path(
-            path, cwd=cwd, profile_home=profile_home, workspace_key=workspace_key,
-            workspace_cwd=workspace_cwd, decode_fallback=decode_fallback, own_sandbox_only=own_sandbox_only,
+            path,
+            cwd=cwd,
+            profile_home=profile_home,
+            workspace_key=workspace_key,
+            workspace_cwd=workspace_cwd,
+            decode_fallback=decode_fallback,
+            own_sandbox_only=own_sandbox_only,
         )
-    return _agent_fs_path(path, profile_home=profile_home, decode_fallback=decode_fallback)
+    return _agent_fs_path(
+        path, profile_home=profile_home, decode_fallback=decode_fallback
+    )
 
 
-async def _fs_owned_session(session_id: Optional[str], profile: Optional[str]) -> Optional[dict]:
+async def _fs_owned_session(
+    session_id: Optional[str], profile: Optional[str]
+) -> Optional[dict]:
     """The session *session_id* names, looked up in *profile*'s own sessions, or None when the
     request names none. A blank id, or one that profile does not own, is 404. A route that takes a
     ``session_id`` calls this before it picks a backend, so an SSH profile refuses the same
@@ -1641,35 +2043,50 @@ def _is_html_preview_target(requested: str, resolved_target) -> bool:
         return True
     if target_suffix:
         return False
-    return _fs_preview_type_path(requested, resolved_target).suffix.lower() in {".html", ".htm"}
+    return _fs_preview_type_path(requested, resolved_target).suffix.lower() in {
+        ".html",
+        ".htm",
+    }
 
 
 @router.get("/api/fs/read-data-url")
 async def fs_read_data_url(
-    path: str, request: Request, profile: Optional[str] = None, session_id: Optional[str] = None,
+    path: str,
+    request: Request,
+    profile: Optional[str] = None,
+    session_id: Optional[str] = None,
 ):
     from hermes_cli.web_server import _FS_DATA_URL_MAX_BYTES
+
     session = await _fs_owned_session(session_id, profile)
     backend = await asyncio.to_thread(_remote_fs_backend, path, profile)
     if backend is not None:
         try:
-            target, _size = await asyncio.to_thread(_remote_download_target, backend, path)
+            target, _size = await asyncio.to_thread(
+                _remote_download_target, backend, path
+            )
             max_bytes = (
                 _FS_HTML_DATA_URL_MAX_BYTES
                 if _is_html_preview_target(path, target)
                 else _FS_DATA_URL_MAX_BYTES
             )
-            data, _size, target = await asyncio.to_thread(backend.read_bytes, target, max_bytes=max_bytes)
+            data, _size, target = await asyncio.to_thread(
+                backend.read_bytes, target, max_bytes=max_bytes
+            )
         except Exception as exc:
             _raise_fs_backend_error(exc)
         encoded = base64.b64encode(data).decode("ascii")
-        return {"dataUrl": f"data:{_fs_mime_type(_fs_preview_type_path(path, target))};base64,{encoded}"}
+        return {
+            "dataUrl": f"data:{_fs_mime_type(_fs_preview_type_path(path, target))};base64,{encoded}"
+        }
     target = await _fs_download_path(path, profile, session_id, session=session)
     # A browser paste or pick reads back to be sent wherever a locked files root sits: the server
     # wrote it into the profile's own image cache or staged uploads, outside the managed tree.
     if not await asyncio.to_thread(_is_host_file, str(target), profile):
         await asyncio.to_thread(_hosted_fs_read_guard, target, request)
-    target, st, stamp = await asyncio.to_thread(_fs_regular_file_with_stamp, target, _fs_profile_home(profile))
+    target, st, stamp = await asyncio.to_thread(
+        _fs_regular_file_with_stamp, target, _fs_profile_home(profile)
+    )
     effective_max = (
         _FS_HTML_DATA_URL_MAX_BYTES
         if _is_html_preview_target(path, target)
@@ -1687,7 +2104,9 @@ async def fs_read_data_url(
     def _render() -> JSONResponse:
         encoded = base64.b64encode(_fs_read_bytes(target)).decode("ascii")
         mime_type = _fs_mime_type(_fs_preview_type_path(path, target))
-        return JSONResponse({"dataUrl": f"data:{mime_type};base64,{encoded}"}, headers=validators)
+        return JSONResponse(
+            {"dataUrl": f"data:{mime_type};base64,{encoded}"}, headers=validators
+        )
 
     # Read, encode and render off the event loop: large inline payloads stall other requests (and /api/ws).
     return await asyncio.to_thread(_render)
@@ -1712,12 +2131,20 @@ def _fs_change_time_ns(target: Path, st: os.stat_result) -> int:
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateFileW.argtypes = [
-        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
-        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
     ]
     kernel32.CreateFileW.restype = wintypes.HANDLE
     kernel32.GetFileInformationByHandleEx.argtypes = [
-        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
     ]
     kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -1737,7 +2164,9 @@ def _fs_change_time_ns(target: Path, st: os.stat_result) -> int:
         return st.st_ctime_ns
     try:
         info = _FileBasicInfo()
-        if kernel32.GetFileInformationByHandleEx(handle, 0, ctypes.byref(info), ctypes.sizeof(info)):
+        if kernel32.GetFileInformationByHandleEx(
+            handle, 0, ctypes.byref(info), ctypes.sizeof(info)
+        ):
             return int(info.ChangeTime)
         return st.st_ctime_ns
     finally:
@@ -1753,7 +2182,8 @@ def _fs_stat_stamp(target: Path, st: os.stat_result) -> str:
 
 
 def _fs_regular_file_with_stamp(
-    target: Path, profile_home: Optional[Path] = None,
+    target: Path,
+    profile_home: Optional[Path] = None,
 ) -> tuple[Path, os.stat_result, str]:
     """Resolve and validate *target* alongside its shared change validator off the event loop."""
     resolved, st = _fs_regular_file(target, profile_home)
@@ -1766,7 +2196,9 @@ def _guard_remote_target_path(backend, path: str, target: str) -> None:
     # cannot make a requested ~/.ssh/id_ed25519 readable, and judge normalize's spelling too.
     requested = (PurePosixPath(path), PurePosixPath(backend.normalize(path)))
     if any(_is_sensitive_path(p) for p in (*requested, PurePosixPath(target))):
-        raise HTTPException(status_code=403, detail="Access to sensitive files is not allowed")
+        raise HTTPException(
+            status_code=403, detail="Access to sensitive files is not allowed"
+        )
 
 
 def _remote_stat_target(backend, path: str) -> tuple[str, int, str]:
@@ -1778,19 +2210,26 @@ def _remote_stat_target(backend, path: str) -> tuple[str, int, str]:
     except SshWorkspaceFsError as exc:
         _raise_fs_backend_error(exc)
     _guard_remote_target_path(backend, path, target)
-    stamp = hashlib.sha256(f"{target}\0{size}\0{raw_meta}".encode("utf-8", "surrogateescape")).hexdigest()[:32]
+    stamp = hashlib.sha256(
+        f"{target}\0{size}\0{raw_meta}".encode("utf-8", "surrogateescape")
+    ).hexdigest()[:32]
     return target, size, stamp
 
 
 @router.get("/api/fs/stat")
 async def fs_stat(
-    path: str, request: Request, profile: Optional[str] = None, session_id: Optional[str] = None,
+    path: str,
+    request: Request,
+    profile: Optional[str] = None,
+    session_id: Optional[str] = None,
 ):
     """Return lightweight change metadata for a readable file without reading its bytes."""
     session = await _fs_owned_session(session_id, profile)
     backend = await asyncio.to_thread(_remote_fs_backend, path, profile)
     if backend is not None:
-        target, size, stamp = await asyncio.to_thread(_remote_stat_target, backend, path)
+        target, size, stamp = await asyncio.to_thread(
+            _remote_stat_target, backend, path
+        )
         return JSONResponse(
             {"path": target, "size": size, "stamp": stamp},
             headers={"Cache-Control": "no-store"},
@@ -1799,7 +2238,9 @@ async def fs_stat(
     target = await _fs_download_path(path, profile, session_id, session=session)
     if not await asyncio.to_thread(_is_host_file, str(target), profile):
         await asyncio.to_thread(_hosted_fs_read_guard, target, request)
-    target, st, stamp = await asyncio.to_thread(_fs_regular_file_with_stamp, target, profile_home)
+    target, st, stamp = await asyncio.to_thread(
+        _fs_regular_file_with_stamp, target, profile_home
+    )
     return JSONResponse(
         {
             "mtimeMs": st.st_mtime_ns / 1_000_000,
@@ -1812,7 +2253,10 @@ async def fs_stat(
 
 
 def _if_none_match(request: Request) -> set[str]:
-    return {tag.strip().removeprefix("W/") for tag in request.headers.get("if-none-match", "").split(",")}
+    return {
+        tag.strip().removeprefix("W/")
+        for tag in request.headers.get("if-none-match", "").split(",")
+    }
 
 
 def _remote_download_target(backend, path: str) -> tuple[str, int]:
@@ -1844,7 +2288,10 @@ def _remote_stream_target(backend, path: str) -> tuple[str, int]:
 
 
 async def _remote_file_authority(
-    path: str, profile: Optional[str], owner: Path, inspect,
+    path: str,
+    profile: Optional[str],
+    owner: Path,
+    inspect,
 ) -> Optional[file_tickets.FileAuthority]:
     """A ticket's authority for *path* on the profile's SSH workspace, checked by *inspect*
     (download's or the stream's rules), or None when this host owns the path."""
@@ -1852,36 +2299,54 @@ async def _remote_file_authority(
     if backend is None:
         return None
     target, _size = await asyncio.to_thread(inspect, backend, path)
-    authority = file_tickets.FileAuthority(PurePosixPath(target), (owner,), workspace=backend)
+    authority = file_tickets.FileAuthority(
+        PurePosixPath(target), (owner,), workspace=backend
+    )
     await asyncio.to_thread(authority.check_live)
     return authority
 
 
-async def _ticketed_remote_target(authority: file_tickets.FileAuthority, inspect) -> tuple[str, int]:
+async def _ticketed_remote_target(
+    authority: file_tickets.FileAuthority, inspect
+) -> tuple[str, int]:
     """The SSH file a ticket captured, re-checked by *inspect* while its profile is still live."""
     try:
         await asyncio.to_thread(authority.check_live)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="File ticket profile or resource is unavailable") from exc
-    target, size = await asyncio.to_thread(inspect, authority.workspace, str(authority.target))
+        raise HTTPException(
+            status_code=404, detail="File ticket profile or resource is unavailable"
+        ) from exc
+    target, size = await asyncio.to_thread(
+        inspect, authority.workspace, str(authority.target)
+    )
     if target != str(authority.target):
         raise HTTPException(status_code=403, detail="File ticket target changed")
     return target, size
 
 
-def _remote_download_response(request: Optional[Request], backend, target: str, size: int) -> Response:
+def _remote_download_response(
+    request: Optional[Request], backend, target: str, size: int
+) -> Response:
     """*target* streamed from the SSH workspace as an attachment; a HEAD reads none of it."""
     target_path = Path(target)
     filename = urllib.parse.quote(target_path.name)
     headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"}
     media_type = _fs_mime_type(target_path)
     if request is not None and request.method == "HEAD":
-        return Response(media_type=media_type, headers={**headers, "Content-Length": str(size)})
-    return StreamingResponse(backend.stream_file(target), media_type=media_type, headers=headers)
+        return Response(
+            media_type=media_type, headers={**headers, "Content-Length": str(size)}
+        )
+    return StreamingResponse(
+        backend.stream_file(target), media_type=media_type, headers=headers
+    )
 
 
 async def _fs_download_authority(
-    request: Request, path: str, profile: Optional[str], session_id: Optional[str], owner: Path,
+    request: Request,
+    path: str,
+    profile: Optional[str],
+    session_id: Optional[str],
+    owner: Path,
     session: Optional[dict] = None,
 ) -> file_tickets.FileAuthority:
     """The file ``/api/fs/download`` serves for this query, captured for a download ticket: on the
@@ -1908,7 +2373,9 @@ async def _fs_download_authority(
 
 
 async def _ticketed_fs_download(
-    request: Request, authority: file_tickets.FileAuthority, profile: Optional[str],
+    request: Request,
+    authority: file_tickets.FileAuthority,
+    profile: Optional[str],
 ) -> Response:
     """Serve the file a download ticket captured while its profile homes are still live."""
     if authority.workspace is not None:
@@ -1934,7 +2401,10 @@ async def _ticketed_fs_download(
 @router.get("/api/fs/download")
 @router.head("/api/fs/download")
 async def fs_download(
-    path: str, request: Request = None, profile: Optional[str] = None, session_id: Optional[str] = None,
+    path: str,
+    request: Request = None,
+    profile: Optional[str] = None,
+    session_id: Optional[str] = None,
 ):
     """A workspace file as an attachment: from the profile's SSH workspace when it has one, else
     from this host. A browser download link authenticates with a path-bound ``?ticket=``."""
@@ -1948,7 +2418,9 @@ async def fs_download(
         return _remote_download_response(request, backend, target, size)
     target = await _fs_download_path(path, profile, session_id, session=session)
     await asyncio.to_thread(_hosted_fs_read_guard, target, request)
-    target, _st = await asyncio.to_thread(_fs_regular_file, target, _fs_profile_home(profile))
+    target, _st = await asyncio.to_thread(
+        _fs_regular_file, target, _fs_profile_home(profile)
+    )
     await asyncio.to_thread(_refuse_live_database, target)
     return FileResponse(
         path=str(target),
@@ -1986,4 +2458,7 @@ async def fs_default_cwd(profile: Optional[str] = None):
             _raise_fs_backend_error(exc)
         return {"cwd": cwd, "branch": branch}
     cwd = await asyncio.to_thread(_fs_default_cwd, profile)
-    return {"cwd": cwd, "branch": await asyncio.to_thread(_fs_git_branch, cwd)}  # a git subprocess
+    return {
+        "cwd": cwd,
+        "branch": await asyncio.to_thread(_fs_git_branch, cwd),
+    }  # a git subprocess

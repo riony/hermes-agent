@@ -50,7 +50,9 @@ _APPIMAGE_MAGIC = b"AI\x02"
 
 #: Executables that sit beside a Linux Electron launcher without being one.
 #: AppRun is the AppImage entry stub, which re-execs the launcher below.
-_LINUX_NON_LAUNCHERS = frozenset({"AppRun", "chrome-sandbox", "chrome_crashpad_handler"})
+_LINUX_NON_LAUNCHERS = frozenset(
+    {"AppRun", "chrome-sandbox", "chrome_crashpad_handler"}
+)
 
 
 class NotBundledApp(Exception):
@@ -164,7 +166,9 @@ def _stamp_channel(payload: Path) -> str | None:
         if not isinstance(stamp, dict):
             continue
         channel_build = stamp.get("channelBuild")
-        if isinstance(channel_build, dict) and isinstance(channel_build.get("channel"), str):
+        if isinstance(channel_build, dict) and isinstance(
+            channel_build.get("channel"), str
+        ):
             return channel_build["channel"]
         tag = stamp.get("tag")
         if not isinstance(tag, str) or not tag or stamp.get("source") == "commit-build":
@@ -205,8 +209,14 @@ def _appimage_owner(build: Path, payload: Path) -> tuple[Path | None, str | None
         return None, f"the payload copy at {build} has no valid {_COPY_MARKER}"
     if marker.get("staged") is True:
         return None, f"the payload copy at {build} is staged by an unfinished upgrade"
-    if not isinstance(marker.get("appImagePath"), str) or not marker["appImagePath"].strip():
-        return None, f"{build / _COPY_MARKER} does not record which AppImage owns this copy (appImagePath)"
+    if (
+        not isinstance(marker.get("appImagePath"), str)
+        or not marker["appImagePath"].strip()
+    ):
+        return (
+            None,
+            f"{build / _COPY_MARKER} does not record which AppImage owns this copy (appImagePath)",
+        )
     image = _marker_image(marker)
     if image is None:
         return None, f"{build / _COPY_MARKER} records a non-absolute appImagePath"
@@ -218,7 +228,10 @@ def _appimage_owner(build: Path, payload: Path) -> tuple[Path | None, str | None
     channel = marker.get("channel")
     own_channel = _stamp_channel(payload)
     if isinstance(channel, str) and channel and own_channel and channel != own_channel:
-        return None, f"the payload copy at {build} is a {channel} build, not {own_channel}"
+        return (
+            None,
+            f"the payload copy at {build} is a {channel} build, not {own_channel}",
+        )
 
     # The same AppImage path adopted by a newer, active copy means this
     # copy is the stale one; launching the image would run another build.
@@ -229,7 +242,11 @@ def _appimage_owner(build: Path, payload: Path) -> tuple[Path | None, str | None
         siblings = []
     for sibling in siblings:
         other = _read_marker(sibling)
-        if other is None or other.get("key") != sibling.name or other.get("staged") is True:
+        if (
+            other is None
+            or other.get("key") != sibling.name
+            or other.get("staged") is True
+        ):
             continue
         if _marker_image(other) != image:
             continue

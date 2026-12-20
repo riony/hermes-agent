@@ -4,6 +4,7 @@ A PTY process outlives the WebSocket that created it: a single drain task always
 a bounded RingBuffer and forwards to the attached socket when present. Reconnecting with the same
 opaque token replays the buffer and resumes live.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -82,7 +83,12 @@ def _process_ancestors(pid: int) -> set[int]:
 
     try:
         return {parent.pid for parent in psutil.Process(pid).parents()}
-    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, ValueError):
+    except (
+        psutil.NoSuchProcess,
+        psutil.AccessDenied,
+        psutil.ZombieProcess,
+        ValueError,
+    ):
         return set()
 
 
@@ -100,8 +106,14 @@ def _key_segments(key: str) -> tuple[str, str]:
 
 class PtySession:
     def __init__(
-        self, key: str, bridge, *, buffer_cap: int, read_timeout: float,
-        active_session_file: Optional[Path] = None, drain_executor: Optional[Executor] = None,
+        self,
+        key: str,
+        bridge,
+        *,
+        buffer_cap: int,
+        read_timeout: float,
+        active_session_file: Optional[Path] = None,
+        drain_executor: Optional[Executor] = None,
     ) -> None:
         self.key = key
         self.bridge = bridge
@@ -139,17 +151,21 @@ class PtySession:
         loop = asyncio.get_running_loop()
         while self.alive:
             try:
-                chunk = await loop.run_in_executor(self._drain_executor, self.bridge.read, self._read_timeout)
+                chunk = await loop.run_in_executor(
+                    self._drain_executor, self.bridge.read, self._read_timeout
+                )
             except OSError:
                 chunk = None
-            if chunk is None:                       # EOF — the agent process exited
+            if chunk is None:  # EOF — the agent process exited
                 self.alive = False
                 ws = self._ws
                 async with self._output_lock:
                     if self._ws is ws:
-                        await _close_ws(ws, WS_CLOSE_PROCESS_EXITED, WS_CLOSE_PROCESS_EXITED_REASON)
+                        await _close_ws(
+                            ws, WS_CLOSE_PROCESS_EXITED, WS_CLOSE_PROCESS_EXITED_REASON
+                        )
                 return
-            if not chunk:                            # idle tick
+            if not chunk:  # idle tick
                 await asyncio.sleep(0)
                 continue
             self.buffer.append(chunk)
@@ -161,14 +177,19 @@ class PtySession:
                 if ws is not None:
                     async with output_lock:
                         if self._ws is ws:
-                            await asyncio.wait_for(ws.send_bytes(chunk), timeout=_VIEWER_SEND_TIMEOUT_SECONDS)
+                            await asyncio.wait_for(
+                                ws.send_bytes(chunk),
+                                timeout=_VIEWER_SEND_TIMEOUT_SECONDS,
+                            )
             except Exception:
                 # The viewer is gone; nothing else observes this failure (the handler's finally
                 # only runs once ws.receive() sees the disconnect). detach() is a no-op when a
                 # replacement socket attached during the send, so the new viewer keeps its session.
                 if self._ws is ws:
                     self.detach(ws)
-                    await _close_ws(ws, WS_CLOSE_VIEWER_STALLED, WS_CLOSE_VIEWER_STALLED_REASON)
+                    await _close_ws(
+                        ws, WS_CLOSE_VIEWER_STALLED, WS_CLOSE_VIEWER_STALLED_REASON
+                    )
 
     async def write(self, ws, data: bytes, *, fence=None, **bridge_options) -> bool:
         """Serialize input and discard bytes from a superseded socket.
@@ -187,14 +208,20 @@ class PtySession:
                 def viewer_fence(write):
                     def admitted_write():
                         with self._viewer_lock:
-                            if self._ws is not ws or self._attach_generation != generation or not self.alive:
+                            if (
+                                self._ws is not ws
+                                or self._attach_generation != generation
+                                or not self.alive
+                            ):
                                 return None
                             return write()
 
                     return active_fence(admitted_write)
 
                 bridge_options["fence"] = viewer_fence
-            task = self._input_task = asyncio.create_task(self.bridge.write(data, **bridge_options))
+            task = self._input_task = asyncio.create_task(
+                self.bridge.write(data, **bridge_options)
+            )
             try:
                 delivered = await task
             except asyncio.CancelledError:
@@ -244,7 +271,10 @@ class PtySession:
                 return
 
     async def attach(
-        self, ws, *, force_redraw: bool = False,
+        self,
+        ws,
+        *,
+        force_redraw: bool = False,
         initial_text: Optional[str | Callable[[bool], str]] = None,
     ) -> bool:
         """Attach a browser terminal and replay buffered PTY output.
@@ -279,24 +309,35 @@ class PtySession:
         try:
             async with output_lock:
                 held = self.buffer.snapshot()
-                snap = held[len(held) - min(len(held), self._replay_limit):]
+                snap = held[len(held) - min(len(held), self._replay_limit) :]
                 trimmed = self.buffer.truncated or len(snap) < len(held)
                 if old_ws is not ws:
                     await _close_ws(old_ws, WS_CLOSE_SUPERSEDED)
                 if self._ws is not ws:
                     return False
                 if initial_text is not None:
-                    text = initial_text(trimmed) if callable(initial_text) else initial_text
-                    await asyncio.wait_for(ws.send_text(text), timeout=_VIEWER_SEND_TIMEOUT_SECONDS)
+                    text = (
+                        initial_text(trimmed)
+                        if callable(initial_text)
+                        else initial_text
+                    )
+                    await asyncio.wait_for(
+                        ws.send_text(text), timeout=_VIEWER_SEND_TIMEOUT_SECONDS
+                    )
                 if self._ws is not ws:
                     return False
                 # Metadata-bearing host clients treat exactly the next binary
                 # frame as replay. Send an empty snapshot too, so the first live
                 # frame never loses terminal-query replies on an empty history.
                 if snap or initial_text is not None:
-                    replay_timeout = _VIEWER_SEND_TIMEOUT_SECONDS + len(snap) / _REPLAY_MIN_BYTES_PER_SECOND
+                    replay_timeout = (
+                        _VIEWER_SEND_TIMEOUT_SECONDS
+                        + len(snap) / _REPLAY_MIN_BYTES_PER_SECOND
+                    )
                     try:
-                        await asyncio.wait_for(ws.send_bytes(snap), timeout=replay_timeout)
+                        await asyncio.wait_for(
+                            ws.send_bytes(snap), timeout=replay_timeout
+                        )
                     except TimeoutError:
                         self._replay_limit = max(_REPLAY_FLOOR_BYTES, len(snap) // 2)
                         raise
@@ -389,7 +430,10 @@ class PtySession:
 class RegistryFull(Exception):
     """No terminal can start now: every keep-alive slot is held, or the backend is retiring."""
 
-    def __init__(self, message: str = "Too many chat terminals are open in other tabs; close one and try again.") -> None:
+    def __init__(
+        self,
+        message: str = "Too many chat terminals are open in other tabs; close one and try again.",
+    ) -> None:
         super().__init__(message)
 
 
@@ -418,7 +462,12 @@ async def run_reaper(registry: PtySessionRegistry, *, interval: float = 60.0) ->
 
 class PtySessionRegistry:
     def __init__(
-        self, *, ttl: float, max_sessions: int, buffer_cap: int, read_timeout: float,
+        self,
+        *,
+        ttl: float,
+        max_sessions: int,
+        buffer_cap: int,
+        read_timeout: float,
         drain_executor: Optional[Executor] = None,
     ) -> None:
         self._ttl = ttl
@@ -436,14 +485,21 @@ class PtySessionRegistry:
         self._background_closes: set[asyncio.Task] = set()
 
     async def attach_or_spawn(
-        self, key: str, *, spawn: Callable[[], object], active_session_file: Optional[Path] = None,
+        self,
+        key: str,
+        *,
+        spawn: Callable[[], object],
+        active_session_file: Optional[Path] = None,
     ) -> tuple[PtySession, bool]:
         # Reserve capacity and the key across blocking fork/exec. On cancellation
         # the registry, not the request's cancellation scope, owns that reservation
         # until the admission finishes and any unclaimed child has been closed.
         await self._spawn_lock.acquire()
         admission = asyncio.create_task(
-            self._attach_or_spawn(key, spawn=spawn, active_session_file=active_session_file))
+            self._attach_or_spawn(
+                key, spawn=spawn, active_session_file=active_session_file
+            )
+        )
         try:
             # wait() leaves admission running on caller cancellation without
             # shield() reporting its late exception (Python 3.14). The registry's
@@ -468,7 +524,9 @@ class PtySessionRegistry:
             except Exception:
                 # The disconnected caller cannot observe a late fork/exec
                 # failure: retrieve it here and keep the traceback.
-                logger.debug("PTY spawn failed after its caller disconnected", exc_info=True)
+                logger.debug(
+                    "PTY spawn failed after its caller disconnected", exc_info=True
+                )
                 return
             if created:
                 if self._sessions.get(session.key) is session:
@@ -478,7 +536,11 @@ class PtySessionRegistry:
             self._spawn_lock.release()
 
     async def _attach_or_spawn(
-        self, key: str, *, spawn: Callable[[], object], active_session_file: Optional[Path] = None,
+        self,
+        key: str,
+        *,
+        spawn: Callable[[], object],
+        active_session_file: Optional[Path] = None,
     ) -> tuple[PtySession, bool]:
         if self._closed:
             raise RegistryFull("Terminal service is shutting down.")
@@ -486,7 +548,7 @@ class PtySessionRegistry:
         existing = self._sessions.get(key)
         if existing is not None and existing.alive:
             return existing, False
-        if existing is not None:                       # dead remnant
+        if existing is not None:  # dead remnant
             # Close in the background: ending a dead leader's helpers can take the helper
             # grace, and this reservation serializes every new chat.
             self._sessions.pop(key, None)
@@ -521,7 +583,8 @@ class PtySessionRegistry:
         """
         async with self._spawn_lock:
             keys = [
-                key for key in self._sessions
+                key
+                for key in self._sessions
                 if key != keep_key and (key == prefix or key.startswith(prefix + "\0"))
             ]
             for key in keys:
@@ -537,7 +600,11 @@ class PtySessionRegistry:
                     await session.close()
 
     async def close_orphaned_sessions(
-        self, resume: Optional[str], *, keep_key: str, holder_pid: Optional[int] = None,
+        self,
+        resume: Optional[str],
+        *,
+        keep_key: str,
+        holder_pid: Optional[int] = None,
     ) -> None:
         """Close a keep-alive PTY stranded under a superseded attach token.
 
@@ -558,8 +625,10 @@ class PtySessionRegistry:
         target = (_key_segments(keep_key)[0], resume)
         async with self._spawn_lock:
             doomed = [
-                key for key, session in self._sessions.items()
-                if key != keep_key and not session.attached
+                key
+                for key, session in self._sessions.items()
+                if key != keep_key
+                and not session.attached
                 and (_key_segments(key) == target or session.hosts_pid(holder_pid))
             ]
             sessions = [self._sessions.pop(key) for key in doomed]
@@ -582,8 +651,12 @@ class PtySessionRegistry:
 
     def expired(self, s: PtySession, now: Optional[float] = None) -> bool:
         """Whether ``s`` has had no viewer for longer than the retention TTL."""
-        return (not s.attached and s.last_detached_at is not None
-                and (time.monotonic() if now is None else now) - s.last_detached_at > self._ttl)
+        return (
+            not s.attached
+            and s.last_detached_at is not None
+            and (time.monotonic() if now is None else now) - s.last_detached_at
+            > self._ttl
+        )
 
     def _reapable(self, s: PtySession, now: Optional[float] = None) -> bool:
         # EOF never arrives if a helper still holds the PTY slave after the child died (#76759);
@@ -592,20 +665,28 @@ class PtySessionRegistry:
 
     async def reap_idle(self, now: Optional[float] = None) -> None:
         now = time.monotonic() if now is None else now
-        doomed = [(key, s) for key, s in self._sessions.items() if self._reapable(s, now)]
+        doomed = [
+            (key, s) for key, s in self._sessions.items() if self._reapable(s, now)
+        ]
         for key, expected in doomed:
             # Reaps overlap (attach_or_spawn and the background reaper) and close()
             # awaits, so a concurrent reap can have popped this key already — skip
             # it instead of raising KeyError into the websocket handler. A viewer can
             # also re-attach during an earlier close, so re-check before closing.
-            if self._sessions.get(key) is not expected or not self._reapable(expected, now):
+            if self._sessions.get(key) is not expected or not self._reapable(
+                expected, now
+            ):
                 continue
             session = self._sessions.pop(key, None)
             if session is not None:
                 await session.close()
 
     def _reap_one_idle_or_raise(self) -> None:
-        idle = [s for s in self._sessions.values() if not s.attached and s.last_detached_at is not None]
+        idle = [
+            s
+            for s in self._sessions.values()
+            if not s.attached and s.last_detached_at is not None
+        ]
         if not idle:
             raise RegistryFull()
         oldest = min(idle, key=lambda s: s.last_detached_at or 0.0)
@@ -633,4 +714,8 @@ class PtySessionRegistry:
             await asyncio.shield(asyncio.gather(*self._spawn_cleanup))
         # Helper-process grace must run concurrently inside the backend shutdown budget.
         sessions = [self._sessions.pop(key) for key in list(self._sessions)]
-        await asyncio.gather(*(s.close() for s in sessions), *self._background_closes, return_exceptions=True)
+        await asyncio.gather(
+            *(s.close() for s in sessions),
+            *self._background_closes,
+            return_exceptions=True,
+        )

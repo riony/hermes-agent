@@ -24,7 +24,9 @@ def _cli():
     return cli
 
 
-def _load_prefill_messages(file_path: str, base_dir: Path | None = None) -> list[dict[str, Any]]:
+def _load_prefill_messages(
+    file_path: str, base_dir: Path | None = None
+) -> list[dict[str, Any]]:
     """Load prefill messages (JSON array) from *file_path*; missing/empty -> [].
 
     Relative paths resolve against *base_dir*, defaulting to the CLI's hermes home.
@@ -52,17 +54,23 @@ def _load_prefill_messages(file_path: str, base_dir: Path | None = None) -> list
 def _resolve_prefill_messages_file(config: dict[str, Any]) -> str:
     """Prefill file path: env, then top-level ``prefill_messages_file``, then legacy ``agent.*``."""
     from agent.session_client_env import session_env
+
     agent_cfg = config.get("agent", {})
     return (
         session_env("HERMES_PREFILL_MESSAGES_FILE").strip()
         or str(config.get("prefill_messages_file", "") or "").strip()
-        or (str(agent_cfg.get("prefill_messages_file", "") or "").strip() if isinstance(agent_cfg, dict) else "")
+        or (
+            str(agent_cfg.get("prefill_messages_file", "") or "").strip()
+            if isinstance(agent_cfg, dict)
+            else ""
+        )
     )
 
 
 def _parse_reasoning_config(effort) -> dict | None:
     """Parse a reasoning effort level (string or YAML bool; ``false``/``off`` = disabled)."""
     from hermes_constants import parse_reasoning_effort
+
     result = parse_reasoning_effort(effort)
     if effort and str(effort).strip() and result is None:
         logger.warning("Unknown reasoning_effort '%s', using default (medium)", effort)
@@ -101,15 +109,26 @@ _AUXILIARY_TASK_ENV = {
 _CLI_DEFAULTS: tuple[tuple[tuple[str, str], Any], ...] = (
     (("model", "provider"), "auto"),
     (("display", "streaming"), True),  # the CLI streams replies token by token
-    (("display", "cli_refresh_interval"), 0),  # no idle redraws fighting terminal auto-scroll
+    (
+        ("display", "cli_refresh_interval"),
+        0,
+    ),  # no idle redraws fighting terminal auto-scroll
     (("openrouter", "min_coding_score"), None),
     (("terminal", "lifetime_seconds"), 300),
 )
 
 #: terminal.* keys the classic CLI exports as defaults even when unset in config/env.
 _TERMINAL_DEFAULTS_BRIDGED = (
-    "cwd", "home_mode", "lifetime_seconds", "docker_image", "docker_forward_env", "modal_image",
-    "daytona_image", "docker_volumes", "docker_mount_cwd_to_workspace", "docker_shared_container_key",
+    "cwd",
+    "home_mode",
+    "lifetime_seconds",
+    "docker_image",
+    "docker_forward_env",
+    "modal_image",
+    "daytona_image",
+    "docker_volumes",
+    "docker_mount_cwd_to_workspace",
+    "docker_shared_container_key",
 )
 
 _UNSET = object()
@@ -125,8 +144,12 @@ def _mirror_config_to_env(config, user, file_has_terminal_config):
     )
 
     terminal = config["terminal"]
-    user_terminal = user.get("terminal") if isinstance(user.get("terminal"), dict) else {}
-    bridged_defaults = {k: terminal[k] for k in _TERMINAL_DEFAULTS_BRIDGED if k in terminal}
+    user_terminal = (
+        user.get("terminal") if isinstance(user.get("terminal"), dict) else {}
+    )
+    bridged_defaults = {
+        k: terminal[k] for k in _TERMINAL_DEFAULTS_BRIDGED if k in terminal
+    }
     bridged_defaults["backend"] = "local"
 
     # Inside a gateway process, never touch TERMINAL_CWD (gateway's config bridge owns it).
@@ -159,7 +182,9 @@ def _mirror_config_to_env(config, user, file_has_terminal_config):
 
     browser_config = config.get("browser", {})
     if "inactivity_timeout" in browser_config:
-        os.environ["BROWSER_INACTIVITY_TIMEOUT"] = str(browser_config["inactivity_timeout"])
+        os.environ["BROWSER_INACTIVITY_TIMEOUT"] = str(
+            browser_config["inactivity_timeout"]
+        )
 
     # Only non-empty / non-"auto" auxiliary values are bridged so auto-detection still works.
     auxiliary_config = config.get("auxiliary", {})
@@ -173,6 +198,7 @@ def _mirror_config_to_env(config, user, file_has_terminal_config):
                 os.environ[env_var] = val
 
     from hermes_cli.config import cfg_get
+
     redact = cfg_get(user, "security", "redact_secrets")
     if redact is not None:
         os.environ["HERMES_REDACT_SECRETS"] = str(redact).lower()
@@ -185,11 +211,21 @@ def _mirror_config_to_env(config, user, file_has_terminal_config):
 def _apply_cli_defaults(config: dict[str, Any], user: dict[str, Any]) -> None:
     """The model section as a mapping (HermesCLI reads ``model.default``), then :data:`_CLI_DEFAULTS`."""
     from hermes_cli.config import cfg_get
+
     model = config.get("model")
-    model = {"default": model} if isinstance(model, str) else model if isinstance(model, dict) else {}
+    model = (
+        {"default": model}
+        if isinstance(model, str)
+        else model
+        if isinstance(model, dict)
+        else {}
+    )
     config["model"] = {"default": "", "base_url": "", **model}
     for (section, key), value in _CLI_DEFAULTS:
-        if isinstance(config.get(section), dict) and cfg_get(user, section, key, default=_UNSET) is _UNSET:
+        if (
+            isinstance(config.get(section), dict)
+            and cfg_get(user, section, key, default=_UNSET) is _UNSET
+        ):
             config[section][key] = value
 
 
@@ -221,8 +257,12 @@ def _init_logging_and_display_from_config() -> None:
         lambda: _im("hermes_logging").setup_logging(mode="cli"),
         lambda: _im("hermes_cli.config").print_config_warnings(),
         lambda: _im("hermes_cli.skin_engine").init_skin_from_config(_cli().CLI_CONFIG),
-        lambda: _im("agent.display").set_tool_preview_max_len(int(_display("tool_preview_length", 0) or 0)),
-        lambda: _im("agent.display").set_friendly_tool_labels(bool(_display("friendly_tool_labels", True))),
+        lambda: _im("agent.display").set_tool_preview_max_len(
+            int(_display("tool_preview_length", 0) or 0)
+        ),
+        lambda: _im("agent.display").set_friendly_tool_labels(
+            bool(_display("friendly_tool_labels", True))
+        ),
     ):
         try:
             step()

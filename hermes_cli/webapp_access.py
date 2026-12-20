@@ -58,10 +58,14 @@ def _public_url(raw: Optional[str]) -> str:
     value = (raw or "").strip()
     url = read_public_url(value)
     if url is None and any(c in value for c in "?#@"):
-        raise WebappAccessError("The public URL cannot carry credentials, a query or a fragment.")
+        raise WebappAccessError(
+            "The public URL cannot carry credentials, a query or a fragment."
+        )
     parsed = urlsplit(url or "")
     if url is None or parsed.scheme != "https" or parsed.hostname in _LOOPBACK_HOSTS:
-        raise WebappAccessError("The public URL must be an https:// address other devices use.")
+        raise WebappAccessError(
+            "The public URL must be an https:// address other devices use."
+        )
     return url
 
 
@@ -85,6 +89,7 @@ def nous_signed_in() -> bool:
 def _registration(home: Path) -> dict:
     """*home*'s registration record, or ``{}`` when there is none or it cannot be read."""
     from utils import read_json_or_empty
+
     return read_json_or_empty(Path(home) / _REGISTRATION_PATH)
 
 
@@ -98,9 +103,17 @@ def sign_in_client(home) -> Optional[tuple[str, str]]:
 
 def _registration_client(record: dict) -> Optional[tuple[str, str]]:
     client_id, portal = record.get("client_id"), record.get("portal")
-    if record.get("own_client") is not True or not isinstance(portal, str) or not portal:
+    if (
+        record.get("own_client") is not True
+        or not isinstance(portal, str)
+        or not portal
+    ):
         return None
-    return (client_id, portal) if isinstance(client_id, str) and client_id.startswith("agent:") else None
+    return (
+        (client_id, portal)
+        if isinstance(client_id, str) and client_id.startswith("agent:")
+        else None
+    )
 
 
 def _registered_callback(record: dict) -> Optional[tuple[Optional[str], Optional[int]]]:
@@ -111,7 +124,12 @@ def _registered_callback(record: dict) -> Optional[tuple[Optional[str], Optional
         recorded_port = parts.port
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
-    if (parts.scheme, parts.path, parts.query, parts.fragment) != ("http", "/auth/callback", "", ""):
+    if (parts.scheme, parts.path, parts.query, parts.fragment) != (
+        "http",
+        "/auth/callback",
+        "",
+        "",
+    ):
         return None
     return None if parts.username is not None else (parts.hostname, recorded_port)
 
@@ -126,7 +144,9 @@ def registered_lan_origin(home: Path, port: int) -> Optional[str]:
     return f"http://{callback[0]}:{port}"
 
 
-def sign_in_address(home: Path, bound_host: str, port: int, public_url: str) -> tuple[Optional[str], Optional[str]]:
+def sign_in_address(
+    home: Path, bound_host: str, port: int, public_url: str
+) -> tuple[Optional[str], Optional[str]]:
     """``(address, note)``: where a browser signs in to the gated Webapp bound to *bound_host*:*port*
     (None for its loopback address), and what to tell the user when Nous sign-in cannot finish there.
 
@@ -141,23 +161,42 @@ def sign_in_address(home: Path, bound_host: str, port: int, public_url: str) -> 
         return public_url or registered_lan_origin(home, port), None
     record = _registration(home)
     saved = read_public_url(record.get("callback")) or ""
-    if _registration_client(record) and saved.lower().startswith("https://") and saved.endswith("/auth/callback"):
-        return own, ("The saved Web Access registration for Nous sign-in names the previous HTTPS URL, not this IP. "
-                     "Use a password provider, or restore webapp.public_url and its proxy and restart the gateway.")
+    if (
+        _registration_client(record)
+        and saved.lower().startswith("https://")
+        and saved.endswith("/auth/callback")
+    ):
+        return own, (
+            "The saved Web Access registration for Nous sign-in names the previous HTTPS URL, not this IP. "
+            "Use a password provider, or restore webapp.public_url and its proxy and restart the gateway."
+        )
     callback = _registered_callback(record)
     if callback is None:
         return own, None
     # An http:// callback with no port is on port 80; only this comparison reads it so.
-    registered_host, registered_port = callback[0], 80 if callback[1] is None else callback[1]
+    registered_host, registered_port = (
+        callback[0],
+        80 if callback[1] is None else callback[1],
+    )
     if (registered_host, registered_port) == (bound_host, port):
         return own, None
-    registered = (bind_origin(registered_host or "", registered_port)
-                  or f"http://{registered_host}:{registered_port}")
-    changed = " and ".join(key for key, same in (("webapp.host", registered_host == bound_host),
-                                                  ("webapp.port", registered_port == port)) if not same)
-    return own, (f"Nous sign-in that Settings → Web Access registered returns to {registered}, but the Webapp "
-                 f"now listens on {own}, so Nous sign-in cannot finish there. Sign in with a password provider, "
-                 f"or set {changed} back to that address and restart the gateway.")
+    registered = (
+        bind_origin(registered_host or "", registered_port)
+        or f"http://{registered_host}:{registered_port}"
+    )
+    changed = " and ".join(
+        key
+        for key, same in (
+            ("webapp.host", registered_host == bound_host),
+            ("webapp.port", registered_port == port),
+        )
+        if not same
+    )
+    return own, (
+        f"Nous sign-in that Settings → Web Access registered returns to {registered}, but the Webapp "
+        f"now listens on {own}, so Nous sign-in cannot finish there. Sign in with a password provider, "
+        f"or set {changed} back to that address and restart the gateway."
+    )
 
 
 def _register_nous_sign_in(
@@ -194,7 +233,11 @@ def _register_nous_sign_in(
     existing = own[0] if own and own[1] == portal else None
     path = home / _REGISTRATION_PATH
     explicit_name = name.strip() if isinstance(name, str) and name.strip() else None
-    if existing and _registration(home).get("callback") == callback_url and not explicit_name:
+    if (
+        existing
+        and _registration(home).get("callback") == callback_url
+        and not explicit_name
+    ):
         return {
             "client_id": existing,
             "portal": portal,
@@ -212,10 +255,16 @@ def _register_nous_sign_in(
                 "You're not logged into Nous Portal.\n"
                 "  Run `hermes setup` (or `hermes auth add nous`) first, then retry."
             ) from exc
-        raise WebappAccessError(f"Could not resolve a Nous Portal access token: {exc}") from exc
+        raise WebappAccessError(
+            f"Could not resolve a Nous Portal access token: {exc}"
+        ) from exc
     except Exception as exc:
-        raise WebappAccessError(f"Could not resolve a Nous Portal access token: {exc}") from exc
-    effective_name = explicit_name or (None if existing else f"webapp_{_generate_dashboard_name()}")
+        raise WebappAccessError(
+            f"Could not resolve a Nous Portal access token: {exc}"
+        ) from exc
+    effective_name = explicit_name or (
+        None if existing else f"webapp_{_generate_dashboard_name()}"
+    )
     try:
         result = _register_self_hosted_client(
             access_token=access_token,
@@ -228,7 +277,12 @@ def _register_nous_sign_in(
         raise WebappAccessError(f"Couldn't register Nous sign-in: {exc}") from exc
     client_id = str(result["client_id"])
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    record = {"own_client": True, "portal": portal, "client_id": client_id, "callback": callback_url}
+    record = {
+        "own_client": True,
+        "portal": portal,
+        "client_id": client_id,
+        "callback": callback_url,
+    }
     atomic_write_text(path, json.dumps(record) + "\n", mode=0o600)
     return {
         "client_id": client_id,
@@ -241,7 +295,9 @@ def _register_nous_sign_in(
     }
 
 
-def plan(mode: str, public_url: Optional[str] = None) -> tuple[str, Optional[int], str, str]:
+def plan(
+    mode: str, public_url: Optional[str] = None
+) -> tuple[str, Optional[int], str, str]:
     """Check that *mode* can be served and signed in to; returns ``(host, port, public_url, callback)``:
     the bind host, the port to write (None to keep the config's, :func:`_port_to_serve`) and the URL to
     pin for :func:`serve`, and the sign-in callback for :func:`register`. Changes nothing but the port
@@ -253,7 +309,9 @@ def plan(mode: str, public_url: Optional[str] = None) -> tuple[str, Optional[int
         host = _lan_host(gateway_home())
         address = _shown_address(host)
         if address is None:
-            raise WebappAccessError("This machine has no network address other devices can reach.")
+            raise WebappAccessError(
+                "This machine has no network address other devices can reach."
+            )
         pinned = ""
         serving, port = _port_to_serve(gateway_home(), host)
         url = f"http://{address}:{serving}"
@@ -310,7 +368,11 @@ def _port_to_serve(home: Path, host: str) -> tuple[int, Optional[int]]:
     lock every gateway on this machine shares, before the slow steps of Start: a Start that fails after
     this keeps the port, which is that profile's from then on, as one a finished Start writes. *home* is
     the home in scope, whose config :func:`save_config` writes (Start runs in its gateway's scope)."""
-    from gateway.webapp_listener import DEFAULT_PORT, loopback_companion, webapp_settings
+    from gateway.webapp_listener import (
+        DEFAULT_PORT,
+        loopback_companion,
+        webapp_settings,
+    )
     from hermes_cli.auth import _file_lock
     from hermes_constants import named_profile_home
 
@@ -320,19 +382,27 @@ def _port_to_serve(home: Path, host: str) -> tuple[int, Optional[int]]:
     lock = profile.parent.parent / _PORT_CLAIM_LOCK
     _create_user_only(lock)
     try:
-        with _file_lock(lock, _PORT_CLAIM_HOLDER, _PORT_CLAIM_TIMEOUT_SECONDS,
-                        "Timed out waiting for another Hermes profile to choose its Webapp port"):
+        with _file_lock(
+            lock,
+            _PORT_CLAIM_HOLDER,
+            _PORT_CLAIM_TIMEOUT_SECONDS,
+            "Timed out waiting for another Hermes profile to choose its Webapp port",
+        ):
             claimed = _claimed_ports(home)
             # A specific address also takes the port on loopback (its loopback socket).
             hosts = [host, *filter(None, [loopback_companion(host)])]
             for port in range(DEFAULT_PORT + 1, DEFAULT_PORT + 1 + _PORT_SEARCH):
-                if port not in claimed and all(_port_free(each, port) for each in hosts):
+                if port not in claimed and all(
+                    _port_free(each, port) for each in hosts
+                ):
                     _save_port(port)
                     return port, port
     except TimeoutError as exc:
         raise WebappAccessError(f"{exc}. Start again in a moment.") from exc
-    raise WebappAccessError(f"No free port for the Webapp from {DEFAULT_PORT + 1} to {DEFAULT_PORT + _PORT_SEARCH}. "
-                            f"Set webapp.port in {home / 'config.yaml'} to a free port, then start again.")
+    raise WebappAccessError(
+        f"No free port for the Webapp from {DEFAULT_PORT + 1} to {DEFAULT_PORT + _PORT_SEARCH}. "
+        f"Set webapp.port in {home / 'config.yaml'} to a free port, then start again."
+    )
 
 
 def _create_user_only(lock: Path) -> None:
@@ -376,7 +446,11 @@ def _claimed_port(home: Path) -> Optional[int]:
     scope without mutating ``os.environ``."""
     from agent.secret_scope import reset_multiplex_context, set_multiplex_context
     from gateway.webapp_listener import configured_port
-    from hermes_cli.env_loader import _DOTENV_LOCK, _dotenv_lookup_env, resolve_home_dotenv
+    from hermes_cli.env_loader import (
+        _DOTENV_LOCK,
+        _dotenv_lookup_env,
+        resolve_home_dotenv,
+    )
     from hermes_cli.profiles_run_elsewhere import home_runs_elsewhere
     from hermes_scope import BoundSecrets, push_state
 
@@ -384,6 +458,7 @@ def _claimed_port(home: Path) -> Optional[int]:
         env = _dotenv_lookup_env(None)
     if home_runs_elsewhere(home):
         from hermes_cli.managed_scope import load_managed_env
+
         env.update(load_managed_env())
     else:
         env.update(resolve_home_dotenv(home, lookup_env=env))
@@ -418,7 +493,9 @@ def _port_free(host: str, port: int) -> bool:
     """Whether a listener could bind *host*:*port* now, as the gateway's does."""
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     with socket.socket(family, socket.SOCK_STREAM) as probe:
-        if os.name != "nt":  # as the gateway's listener; on Windows the option would share a bound port
+        if (
+            os.name != "nt"
+        ):  # as the gateway's listener; on Windows the option would share a bound port
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind((host, port))
@@ -437,7 +514,8 @@ def build_bundle() -> None:
         prepare_webapp_renderer(get_project_root())
     except WebappBuildError as exc:
         raise WebappAccessError(
-            f"{str(exc).rstrip('.')}. Run hermes webapp --build-only to see the full output, then start again.") from exc
+            f"{str(exc).rstrip('.')}. Run hermes webapp --build-only to see the full output, then start again."
+        ) from exc
 
 
 def register(callback_url: str) -> None:
@@ -458,7 +536,9 @@ def turn_off() -> None:
     _write_config(enabled=False)
 
 
-def _write_config(*, enabled: bool, host: str = "", public_url: str = "", port: Optional[int] = None) -> None:
+def _write_config(
+    *, enabled: bool, host: str = "", public_url: str = "", port: Optional[int] = None
+) -> None:
     """The ``webapp:`` block, and nothing outside it. Starting pins ``webapp.public_url`` for the
     own-URL mode and drops it for LAN, where the callback follows each request; stopping changes
     only ``enabled``, so the next start offers the same address. ``webapp.port`` is the user's; only a
@@ -486,7 +566,12 @@ def _gateway_state(home: Path) -> dict:
     """What *home*'s gateway serves now (``serving``, ``starting``, ``off``, ``unavailable`` with a
     ``reason``, or ``stopped`` when none answers). It reads the config at start, so it can lag until a
     restart; a gateway older than the Webapp serves none (``off``, with the restart as the reason)."""
-    from hermes_cli.webapp_launcher import OLDER_GATEWAY, GatewayUnreachable, _control, older_gateway
+    from hermes_cli.webapp_launcher import (
+        OLDER_GATEWAY,
+        GatewayUnreachable,
+        _control,
+        older_gateway,
+    )
 
     try:
         response = _control(home, "webapp-status")
@@ -495,7 +580,11 @@ def _gateway_state(home: Path) -> dict:
     if older_gateway(response):
         return {"state": "off", "url": None, "reason": OLDER_GATEWAY}
     if not response.get("ok"):
-        return {"state": "unavailable", "url": None, "reason": str(response.get("error") or "")}
+        return {
+            "state": "unavailable",
+            "url": None,
+            "reason": str(response.get("error") or ""),
+        }
     return dict(response["result"])
 
 
@@ -509,7 +598,11 @@ def _mode(settings) -> Optional[str]:
         return None
     if settings.public_url:
         return "public"
-    return "lan" if _is_wildcard(settings.host) or _specific_address(settings.host) else "local"
+    return (
+        "lan"
+        if _is_wildcard(settings.host) or _specific_address(settings.host)
+        else "local"
+    )
 
 
 def access_status() -> dict:
@@ -542,14 +635,22 @@ def gateway_instance() -> Optional[tuple]:
     except GatewayUnreachable:
         return None
     result = response.get("result") if response.get("ok") else None
-    return (result.get("pid"), result.get("start_time")) if isinstance(result, dict) else None
+    return (
+        (result.get("pid"), result.get("start_time"))
+        if isinstance(result, dict)
+        else None
+    )
 
 
 def serves_config(status: dict) -> bool:
     """Whether the gateway in *status* (:func:`access_status`) serves the Webapp its config turns
     on, on the configured port, so it has restarted onto that config. The pane decides the same way."""
     gateway = status["gateway"]
-    if not status["enabled"] or gateway.get("state") != "serving" or not gateway.get("url"):
+    if (
+        not status["enabled"]
+        or gateway.get("state") != "serving"
+        or not gateway.get("url")
+    ):
         return False
     try:
         return urlsplit(gateway["url"]).port == status["port"]
@@ -561,7 +662,11 @@ def _is_loopback_host(host: str) -> bool:
     from gateway.webapp_listener import _is_loopback
 
     cleaned = (host or "").rstrip(".").lower()
-    return cleaned in _LOOPBACK_HOSTS or cleaned.endswith(".localhost") or _is_loopback(cleaned)
+    return (
+        cleaned in _LOOPBACK_HOSTS
+        or cleaned.endswith(".localhost")
+        or _is_loopback(cleaned)
+    )
 
 
 def _validate_cli_public_url(raw: Optional[str]) -> str:
@@ -572,13 +677,17 @@ def _validate_cli_public_url(raw: Optional[str]) -> str:
     value = (raw or "").strip()
     url = read_public_url(value)
     if url is None and any(c in value for c in "?#@"):
-        raise WebappAccessError("--public-url cannot carry credentials, a query or a fragment.")
+        raise WebappAccessError(
+            "--public-url cannot carry credentials, a query or a fragment."
+        )
     if not url:
         raise WebappAccessError(
             "--public-url must be an http:// or https:// address (e.g. https://hermes.example.com)."
         )
     if _is_loopback_host(urlsplit(url).hostname or ""):
-        raise WebappAccessError("--public-url must be a non-loopback address other devices can reach.")
+        raise WebappAccessError(
+            "--public-url must be a non-loopback address other devices can reach."
+        )
     return url
 
 
@@ -588,7 +697,9 @@ def _validate_redirect_uri(raw: Optional[str]) -> str:
 
     value = (raw or "").strip()
     if any(c in value for c in "?#@"):
-        raise WebappAccessError("--redirect-uri cannot carry credentials, a query or a fragment.")
+        raise WebappAccessError(
+            "--redirect-uri cannot carry credentials, a query or a fragment."
+        )
     cleaned = read_public_url(value)
     if not cleaned:
         raise WebappAccessError(
@@ -649,7 +760,7 @@ def _plan_cli_register(target: Path, args) -> tuple[str, dict[str, Any], list[st
     if redirect_uri_arg is not None:
         callback = _validate_redirect_uri(redirect_uri_arg)
         parts = urlsplit(callback)
-        base_url = callback[:-len("/auth/callback")]
+        base_url = callback[: -len("/auth/callback")]
         if parts.scheme == "https" and not _is_loopback_host(parts.hostname or ""):
             if settings.public_url != base_url:
                 updates["webapp.public_url"] = base_url
@@ -666,7 +777,11 @@ def _plan_cli_register(target: Path, args) -> tuple[str, dict[str, Any], list[st
     if settings.public_url:
         return f"{settings.public_url}/auth/callback", updates, clears
     if _specific_address(settings.host):
-        return f"{bind_origin(settings.host, settings.port)}/auth/callback", updates, clears
+        return (
+            f"{bind_origin(settings.host, settings.port)}/auth/callback",
+            updates,
+            clears,
+        )
     lan_ip = lan_address()
     if not lan_ip:
         raise WebappAccessError(
@@ -676,7 +791,9 @@ def _plan_cli_register(target: Path, args) -> tuple[str, dict[str, Any], list[st
     return f"http://{lan_ip}:{settings.port}/auth/callback", updates, clears
 
 
-def _validate_cli_config_plan(target: Path, updates: dict[str, Any], clears: list[str]) -> Optional[str]:
+def _validate_cli_config_plan(
+    target: Path, updates: dict[str, Any], clears: list[str]
+) -> Optional[str]:
     """Pre-flight config checks before contacting Nous Portal so a managed pin or invalid config
     refuses cleanly without creating/mutating a Portal client."""
     import copy
@@ -712,10 +829,16 @@ def _validate_cli_config_plan(target: Path, updates: dict[str, Any], clears: lis
     return None
 
 
-def _save_cli_webapp_config(target: Path, updates: dict[str, Any], clears: list[str]) -> list[str]:
+def _save_cli_webapp_config(
+    target: Path, updates: dict[str, Any], clears: list[str]
+) -> list[str]:
     """Apply *updates* and *clears* under ``webapp:`` in *target*'s ``config.yaml`` while preserving
     comments and formatting."""
-    from hermes_cli.config import atomic_config_replace, atomic_config_write, read_user_config_raw
+    from hermes_cli.config import (
+        atomic_config_replace,
+        atomic_config_write,
+        read_user_config_raw,
+    )
     from hermes_cli.config_backend import refusing_locked_omissions
     from hermes_yaml import YAMLError
 
@@ -739,7 +862,9 @@ def _save_cli_webapp_config(target: Path, updates: dict[str, Any], clears: list[
         with refusing_locked_omissions("webapp"):
             writer(path, document)
     except (OSError, RuntimeError, ValueError, YAMLError) as exc:
-        raise WebappAccessError(f"Could not save Webapp settings in {path}: {exc}") from exc
+        raise WebappAccessError(
+            f"Could not save Webapp settings in {path}: {exc}"
+        ) from exc
 
     notes: list[str] = []
     if updates.get("webapp.enabled"):
@@ -752,7 +877,9 @@ def _save_cli_webapp_config(target: Path, updates: dict[str, Any], clears: list[
     return notes
 
 
-def _print_cli_register_summary(target: Path, registration: dict[str, Any], saved_notes: list[str]) -> None:
+def _print_cli_register_summary(
+    target: Path, registration: dict[str, Any], saved_notes: list[str]
+) -> None:
     from gateway.webapp_listener import webapp_settings
     from hermes_cli.webapp_launcher import _plain_http_note, _restart_hint
 
@@ -769,13 +896,23 @@ def _print_cli_register_summary(target: Path, registration: dict[str, Any], save
     settings = webapp_settings(target)
     restart_cmd = _restart_hint(target)
     print("\n  Next steps:")
-    if settings.enabled and (settings.public_url or settings.host not in _LOOPBACK_HOSTS):
-        print(f"    • If the gateway is already running, restart it to load the registration: {restart_cmd}")
+    if settings.enabled and (
+        settings.public_url or settings.host not in _LOOPBACK_HOSTS
+    ):
+        print(
+            f"    • If the gateway is already running, restart it to load the registration: {restart_cmd}"
+        )
         print("    • Or start/open the Webapp with: hermes webapp")
     else:
-        print("    • Expose the Webapp on your network with: hermes webapp --host 0.0.0.0")
-        print(f"    • If the gateway is already running, restart it to load the registration: {restart_cmd}")
-    print(f"\n  Manage or revoke this client at {registration['portal']}/local-dashboards")
+        print(
+            "    • Expose the Webapp on your network with: hermes webapp --host 0.0.0.0"
+        )
+        print(
+            f"    • If the gateway is already running, restart it to load the registration: {restart_cmd}"
+        )
+    print(
+        f"\n  Manage or revoke this client at {registration['portal']}/local-dashboards"
+    )
 
 
 def _target_home_scope(target: Path):
@@ -800,8 +937,10 @@ def cmd_webapp_register(args) -> int:
     from hermes_constants import get_hermes_home
 
     if is_managed():
-        print("✗ `hermes webapp register` is not available in a managed/hosted install.\n"
-              "  The Webapp OAuth client is provisioned by the hosting platform.")
+        print(
+            "✗ `hermes webapp register` is not available in a managed/hosted install.\n"
+            "  The Webapp OAuth client is provisioned by the hosting platform."
+        )
         return 1
     home = get_hermes_home()
     if (refusal := _deleted_profile_refusal(home)) is not None:

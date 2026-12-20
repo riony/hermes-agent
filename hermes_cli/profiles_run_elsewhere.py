@@ -101,40 +101,62 @@ class RunElsewhere:
 
     def message(self) -> str:
         if self.folder_error is not None:
-            return (f"Hermes cannot read {self.path.parent} ({self.folder_error}), so it cannot tell "
-                    f"whether a plugin runs profile '{self.profile}' elsewhere. It does not run the "
-                    "profile on this host until it can read that folder.")
+            return (
+                f"Hermes cannot read {self.path.parent} ({self.folder_error}), so it cannot tell "
+                f"whether a plugin runs profile '{self.profile}' elsewhere. It does not run the "
+                "profile on this host until it can read that folder."
+            )
         if self.plugin is None:
-            return (f"Profile '{self.profile}' runs elsewhere: a plugin runs its backend (its marker "
-                    f"{self.path} could not be read), so Hermes does not run it on this host. Use the "
-                    "profile from the Hermes desktop app, or turn this off in the plugin (or delete the "
-                    "marker) to run it here.")
-        return (f"Profile '{self.profile}' runs elsewhere: the '{self.plugin}' plugin runs its backend, "
-                "so Hermes does not run it on this host. Use the profile from the Hermes desktop app, "
-                f"or turn this off in the '{self.plugin}' plugin to run it here. If that plugin is no "
-                f"longer installed or no longer loads, deleting {self.path} lets Hermes run the profile "
-                "on this host again; do not delete it while the plugin still runs the profile.")
+            return (
+                f"Profile '{self.profile}' runs elsewhere: a plugin runs its backend (its marker "
+                f"{self.path} could not be read), so Hermes does not run it on this host. Use the "
+                "profile from the Hermes desktop app, or turn this off in the plugin (or delete the "
+                "marker) to run it here."
+            )
+        return (
+            f"Profile '{self.profile}' runs elsewhere: the '{self.plugin}' plugin runs its backend, "
+            "so Hermes does not run it on this host. Use the profile from the Hermes desktop app, "
+            f"or turn this off in the '{self.plugin}' plugin to run it here. If that plugin is no "
+            f"longer installed or no longer loads, deleting {self.path} lets Hermes run the profile "
+            "on this host again; do not delete it while the plugin still runs the profile."
+        )
 
     def keys_note(self) -> str:
         """One line for the commands that list keys (``hermes status``, ``hermes config``): values
         in this home's ``.env`` are not read on this host, so they show as not set."""
         if self.folder_error is not None:
-            return (f"Hermes cannot read {self.path.parent}, so it reads no profile's .env keys on this "
-                    "host: they show as not set here.")
-        owner = f"the '{self.plugin}' plugin runs" if self.plugin is not None else "a plugin runs"
-        return (f"Profile '{self.profile}' runs elsewhere ({owner} its backend): Hermes does not read "
-                "its .env keys on this host, so they show as not set here.")
+            return (
+                f"Hermes cannot read {self.path.parent}, so it reads no profile's .env keys on this "
+                "host: they show as not set here."
+            )
+        owner = (
+            f"the '{self.plugin}' plugin runs"
+            if self.plugin is not None
+            else "a plugin runs"
+        )
+        return (
+            f"Profile '{self.profile}' runs elsewhere ({owner} its backend): Hermes does not read "
+            "its .env keys on this host, so they show as not set here."
+        )
 
     def backend_note(self) -> str:
         """One line for the lists of ``hermes serve`` / ``hermes dashboard`` backends (the backend
         migration's report, the dashboard's rows): a backend of this home is not one to move."""
         if self.folder_error is not None:
-            return (f"Hermes cannot read {self.path.parent}, so it cannot tell whether a plugin runs "
-                    f"profile '{self.profile}' elsewhere: it does not move this backend to the gateway "
-                    "on this host.")
-        owner = f"the '{self.plugin}' plugin runs" if self.plugin is not None else "a plugin runs"
-        return (f"Profile '{self.profile}' runs elsewhere ({owner} its backend): Hermes does not move "
-                "this backend to the gateway on this host.")
+            return (
+                f"Hermes cannot read {self.path.parent}, so it cannot tell whether a plugin runs "
+                f"profile '{self.profile}' elsewhere: it does not move this backend to the gateway "
+                "on this host."
+            )
+        owner = (
+            f"the '{self.plugin}' plugin runs"
+            if self.plugin is not None
+            else "a plugin runs"
+        )
+        return (
+            f"Profile '{self.profile}' runs elsewhere ({owner} its backend): Hermes does not move "
+            "this backend to the gateway on this host."
+        )
 
 
 class ProfileRunsElsewhere(RuntimeError):
@@ -149,6 +171,7 @@ def run_elsewhere_dir(root: str | Path | None = None) -> Path:
     """The marker folder under *root* (default: this process's Hermes root)."""
     if root is None:
         from hermes_constants import get_default_hermes_root
+
         root = get_default_hermes_root()
     return Path(root) / RUN_ELSEWHERE_DIRNAME
 
@@ -179,16 +202,30 @@ def _read_folder(folder: Path) -> _MarkerFolder:
     except FileNotFoundError:
         return _MarkerFolder()
     except PermissionError:
-        _log_once(logging.INFO, "Cannot list %s (permission denied): this process is a backend a "
-                  "plugin runs elsewhere, so it refuses no profile", folder)
+        _log_once(
+            logging.INFO,
+            "Cannot list %s (permission denied): this process is a backend a "
+            "plugin runs elsewhere, so it refuses no profile",
+            folder,
+        )
         return _MarkerFolder()
     except OSError as exc:  # a file where the folder belongs, an I/O error, ...
-        _log_once(logging.ERROR, "Cannot read %s (%s); running no profile and loading no profile's "
-                  "env files until it can be read", folder, exc)
+        _log_once(
+            logging.ERROR,
+            "Cannot read %s (%s); running no profile and loading no profile's "
+            "env files until it can be read",
+            folder,
+            exc,
+        )
         return _MarkerFolder(error=exc)
     # Writers stage a marker under a dot-prefixed name; any name but <profile>.json is not a marker.
-    return _MarkerFolder(frozenset(name[:-len(_SUFFIX)] for name in names
-                                   if name.endswith(_SUFFIX) and _is_profile_id(name[:-len(_SUFFIX)])))
+    return _MarkerFolder(
+        frozenset(
+            name[: -len(_SUFFIX)]
+            for name in names
+            if name.endswith(_SUFFIX) and _is_profile_id(name[: -len(_SUFFIX)])
+        )
+    )
 
 
 def _read_entry(folder: Path, profile: str) -> RunElsewhere:
@@ -200,18 +237,28 @@ def _read_entry(folder: Path, profile: str) -> RunElsewhere:
     if not isinstance(data, dict):
         return RunElsewhere(profile, path)
     plugin, since = data.get("plugin"), data.get("since")
-    return RunElsewhere(profile, path, plugin if isinstance(plugin, str) and plugin.strip() else None,
-                        since if isinstance(since, str) else None)
+    return RunElsewhere(
+        profile,
+        path,
+        plugin if isinstance(plugin, str) and plugin.strip() else None,
+        since if isinstance(since, str) else None,
+    )
 
 
-def _entry_in(listing: _MarkerFolder, folder: Path, profile: str) -> RunElsewhere | None:
+def _entry_in(
+    listing: _MarkerFolder, folder: Path, profile: str
+) -> RunElsewhere | None:
     """What one listing of *folder* says about *profile*: the folder's error, its marker, or None."""
     if listing.error is not None:
-        return RunElsewhere(profile, folder / f"{profile}{_SUFFIX}", folder_error=str(listing.error))
+        return RunElsewhere(
+            profile, folder / f"{profile}{_SUFFIX}", folder_error=str(listing.error)
+        )
     return _read_entry(folder, profile) if profile in listing.names else None
 
 
-def run_elsewhere(profile: str, *, root: str | Path | None = None) -> RunElsewhere | None:
+def run_elsewhere(
+    profile: str, *, root: str | Path | None = None
+) -> RunElsewhere | None:
     """Why this host must not run *profile* (a canonical profile id), or None when it may."""
     if not isinstance(profile, str) or not _is_profile_id(profile):
         return None
@@ -226,12 +273,21 @@ def _home_readings(home: Path) -> list[tuple[str, Path]]:
     spellings = [home]
     try:
         spellings.append(home.resolve(strict=False))
-    except (OSError, RuntimeError):  # a link loop: only the written path is left to read
+    except (
+        OSError,
+        RuntimeError,
+    ):  # a link loop: only the written path is left to read
         pass
     readings: list[tuple[str, Path]] = []
     for path in spellings:
-        name = path.name.lower()  # ids are stored lowercase; a case-insensitive volume opens any case
-        named = path.parent.name == "profiles" and name != "default" and _is_profile_id(name)
+        name = (
+            path.name.lower()
+        )  # ids are stored lowercase; a case-insensitive volume opens any case
+        named = (
+            path.parent.name == "profiles"
+            and name != "default"
+            and _is_profile_id(name)
+        )
         reading = (name, path.parent.parent) if named else ("default", path)
         if reading not in readings:
             readings.append(reading)
@@ -244,8 +300,9 @@ def _is_directory(target: tuple) -> bool:
     return isinstance(target[0], int) and target[1] != 0
 
 
-def _marker_over(home: str, readings: list[tuple[str, Path]],
-                 target: tuple | None = None) -> tuple[RunElsewhere | None, tuple[tuple[str, tuple], ...]]:
+def _marker_over(
+    home: str, readings: list[tuple[str, Path]], target: tuple | None = None
+) -> tuple[RunElsewhere | None, tuple[tuple[str, tuple], ...]]:
     """The marker that covers *home*, whose path reads as *readings*; and, for a caller that keeps
     the answer, each other marked profile's home its directory was compared with and the directory
     that home led to.
@@ -269,8 +326,15 @@ def _marker_over(home: str, readings: list[tuple[str, Path]],
             if target is None:
                 target = _home_target(home)
             if not _is_directory(target):
-                return None, ()  # no directory to compare: a home that appears later is asked about again
-            other = str(root) if profile == "default" else os.path.join(root, "profiles", profile)
+                return (
+                    None,
+                    (),
+                )  # no directory to compare: a home that appears later is asked about again
+            other = (
+                str(root)
+                if profile == "default"
+                else os.path.join(root, "profiles", profile)
+            )
             led_to = _home_target(other)
             compared.append((other, led_to))
             if led_to == target:
@@ -318,7 +382,9 @@ def _home_target(home: str) -> tuple:
     return (st.st_dev, st.st_ino)
 
 
-def _marker_stamp(markers: tuple[tuple[str, str], ...], others: tuple[str, ...] = ()) -> tuple[tuple, int]:
+def _marker_stamp(
+    markers: tuple[tuple[str, str], ...], others: tuple[str, ...] = ()
+) -> tuple[tuple, int]:
     """What a stat says about each marker's folder and file, and which directory each of *others*
     leads to; with it, the newest time among the folders. A marker written or removed, a folder
     that appears, goes or stops being one, or a marked profile's home pointed at another directory
@@ -356,25 +422,47 @@ def home_runs_elsewhere(home: str | Path) -> bool:
     """
     key = str(home)
     known = _HOME_ANSWERS.get(key)
-    target = _home_target(key)  # before resolving: a link changed while resolving shows at the next call
+    target = _home_target(
+        key
+    )  # before resolving: a link changed while resolving shows at the next call
     readings = None
-    if known is not None and target == known[0] and _marker_stamp(known[2], known[3])[0] == known[4]:
+    if (
+        known is not None
+        and target == known[0]
+        and _marker_stamp(known[2], known[3])[0] == known[4]
+    ):
         if known[5]:
             return known[6]
-        readings = known[1]  # listed too soon after the folder changed: the path still leads where it led
+        readings = known[
+            1
+        ]  # listed too soon after the folder changed: the path still leads where it led
     if readings is None:
-        readings = _home_readings(Path(os.path.expanduser(home)))  # never raises: see run_elsewhere_for_home
-    markers = tuple((str(folder), str(folder / f"{profile}{_SUFFIX}"))
-                    for profile, folder in ((profile, run_elsewhere_dir(root)) for profile, root in readings))
+        readings = _home_readings(
+            Path(os.path.expanduser(home))
+        )  # never raises: see run_elsewhere_for_home
+    markers = tuple(
+        (str(folder), str(folder / f"{profile}{_SUFFIX}"))
+        for profile, folder in (
+            (profile, run_elsewhere_dir(root)) for profile, root in readings
+        )
+    )
     asked = time.time_ns()
-    stamp, newest = _marker_stamp(markers)  # before asking: a change made while asking shows at the next call
+    stamp, newest = _marker_stamp(
+        markers
+    )  # before asking: a change made while asking shows at the next call
     entry, compared = _marker_over(key, readings, target)
     if len(_HOME_ANSWERS) >= _HOME_ANSWERS_KEPT:
         _HOME_ANSWERS.clear()
     if entry is None or entry.folder_error is None:
-        _HOME_ANSWERS[key] = (target, readings, markers, tuple(other for other, _led_to in compared),
-                              stamp + tuple(led_to for _other, led_to in compared),
-                              asked - newest >= _FOLDER_SETTLES_NS, entry is not None)
+        _HOME_ANSWERS[key] = (
+            target,
+            readings,
+            markers,
+            tuple(other for other, _led_to in compared),
+            stamp + tuple(led_to for _other, led_to in compared),
+            asked - newest >= _FOLDER_SETTLES_NS,
+            entry is not None,
+        )
     else:
         _HOME_ANSWERS.pop(key, None)
     return entry is not None
@@ -383,12 +471,15 @@ def home_runs_elsewhere(home: str | Path) -> bool:
 def keys_note_for_this_home() -> str | None:
     """:meth:`RunElsewhere.keys_note` for this process's home, or None when it runs here."""
     from hermes_constants import get_hermes_home
+
     home = get_hermes_home()
     entry = run_elsewhere_for_home(home) if home_runs_elsewhere(home) else None
     return None if entry is None else entry.keys_note()
 
 
-def without_profiles_run_elsewhere(profiles: list[tuple[str, Path]]) -> list[tuple[str, Path]]:
+def without_profiles_run_elsewhere(
+    profiles: list[tuple[str, Path]],
+) -> list[tuple[str, Path]]:
     """*profiles* (``(name, home)`` pairs of this process's root) minus the marked ones. Each is
     asked by its home (:func:`home_runs_elsewhere`), not by its name, so a second name that leads
     to a marked profile's home (a link among the profiles) is left out with it. An unreadable
@@ -404,6 +495,7 @@ def require_home_runs_here(home: str | Path | None = None) -> None:
     """
     if home is None:
         from hermes_constants import get_hermes_home
+
         home = get_hermes_home()
     entry = run_elsewhere_for_home(home)
     if entry is not None:
@@ -431,6 +523,7 @@ def exit_if_profile_runs_elsewhere(command: str | None, *, exit_code: int = 1) -
         require_home_runs_here()
     except ProfileRunsElsewhere as exc:
         import sys
+
         print(exc, file=sys.stderr)
         raise SystemExit(exit_code) from None
 
@@ -439,18 +532,23 @@ def profile_exists_here(name: str) -> bool:
     """Whether this host may start work for *name*: the profile exists and no plugin runs it
     elsewhere."""
     from hermes_cli.profiles import get_profile_dir, profile_exists
+
     # Asked by home, as the served list is: the name may be a link to a marked profile's home.
     return profile_exists(name) and not home_runs_elsewhere(get_profile_dir(name))
 
 
 def _same_path(a: Path, b: Path) -> bool:
     try:
-        return os.path.normcase(str(a.resolve(strict=False))) == os.path.normcase(str(b.resolve(strict=False)))
+        return os.path.normcase(str(a.resolve(strict=False))) == os.path.normcase(
+            str(b.resolve(strict=False))
+        )
     except (OSError, RuntimeError):
         return False
 
 
-def own_profile_dir_when_unlistable(profiles_root: Path, denied: PermissionError, *, live_only: bool) -> list[Path]:
+def own_profile_dir_when_unlistable(
+    profiles_root: Path, denied: PermissionError, *, live_only: bool
+) -> list[Path]:
     """The named-profile dirs a process that is denied *profiles_root* can see.
 
     A process whose home is a named profile directly under it is a backend a plugin runs elsewhere
@@ -458,7 +556,12 @@ def own_profile_dir_when_unlistable(profiles_root: Path, denied: PermissionError
     raised, as before this fallback existed, so a host that fails closed on a profiles folder it
     cannot list (``activate_multi_profile_hosting_eagerly``) still does.
     """
-    from hermes_constants import get_hermes_home, named_profile_has_identity, named_profile_is_deleted
+    from hermes_constants import (
+        get_hermes_home,
+        named_profile_has_identity,
+        named_profile_is_deleted,
+    )
+
     own = Path(get_hermes_home())
     if not _same_path(own.parent, profiles_root) or not PROFILE_ID_RE.match(own.name):
         raise denied
@@ -482,6 +585,7 @@ def _require_plugin(plugin: str) -> str:
 
 def _require_profile(profile: str) -> str:
     from hermes_cli.profiles import normalize_profile_name
+
     name = normalize_profile_name(profile)
     if not _is_profile_id(name):
         raise ValueError(f"'{profile}' is not a valid profile id")
@@ -495,6 +599,7 @@ def _publish_new(path: Path, payload: dict) -> bool:
     into place: a link never replaces an existing file, where a POSIX rename would.
     """
     from utils import atomic_json_write, fsync_directory
+
     staged = path.with_name(f".{path.stem}.{os.getpid()}.{os.urandom(4).hex()}.new")
     try:
         atomic_json_write(staged, payload)
@@ -514,7 +619,9 @@ def _publish_new(path: Path, payload: dict) -> bool:
             staged.unlink()
 
 
-def mark_profile_run_elsewhere(profile: str, plugin: str, *, root: str | Path | None = None) -> RunElsewhere:
+def mark_profile_run_elsewhere(
+    profile: str, plugin: str, *, root: str | Path | None = None
+) -> RunElsewhere:
     """Record that *plugin* runs *profile*'s backend elsewhere, so this host stops running it.
 
     Keeps ``since`` when *plugin* already marked the profile; raises ``ValueError`` when another
@@ -524,6 +631,7 @@ def mark_profile_run_elsewhere(profile: str, plugin: str, *, root: str | Path | 
     profile, so stop it before marking ``default``.
     """
     from utils import atomic_json_write
+
     name, plugin = _require_profile(profile), _require_plugin(plugin)
     folder = run_elsewhere_dir(root)
     path = folder / f"{name}{_SUFFIX}"
@@ -537,15 +645,21 @@ def mark_profile_run_elsewhere(profile: str, plugin: str, *, root: str | Path | 
     if current is None:
         if _publish_new(path, {"plugin": plugin, "since": now}):
             return RunElsewhere(name, path, plugin, now)
-        current = _read_entry(folder, name)  # another writer's marker landed first: it decides
+        current = _read_entry(
+            folder, name
+        )  # another writer's marker landed first: it decides
     if current.plugin not in (None, plugin):
-        raise ValueError(f"profile '{name}' already runs elsewhere under the '{current.plugin}' plugin")
+        raise ValueError(
+            f"profile '{name}' already runs elsewhere under the '{current.plugin}' plugin"
+        )
     since = current.since if current.plugin == plugin and current.since else now
     atomic_json_write(path, {"plugin": plugin, "since": since}, fsync_dir=True)
     return RunElsewhere(name, path, plugin, since)
 
 
-def clear_profile_run_elsewhere(profile: str, plugin: str, *, root: str | Path | None = None) -> bool:
+def clear_profile_run_elsewhere(
+    profile: str, plugin: str, *, root: str | Path | None = None
+) -> bool:
     """Remove *plugin*'s marker for *profile*; True when one was removed. Raises ``ValueError``
     when the marker names another plugin. Clear it only once the backend elsewhere has stopped."""
     name, plugin = _require_profile(profile), _require_plugin(plugin)
@@ -557,7 +671,9 @@ def clear_profile_run_elsewhere(profile: str, plugin: str, *, root: str | Path |
         return False  # nothing to remove; a marker published from here on is not this call's to delete
     current = _read_entry(folder, name)
     if current.plugin is not None and current.plugin != plugin:
-        raise ValueError(f"profile '{name}' runs elsewhere under the '{current.plugin}' plugin, not '{plugin}'")
+        raise ValueError(
+            f"profile '{name}' runs elsewhere under the '{current.plugin}' plugin, not '{plugin}'"
+        )
     try:
         path.unlink()
     except FileNotFoundError:

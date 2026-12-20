@@ -23,13 +23,19 @@ def _coerce_config_version(value) -> int:
     return max(version, 0)
 
 
-def read_config_version_stamp(*, raise_on_parse_error: bool = False) -> tuple[Optional[int], int]:
+def read_config_version_stamp(
+    *, raise_on_parse_error: bool = False
+) -> tuple[Optional[int], int]:
     """Single raw read behind ``check_config_version()``: ``(stamp, latest_version)`` where
     *stamp* is ``None`` when config.yaml parsed but carries no ``_config_version`` key (a
     never-stamped current-schema file, not an ancient install — ``migrate_config()`` gives it only
     the legacy-key steps). A missing file, or malformed YAML under a tolerant caller, reads as
     ``latest`` exactly as ``check_config_version()`` always reported it."""
-    from hermes_cli.config import InvalidUserConfigError, _warn_config_parse_failure, get_config_path
+    from hermes_cli.config import (
+        InvalidUserConfigError,
+        _warn_config_parse_failure,
+        get_config_path,
+    )
     from hermes_cli.config_backend import config_exists, read_config_doc
 
     latest = _coerce_config_version(DEFAULT_CONFIG.get("_config_version", 1)) or 1
@@ -66,9 +72,11 @@ def read_config_version_stamp(*, raise_on_parse_error: bool = False) -> tuple[Op
 def newer_stamp_message(stamp: int) -> str:
     """Why a config stamped *stamp* by a newer build gets no migration."""
     latest = _coerce_config_version(DEFAULT_CONFIG.get("_config_version", 1)) or 1
-    return (f"config.yaml is at version {stamp}, written by a newer Hermes (this build knows up to "
-            f"{latest}). No migration runs on it, so this build does not rewrite settings the newer one "
-            "wrote. Update Hermes to migrate it.")
+    return (
+        f"config.yaml is at version {stamp}, written by a newer Hermes (this build knows up to "
+        f"{latest}). No migration runs on it, so this build does not rewrite settings the newer one "
+        "wrote. Update Hermes to migrate it."
+    )
 
 
 def check_config_version(*, raise_on_parse_error: bool = False) -> tuple[int, int]:
@@ -84,7 +92,11 @@ def check_config_version(*, raise_on_parse_error: bool = False) -> tuple[int, in
 
 
 def note_first_stamp(
-    home, on_disk: dict, to_write: dict, *, pinned_out: list[str] | None = None,
+    home,
+    on_disk: dict,
+    to_write: dict,
+    *,
+    pinned_out: list[str] | None = None,
     preserve_keys: set[tuple[str, ...]] | None = None,
 ) -> list[str]:
     """``save_config`` is about to give *home*'s config.yaml (*on_disk*: missing or never stamped) its first
@@ -96,18 +108,28 @@ def note_first_stamp(
     if "_config_version" in on_disk or "_config_version" not in to_write:
         return []
     from agent.safe_worker_policy import worker_config_snapshot
+
     if worker_config_snapshot() is not None:
         return []  # a frozen worker never reads the profile's files; its owner migrates the home
     from hermes_cli.config_migrations_browser import adopt_agent_browser_env
     from hermes_cli.left_core_migration import LEFT_CORE, record_core_use
-    for version in sorted({feature.left_at for feature in LEFT_CORE if feature.left_at}):
+
+    for version in sorted(
+        {feature.left_at for feature in LEFT_CORE if feature.left_at}
+    ):
         record_core_use(home, to_write, version, first_stamp=True)
-    return adopt_agent_browser_env(home, to_write, pinned_out=pinned_out, preserve_keys=preserve_keys)
+    return adopt_agent_browser_env(
+        home, to_write, pinned_out=pinned_out, preserve_keys=preserve_keys
+    )
 
 
-def stamp_new_config(home, config: dict, *, pinned_out: list[str] | None = None) -> list[str]:
+def stamp_new_config(
+    home, config: dict, *, pinned_out: list[str] | None = None
+) -> list[str]:
     """Stamp a newly created ``config.yaml`` with the current schema version and run first-stamp adoption."""
-    config["_config_version"] = _coerce_config_version(DEFAULT_CONFIG.get("_config_version", 1)) or 1
+    config["_config_version"] = (
+        _coerce_config_version(DEFAULT_CONFIG.get("_config_version", 1)) or 1
+    )
     return note_first_stamp(home, {}, config, pinned_out=pinned_out)
 
 
@@ -116,12 +138,23 @@ def stamp_missing_config() -> bool:
     runs on the home. When its .env still carries AGENT_BROWSER_* settings, create config.yaml with its
     first stamp (:func:`note_first_stamp`) now, before callers trust that shortcut, or the browser those
     settings chose is lost. A home without them stays without a config.yaml. Returns whether one was written."""
-    from hermes_cli.config import _secure_file, atomic_config_write, get_config_path, is_managed
+    from hermes_cli.config import (
+        _secure_file,
+        atomic_config_write,
+        get_config_path,
+        is_managed,
+    )
     from hermes_cli.config_backend import config_exists
+
     path = get_config_path()
     if config_exists(path) or is_managed():
         return False
-    config = {"_config_version": _coerce_config_version(DEFAULT_CONFIG.get("_config_version", 1)) or 1}
+    config = {
+        "_config_version": _coerce_config_version(
+            DEFAULT_CONFIG.get("_config_version", 1)
+        )
+        or 1
+    }
     if not note_first_stamp(path.parent, {}, config):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)

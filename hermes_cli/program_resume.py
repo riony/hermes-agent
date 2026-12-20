@@ -51,9 +51,17 @@ def _profile_args() -> list[str] | None:
     from hermes_cli.profiles import get_active_profile_name, profile_matches_home
     from hermes_constants import get_default_hermes_root, hermes_root_for_environment
 
-    root_vars = {"HERMES_HOME", "HERMES_DATA_DIR_SUFFIX"}  # the resumed command carries neither
-    fresh_root = hermes_root_for_environment({k: v for k, v in os.environ.items() if k.upper() not in root_vars})
-    if fresh_root is None or fresh_root.resolve() != get_default_hermes_root().resolve():
+    root_vars = {
+        "HERMES_HOME",
+        "HERMES_DATA_DIR_SUFFIX",
+    }  # the resumed command carries neither
+    fresh_root = hermes_root_for_environment(
+        {k: v for k, v in os.environ.items() if k.upper() not in root_vars}
+    )
+    if (
+        fresh_root is None
+        or fresh_root.resolve() != get_default_hermes_root().resolve()
+    ):
         return None
     name = get_active_profile_name()
     return ["-p", name] if profile_matches_home(name) else None
@@ -68,19 +76,31 @@ def bypass_flags(args=None) -> tuple[str, ...]:
     Safe mode implies the other."""
     from hermes_cli.gateway_chat import env_launch_flags
 
-    launch = {**env_launch_flags(), **{name: True for name in ("safe_mode", "ignore_user_config")
-                                        if getattr(args, name, False)}}
+    launch = {
+        **env_launch_flags(),
+        **{
+            name: True
+            for name in ("safe_mode", "ignore_user_config")
+            if getattr(args, name, False)
+        },
+    }
     if launch.get("safe_mode"):
         return ("--safe-mode",)
     return ("--ignore-user-config",) if launch.get("ignore_user_config") else ()
 
 
 @lru_cache(maxsize=8)
-def _cached_prefix(surface: str, flags: tuple[str, ...], home: str) -> tuple[str, ...] | None:
+def _cached_prefix(
+    surface: str, flags: tuple[str, ...], home: str
+) -> tuple[str, ...] | None:
     try:
         profile = _profile_args()
         env_bypass = () if set(_BYPASS_FLAGS) & set(flags) else bypass_flags()
-        return None if profile is None else (*_entrypoint(), *profile, f"--{surface}", *flags, *env_bypass)
+        return (
+            None
+            if profile is None
+            else (*_entrypoint(), *profile, f"--{surface}", *flags, *env_bypass)
+        )
     except Exception:
         logger.debug("program resume: launch command unresolved", exc_info=True)
         return None
@@ -98,7 +118,9 @@ def resume_argv_prefix(surface: str = "cli", *flags: str) -> tuple[str, ...] | N
     return _cached_prefix(surface, flags, str(get_hermes_home()))
 
 
-def resume_argv(session_id: str | None, surface: str = "cli", *flags: str) -> tuple[str, ...] | None:
+def resume_argv(
+    session_id: str | None, surface: str = "cli", *flags: str
+) -> tuple[str, ...] | None:
     """The resume command for *session_id* (``--resume ID`` appended), the bare launch without one, or None.
     A bypass launch has no bare form: started again without its explicit model it fails, while
     ``--resume`` reuses the session's frozen route."""
@@ -146,7 +168,12 @@ class ProgramResumeReporter:
     def reported(self) -> bool:
         return self._last is not None
 
-    def sync(self, argv: Sequence[str] | Callable[[], Sequence[str] | None] | None, *, force: bool = False) -> None:
+    def sync(
+        self,
+        argv: Sequence[str] | Callable[[], Sequence[str] | None] | None,
+        *,
+        force: bool = False,
+    ) -> None:
         """*argv* may be a callable, resolved under the lock: a SIGCONT thread's choice of session must not
         land after a session switch reported the new one."""
         with self._lock:

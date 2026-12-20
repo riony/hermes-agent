@@ -21,7 +21,10 @@ from hermes_cli.dashboard_auth.native_http import grant_home_scope
 from hermes_cli.web_routers._common import client_error, http_failure
 from hermes_cli.web_deps import late
 from hermes_cli.web_server_chat import _ws_auth_ok, _ws_request_is_allowed
-from hermes_cli.web_server_gateway import _read_dashboard_json_response, _split_text_for_speak_stream
+from hermes_cli.web_server_gateway import (
+    _read_dashboard_json_response,
+    _split_text_for_speak_stream,
+)
 from hermes_cli.web_server_surface import policy
 from hermes_cli.web_session_sockets import SPEAK_STREAM_SOCKET, TRANSCRIBE_STREAM_SOCKET
 from fastapi import HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -44,16 +47,28 @@ _voice_list_error_logged_once = late("_voice_list_error_logged_once")
 load_env = late("load_env", "hermes_cli.config")
 
 _AUDIO_MIME_EXTENSIONS: dict[str, str] = {
-    "audio/aac": ".aac", "audio/flac": ".flac", "audio/m4a": ".m4a", "audio/mp3": ".mp3",
-    "audio/mp4": ".mp4", "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/wav": ".wav",
-    "audio/wave": ".wav", "audio/webm": ".webm", "audio/x-m4a": ".m4a", "audio/x-wav": ".wav",
+    "audio/aac": ".aac",
+    "audio/flac": ".flac",
+    "audio/m4a": ".m4a",
+    "audio/mp3": ".mp3",
+    "audio/mp4": ".mp4",
+    "audio/mpeg": ".mp3",
+    "audio/ogg": ".ogg",
+    "audio/wav": ".wav",
+    "audio/wave": ".wav",
+    "audio/webm": ".webm",
+    "audio/x-m4a": ".m4a",
+    "audio/x-wav": ".wav",
     "video/webm": ".webm",
 }
 
 _MAX_TRANSCRIPTION_UPLOAD_BYTES = 25 * 1024 * 1024
 
 _SPEAK_MIME_BY_EXT = {
-    ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".wav": "audio/wav",
     ".flac": "audio/flac",
 }
 
@@ -72,6 +87,7 @@ async def _run_config_scoped(profile: Optional[str], fn):
     provider round-trip and only need config/.env resolution, while
     ``_profile_scope`` holds a process-global skills lock for its entire body.
     """
+
     def _scoped():
         with _config_profile_scope(profile):
             return fn()
@@ -97,12 +113,21 @@ async def transcribe_audio_upload(
 
     header, encoded = data_url.split(",", 1)
     if ";base64" not in header:
-        raise HTTPException(status_code=400, detail="Audio payload must be base64 encoded")
+        raise HTTPException(
+            status_code=400, detail="Audio payload must be base64 encoded"
+        )
 
-    mime_type = (payload.mime_type or header[5:].split(";", 1)[0] or "audio/webm").strip()
+    mime_type = (
+        payload.mime_type or header[5:].split(";", 1)[0] or "audio/webm"
+    ).strip()
     normalized_mime_type = mime_type.split(";", 1)[0].lower()
-    if not (normalized_mime_type.startswith("audio/") or normalized_mime_type == "video/webm"):
-        raise HTTPException(status_code=400, detail="Payload must be an audio recording")
+    if not (
+        normalized_mime_type.startswith("audio/")
+        or normalized_mime_type == "video/webm"
+    ):
+        raise HTTPException(
+            status_code=400, detail="Payload must be an audio recording"
+        )
 
     try:
         audio_bytes = base64.b64decode(encoded, validate=True)
@@ -116,9 +141,12 @@ async def transcribe_audio_upload(
 
     temp_path = ""
     try:
-        with http_failure("Desktop voice transcription failed", 500, "Transcription failed"):
+        with http_failure(
+            "Desktop voice transcription failed", 500, "Transcription failed"
+        ):
             with tempfile.NamedTemporaryFile(
-                prefix="hermes-desktop-voice-", suffix=_audio_extension_for_mime(mime_type),
+                prefix="hermes-desktop-voice-",
+                suffix=_audio_extension_for_mime(mime_type),
                 delete=False,
             ) as tmp:
                 tmp.write(audio_bytes)
@@ -130,7 +158,9 @@ async def transcribe_audio_upload(
             # and re-listens instead of surfacing a 400 on every quiet turn.
             from speech.voice.mode import transcribe_recording
 
-            result = await _run_config_scoped(profile, lambda: transcribe_recording(temp_path))
+            result = await _run_config_scoped(
+                profile, lambda: transcribe_recording(temp_path)
+            )
     finally:
         if temp_path:
             _unlink_quietly(temp_path)
@@ -145,7 +175,8 @@ async def transcribe_audio_upload(
         raise HTTPException(status_code=400, detail=client_error(err))
 
     return {
-        "ok": True, "transcript": str(result.get("transcript") or "").strip(),
+        "ok": True,
+        "transcript": str(result.get("transcript") or "").strip(),
         "provider": result.get("provider"),
     }
 
@@ -168,9 +199,12 @@ async def get_client_voice_config(request: Request, profile: Optional[str] = Non
     serving surface (``client_direct_voice``: the Webapp always relays).
     """
     from speech.voice.client_config import resolve_client_voice_config
+
     client_direct = policy(request.app.state).client_direct_voice
     try:
-        result = await _run_config_scoped(profile, lambda: resolve_client_voice_config(client_direct))
+        result = await _run_config_scoped(
+            profile, lambda: resolve_client_voice_config(client_direct)
+        )
     except HTTPException:
         raise  # an unknown ?profile= is the scope's 404, not a reason to fall back to relay
     except Exception:
@@ -187,13 +221,18 @@ async def get_voice_live_status(profile: Optional[str] = None):
     live engine's readiness under that profile's keys. Non-secret: the desktop decides which
     conversation engine to mount, and which engine rows to enable, from this."""
     from speech.voice.live_engines import resolve_voice_live_status
-    with http_failure("Voice live status resolution failed", 500, "Voice live status failed"):
+
+    with http_failure(
+        "Voice live status resolution failed", 500, "Voice live status failed"
+    ):
         result = await _run_config_scoped(profile, resolve_voice_live_status)
     return {"ok": True, **result}
 
 
 @router.post("/api/audio/voice-live/session")
-async def create_voice_live_session(payload: VoiceLiveSessionRequest, profile: Optional[str] = None):
+async def create_voice_live_session(
+    payload: VoiceLiveSessionRequest, profile: Optional[str] = None
+):
     """Open a session on one live voice engine with the profile's credentials.
 
     Vendor keys stay on this host. GPT-Live exchanges the renderer's WebRTC SDP offer for the
@@ -207,11 +246,18 @@ async def create_voice_live_session(payload: VoiceLiveSessionRequest, profile: O
     from speech.voice.live_auth import KeyRejected
     from speech.voice.live_engines import LiveSessionRequest, create_live_session
     from speech.voice.live_policy import MissingLiveCredential
+
     # GPT-Live: validate emptiness only. The vendor's SDP parser needs the offer byte-exact,
     # including the trailing CRLF (a stripped offer answers 400 "failed to unmarshal SDP: EOF").
     request = LiveSessionRequest(
-        engine=payload.engine, sdp=payload.sdp or "", history=payload.history, model=payload.model,
-        voice=payload.voice, resume_handle=payload.resume_handle, no_search=payload.no_search)
+        engine=payload.engine,
+        sdp=payload.sdp or "",
+        history=payload.history,
+        model=payload.model,
+        voice=payload.voice,
+        resume_handle=payload.resume_handle,
+        no_search=payload.no_search,
+    )
     try:
         result = await _run_config_scoped(profile, lambda: create_live_session(request))
     except MissingLiveCredential as exc:
@@ -221,28 +267,41 @@ async def create_voice_live_session(payload: VoiceLiveSessionRequest, profile: O
     except KeyRejected as exc:
         # Structured so Desktop shows this sentence and opens the right Keys row, instead of
         # summarizing the vendor's wording ("Incorrect API key provided") as an OpenAI key problem.
-        raise HTTPException(status_code=502, detail={
-            "kind": "api_key_rejected", "message": client_error(exc), "key": exc.key})
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "kind": "api_key_rejected",
+                "message": client_error(exc),
+                "key": exc.key,
+            },
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=client_error(exc))
     return {"ok": True, **result}
 
 
 @router.post("/api/audio/voice-live/release")
-async def release_voice_live_session(payload: VoiceLiveReleaseRequest, profile: Optional[str] = None):
+async def release_voice_live_session(
+    payload: VoiceLiveReleaseRequest, profile: Optional[str] = None
+):
     """The renderer hung up a call whose session answer carried ``release_id``: end that session
     server-side with the credential that opened it (GPT-Live on Nous credits: one best-effort close
     on the Nous tool gateway). The renderer never holds the Nous token."""
     from speech.voice.live_engines import release_live_session
+
     try:
-        result = await _run_config_scoped(profile, lambda: release_live_session(payload.engine, payload.release_id))
+        result = await _run_config_scoped(
+            profile, lambda: release_live_session(payload.engine, payload.release_id)
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=client_error(exc))
     return {"ok": True, **result}
 
 
 @router.get("/api/audio/voice-live/gemini/models")
-async def get_gemini_live_models(include_all: bool = False, profile: Optional[str] = None):
+async def get_gemini_live_models(
+    include_all: bool = False, profile: Optional[str] = None
+):
     """Return conversational Gemini Live (``bidiGenerateContent``) models for the active profile.
 
     Only non-secret model metadata is returned; the Gemini API key stays server-side.
@@ -256,9 +315,19 @@ async def get_gemini_live_models(include_all: bool = False, profile: Optional[st
     def _resolve():
         api_key, _source = resolve_gemini_live_api_key()
         if not api_key:
-            return {"ok": True, "available": False, "models": [], "default": DEFAULT_GEMINI_LIVE_MODEL}
+            return {
+                "ok": True,
+                "available": False,
+                "models": [],
+                "default": DEFAULT_GEMINI_LIVE_MODEL,
+            }
         models = list_gemini_live_models(api_key, include_all=include_all)
-        return {"ok": True, "available": True, "models": models, "default": DEFAULT_GEMINI_LIVE_MODEL}
+        return {
+            "ok": True,
+            "available": True,
+            "models": models,
+            "default": DEFAULT_GEMINI_LIVE_MODEL,
+        }
 
     try:
         return await _run_config_scoped(profile, _resolve)
@@ -309,6 +378,7 @@ async def get_elevenlabs_voices(profile: Optional[str] = None):
     )
 
     try:
+
         def _fetch() -> dict[str, Any]:
             with urllib.request.urlopen(request, timeout=10) as response:
                 return _read_dashboard_json_response(response)
@@ -321,7 +391,9 @@ async def get_elevenlabs_voices(profile: Optional[str] = None):
         # most once until the error signature changes.
         if exc.code in (401, 403):
             if _voice_list_error_logged_once(f"http-{exc.code}"):
-                _log.info("ElevenLabs voices unavailable: %s — check ELEVENLABS_API_KEY", exc)
+                _log.info(
+                    "ElevenLabs voices unavailable: %s — check ELEVENLABS_API_KEY", exc
+                )
             return {"available": False, "voices": [], "error": "unauthorized"}
         if _voice_list_error_logged_once(f"http-{exc.code}"):
             _log.warning("ElevenLabs voice list failed: %s", exc)
@@ -341,10 +413,13 @@ async def get_elevenlabs_voices(profile: Optional[str] = None):
         if not voice_id:
             continue
 
-        voices.append({
-            "voice_id": voice_id, "name": str(voice.get("name") or voice_id),
-            "label": _elevenlabs_voice_label(voice),
-        })
+        voices.append(
+            {
+                "voice_id": voice_id,
+                "name": str(voice.get("name") or voice_id),
+                "label": _elevenlabs_voice_label(voice),
+            }
+        )
 
     voices.sort(key=lambda item: str(item.get("label") or "").lower())
     return {"available": True, "voices": voices}
@@ -367,23 +442,30 @@ async def speak_text(payload: TTSSpeakRequest, profile: Optional[str] = None):
     with http_failure("Desktop voice TTS failed", 500, "Speech synthesis failed"):
         from tools.tts_tool import text_to_speech_tool
 
-        result_json = await _run_config_scoped(profile, lambda: text_to_speech_tool(text))
+        result_json = await _run_config_scoped(
+            profile, lambda: text_to_speech_tool(text)
+        )
 
     try:
-        result = json.loads(result_json) if isinstance(result_json, str) else result_json
+        result = (
+            json.loads(result_json) if isinstance(result_json, str) else result_json
+        )
     except Exception:
         raise HTTPException(status_code=500, detail="Invalid TTS response")
 
     if not result.get("success"):
         raise HTTPException(
-            status_code=400, detail=client_error(result.get("error") or "Speech synthesis failed"),
+            status_code=400,
+            detail=client_error(result.get("error") or "Speech synthesis failed"),
         )
 
     file_path = result.get("file_path")
     if not file_path or not os.path.isfile(file_path):
         raise HTTPException(status_code=500, detail="Audio file missing")
 
-    mime_type = _SPEAK_MIME_BY_EXT.get(os.path.splitext(file_path)[1].lower(), "audio/mpeg")
+    mime_type = _SPEAK_MIME_BY_EXT.get(
+        os.path.splitext(file_path)[1].lower(), "audio/mpeg"
+    )
 
     def _read_and_unlink() -> bytes:
         # Off-loop: synthesized audio can be several MB; reading it inline
@@ -402,7 +484,9 @@ async def speak_text(payload: TTSSpeakRequest, profile: Optional[str] = None):
 
     encoded = base64.b64encode(audio_bytes).decode("ascii")
     return {
-        "ok": True, "data_url": f"data:{mime_type};base64,{encoded}", "mime_type": mime_type,
+        "ok": True,
+        "data_url": f"data:{mime_type};base64,{encoded}",
+        "mime_type": mime_type,
         "provider": result.get("provider"),
     }
 
@@ -424,6 +508,7 @@ async def tts_lease(payload: TTSLeaseRequest, profile: Optional[str] = None):
 
     def _apply():
         from speech.synthesis.lifecycle import acquire_tts_lease, release_tts_lease
+
         if payload.active:
             with _config_profile_scope(profile):
                 return acquire_tts_lease(lease)
@@ -445,7 +530,9 @@ async def tts_lease(payload: TTSLeaseRequest, profile: Optional[str] = None):
     except Exception as exc:
         _log.warning("TTS lease %s (%s) failed: %s", lease, payload.active, exc)
         result = {"leases": None, "action": "error", "error": str(exc)}
-    if result.get("error"):  # warm-up never raises: a load failure returns as error=str(exc)
+    if result.get(
+        "error"
+    ):  # warm-up never raises: a load failure returns as error=str(exc)
         result = {**result, "error": client_error(result["error"])}
     return {"ok": True, "lease": lease, "active": payload.active, **result}
 
@@ -485,10 +572,16 @@ def _sync_sentence_to_pcm(text: str) -> tuple:
         except (TypeError, ValueError) as exc:
             raise RuntimeError("Invalid TTS response") from exc
         if not isinstance(payload, dict) or not payload.get("success"):
-            detail = str(payload.get("error") or "") if isinstance(payload, dict) else ""
+            detail = (
+                str(payload.get("error") or "") if isinstance(payload, dict) else ""
+            )
             raise RuntimeError(detail or "Speech synthesis failed")
         written = payload.get("file_path") or tmp_path
-        if not isinstance(written, str) or not os.path.isfile(written) or os.path.getsize(written) <= 0:
+        if (
+            not isinstance(written, str)
+            or not os.path.isfile(written)
+            or os.path.getsize(written) <= 0
+        ):
             raise RuntimeError("Audio file missing")
         if os.path.abspath(written) != os.path.abspath(tmp_path):
             extra = written
@@ -518,7 +611,11 @@ def _wav_s16le_mono(path: str) -> tuple:
 
     try:
         with wave.open(path, "rb") as wf:
-            if wf.getsampwidth() != 2 or wf.getnchannels() != 1 or wf.getframerate() <= 0:
+            if (
+                wf.getsampwidth() != 2
+                or wf.getnchannels() != 1
+                or wf.getframerate() <= 0
+            ):
                 return b"", 0
             return wf.readframes(wf.getnframes()), int(wf.getframerate())
     except (wave.Error, EOFError, OSError):
@@ -535,7 +632,19 @@ def _ffmpeg_s16le_mono(path: str) -> tuple:
         raise RuntimeError("ffmpeg is required to decode TTS audio for speak-stream")
     result = _ffmpeg_run(
         ffmpeg,
-        ["-i", path, "-f", "s16le", "-ac", "1", "-ar", "24000", "-loglevel", "error", "pipe:1"],
+        [
+            "-i",
+            path,
+            "-f",
+            "s16le",
+            "-ac",
+            "1",
+            "-ar",
+            "24000",
+            "-loglevel",
+            "error",
+            "pipe:1",
+        ],
         timeout=60,
     )
     if result.returncode != 0 or not result.stdout:
@@ -562,6 +671,7 @@ async def stt_lease(payload: STTLeaseRequest, profile: Optional[str] = None):
 
     def _apply():
         from speech.transcription.lease import warm_stt_provider
+
         if not payload.active:
             return {}
         with _config_profile_scope(profile):
@@ -574,7 +684,9 @@ async def stt_lease(payload: STTLeaseRequest, profile: Optional[str] = None):
     except Exception as exc:
         _log.warning("STT lease %s (%s) failed: %s", lease, payload.active, exc)
         result = {"action": "error", "error": str(exc)}
-    if result.get("error"):  # warm-up never raises: a load failure returns as error=str(exc)
+    if result.get(
+        "error"
+    ):  # warm-up never raises: a load failure returns as error=str(exc)
         result = {**result, "error": client_error(result["error"])}
     return {"ok": True, "lease": lease, "active": payload.active, **result}
 
@@ -604,7 +716,11 @@ async def transcribe_stream_ws(ws: WebSocket) -> None:
 
     profile = (ws.query_params.get("profile") or "").strip() or None
     # Voice Chat asks with ?purpose=conversation, which voice.streaming_stt gates instead of stt.streaming.
-    purpose = "conversation" if ws.query_params.get("purpose") == "conversation" else "dictation"
+    purpose = (
+        "conversation"
+        if ws.query_params.get("purpose") == "conversation"
+        else "dictation"
+    )
     grant = getattr(ws, "_hermes_native_grant", None)
     loop = asyncio.get_running_loop()
     partials: asyncio.Queue = asyncio.Queue()
@@ -619,6 +735,7 @@ async def transcribe_stream_ws(ws: WebSocket) -> None:
     def _open():
         from speech.transcription.preview import open_preview_session
         from speech.transcription.streaming import open_streaming_session
+
         opener = open_preview_session if preview else open_streaming_session
         with grant_home_scope(grant), _config_profile_scope(profile):
             return opener(on_partial=_partial, purpose=purpose)
@@ -628,7 +745,9 @@ async def transcribe_stream_ws(ws: WebSocket) -> None:
         session = await loop.run_in_executor(None, _open)
     if session is None:
         with contextlib.suppress(Exception):
-            await ws.send_json({"type": "error", "message": "no live STT for the configured provider"})
+            await ws.send_json(
+                {"type": "error", "message": "no live STT for the configured provider"}
+            )
             await ws.close()
         return
 
@@ -659,6 +778,7 @@ async def transcribe_stream_ws(ws: WebSocket) -> None:
         session.cancel()
         forwarder.cancel()
         return
+
     def _finalize():
         with grant_home_scope(grant), _config_profile_scope(profile):
             return session.finalize()
@@ -668,10 +788,22 @@ async def transcribe_stream_ws(ws: WebSocket) -> None:
     forwarder.cancel()
     with contextlib.suppress(Exception):
         if result.get("success"):
-            await ws.send_json({"type": "final", "transcript": result.get("transcript", ""),
-                                "provider": result.get("provider", "")})
+            await ws.send_json(
+                {
+                    "type": "final",
+                    "transcript": result.get("transcript", ""),
+                    "provider": result.get("provider", ""),
+                }
+            )
         else:
-            await ws.send_json({"type": "error", "message": client_error(result.get("error") or "transcription failed")})
+            await ws.send_json(
+                {
+                    "type": "error",
+                    "message": client_error(
+                        result.get("error") or "transcription failed"
+                    ),
+                }
+            )
         await ws.close()
 
 
@@ -716,7 +848,12 @@ async def speak_stream_ws(ws: WebSocket) -> None:
 
     def _resolve():
         from speech.synthesis.streaming import resolve_streaming_provider
-        from tools.tts_tool import _get_provider, _load_tts_config, _resolve_max_text_length
+        from tools.tts_tool import (
+            _get_provider,
+            _load_tts_config,
+            _resolve_max_text_length,
+        )
+
         with grant_home_scope(grant), _config_profile_scope(profile):
             cfg = _load_tts_config()
             streamer = resolve_streaming_provider(cfg)
@@ -746,7 +883,11 @@ async def speak_stream_ws(ws: WebSocket) -> None:
             return
         start_sent = True
         await ws.send_json(
-            {"type": "start", "sample_rate": streamer.sample_rate, "channels": streamer.channels}
+            {
+                "type": "start",
+                "sample_rate": streamer.sample_rate,
+                "channels": streamer.channels,
+            }
         )
 
     stop = threading.Event()
@@ -768,7 +909,9 @@ async def speak_stream_ws(ws: WebSocket) -> None:
         from speech.synthesis.streaming import SentenceChunker
         from speech.synthesis.text_normalize import _strip_markdown_for_tts
 
-        chunker = SentenceChunker.from_config(cfg)  # the requesting profile's tts.streaming.min_len
+        chunker = SentenceChunker.from_config(
+            cfg
+        )  # the requesting profile's tts.streaming.min_len
 
         # The session stays open for a whole agent turn and no text arrives
         # during tool execution, so without an idle flush a narration line with
@@ -787,9 +930,14 @@ async def speak_stream_ws(ws: WebSocket) -> None:
                 except queue.Empty:
                     idle_polls += 1
                     buffered = chunker.buf.strip()
-                    if not buffered or ("<think" in chunker.buf and "</think>" not in chunker.buf):
+                    if not buffered or (
+                        "<think" in chunker.buf and "</think>" not in chunker.buf
+                    ):
                         continue
-                    if buffered.endswith((".", "!", "?", "…", ":")) or idle_polls >= idle_polls_before_force_flush:
+                    if (
+                        buffered.endswith((".", "!", "?", "…", ":"))
+                        or idle_polls >= idle_polls_before_force_flush
+                    ):
                         yield from chunker.flush()
                     continue
                 idle_polls = 0

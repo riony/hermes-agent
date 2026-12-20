@@ -27,7 +27,9 @@ def _raise_if_unanswered(result) -> None:
     if result is _TIMED_OUT:
         # health: allow PLC0415 -- the vault store costs ~30 ms; only a timed-out vault panel needs it
         from agent.vault_backends.unlock import VaultPromptUnavailable
+
         raise VaultPromptUnavailable
+
 
 # Approval result -> catalog key of the outcome label shown in the persisted prompt summary.
 # Resolved at call time (``_approval_outcome_label``) so the active language applies.
@@ -35,7 +37,8 @@ _APPROVAL_OUTCOME_KEYS = {
     "once": "cli.approval.outcome_once",
     "session": "cli.approval.outcome_session",
     "always": "cli.approval.outcome_always",
-    "deny": "cli.approval.outcome_deny"}
+    "deny": "cli.approval.outcome_deny",
+}
 
 
 def _approval_outcome_label(result) -> str:
@@ -95,6 +98,7 @@ class ClarifyLine:
 def _approval_gate_on(key: str) -> bool:
     """``approvals.<key>`` of the CLI's config (default on); any load failure keeps the prompt enabled."""
     from cli import load_cli_config
+
     try:
         return gate_on(load_cli_config(), key)
     except Exception:
@@ -135,20 +139,34 @@ def connection_launch_lines(target: dict, *, wrap_width: int = 72) -> list[str]:
     launch = target.get("launch")
     if not isinstance(launch, dict) or not launch.get("target"):
         return []
-    from cli import _wrap_panel_text_keep_ws  # health: allow PLC0415 -- cli.py imports CLIModalMixin (cycle)
+    from cli import (
+        _wrap_panel_text_keep_ws,
+    )  # health: allow PLC0415 -- cli.py imports CLIModalMixin (cycle)
 
-    key = "cli.connect.launch_runs" if launch.get("kind") == "stdio" else "cli.connect.launch_connects_to"
+    key = (
+        "cli.connect.launch_runs"
+        if launch.get("kind") == "stdio"
+        else "cli.connect.launch_connects_to"
+    )
     raw = [t(key, target=launch["target"])]
     if launch.get("previous_target"):
         raw.append(t("cli.connect.launch_previously", target=launch["previous_target"]))
     if launch.get("cwd"):
         raw.append(t("cli.connect.launch_working_dir", cwd=launch["cwd"]))
     if launch.get("env"):
-        raw.append(t("cli.connect.launch_env", vars=", ".join(str(k) for k in launch["env"])))
-    return [wrapped for line in raw for wrapped in _wrap_panel_text_keep_ws(line, wrap_width)]
+        raw.append(
+            t("cli.connect.launch_env", vars=", ".join(str(k) for k in launch["env"]))
+        )
+    return [
+        wrapped
+        for line in raw
+        for wrapped in _wrap_panel_text_keep_ws(line, wrap_width)
+    ]
 
 
-def connection_primary_label(target: dict, *, fallback_key: str = "cli.connect.button_connect") -> str:
+def connection_primary_label(
+    target: dict, *, fallback_key: str = "cli.connect.button_connect"
+) -> str:
     keys = {
         "install": "cli.connect.button_install",
         "update": "cli.connect.button_update",
@@ -173,7 +191,11 @@ def connection_field_lines(state: dict, target: dict) -> list[str]:
     lines = []
     for field in state.get("fields") or ():
         marker = "*" if field.get("required") else ""
-        value = t("cli.connect.secret_set") if field.get("type") == "secret" and draft.get(field.get("name")) else draft.get(field.get("name"), "")
+        value = (
+            t("cli.connect.secret_set")
+            if field.get("type") == "secret" and draft.get(field.get("name"))
+            else draft.get(field.get("name"), "")
+        )
         lines.append(f"{field.get('prompt') or field.get('name')}{marker}: {value}")
     return lines
 
@@ -181,9 +203,17 @@ def connection_field_lines(state: dict, target: dict) -> list[str]:
 def _connection_connected_rows(target: dict) -> list[str]:
     rows = [t("cli.connect.connected")]
     if target.get("alias"):
-        from tools.tool_labels import app_title  # health: allow PLC0415 -- lazy UI helper
+        from tools.tool_labels import (
+            app_title,
+        )  # health: allow PLC0415 -- lazy UI helper
 
-        rows.append(t("cli.connect.named_account", name=app_title(target.get("name", "")), alias=target["alias"]))
+        rows.append(
+            t(
+                "cli.connect.named_account",
+                name=app_title(target.get("name", "")),
+                alias=target["alias"],
+            )
+        )
     return rows
 
 
@@ -219,7 +249,9 @@ def connection_render_layout(state: Optional[dict]) -> tuple[list[str], int]:
             start = min(max(0, int(state.get("launch_offset", 0))), max_start)
             visible = launch_rows[start : start + CONNECTION_MAX_LAUNCH_ROWS]
             lines.extend(visible)
-            lines.append(f"({start + 1}-{start + len(visible)}/{len(launch_rows)} · PgUp/PgDn)")
+            lines.append(
+                f"({start + 1}-{start + len(visible)}/{len(launch_rows)} · PgUp/PgDn)"
+            )
         else:
             lines.extend(launch_rows)
     if target.get("instructions"):
@@ -235,13 +267,24 @@ def connection_render_layout(state: Optional[dict]) -> tuple[list[str], int]:
 
     phase_rows = {
         "form": lambda: [*connection_field_lines(state, target), buttons],
-        "url": lambda: [str(target.get("connect_url") or ""), str(target.get("detail") or ""), t("cli.connect.press_enter_open")],
+        "url": lambda: [
+            str(target.get("connect_url") or ""),
+            str(target.get("detail") or ""),
+            t("cli.connect.press_enter_open"),
+        ],
         "failed": _failed_rows,
-        "authorized": lambda: [t("cli.connect.authorized_no_tools"), t("cli.connect.button_continue")],
+        "authorized": lambda: [
+            t("cli.connect.authorized_no_tools"),
+            t("cli.connect.button_continue"),
+        ],
         "connected": lambda: _connection_connected_rows(target),
     }
     builder = phase_rows.get(phase)
-    lines.extend(builder() if builder else [str(target.get("detail") or t("cli.connect.waiting"))])
+    lines.extend(
+        builder()
+        if builder
+        else [str(target.get("detail") or t("cli.connect.waiting"))]
+    )
     return [line for line in lines if line], field_offset
 
 
@@ -254,6 +297,7 @@ class CLIModalMixin:
     def _open_external_editor(self, buffer=None) -> bool:
         """Open the active input buffer in an external editor."""
         from cli import _DIM, _RST, _cprint
+
         app = getattr(self, "_app", None)
         if not app:
             _cprint(f"{_DIM}{t('cli.editor.only_interactive')}{_RST}")
@@ -261,9 +305,14 @@ class CLIModalMixin:
         if self._command_running:
             _cprint(f"{_DIM}{t('cli.editor.wait_for_command')}{_RST}")
             return False
-        if (self._sudo_state or self._secret_state or self._approval_state
-                or getattr(self, "_slash_confirm_state", None) or self._clarify_state
-                or self._connection_state):
+        if (
+            self._sudo_state
+            or self._secret_state
+            or self._approval_state
+            or getattr(self, "_slash_confirm_state", None)
+            or self._clarify_state
+            or self._connection_state
+        ):
             _cprint(f"{_DIM}{t('cli.editor.finish_active_prompt')}{_RST}")
             return False
         target_buffer = buffer or getattr(app, "current_buffer", None)
@@ -280,7 +329,9 @@ class CLIModalMixin:
             # that re-uses the real submit pipeline (TUI Ctrl+G parity: save == send).
             task = target_buffer.open_in_editor(validate_and_handle=False)
             if task is not None and hasattr(task, "add_done_callback"):
-                task.add_done_callback(lambda _t, b=target_buffer: self._submit_editor_buffer(b))
+                task.add_done_callback(
+                    lambda _t, b=target_buffer: self._submit_editor_buffer(b)
+                )
             return True
         except Exception as exc:
             _cprint(f"{_DIM}{t('cli.editor.open_failed', error=exc)}{_RST}")
@@ -291,6 +342,7 @@ class CLIModalMixin:
         the `enter` keybinding: empty save ignored, bang/slash dispatched, else queued. Runs on the
         prompt_toolkit loop, so it must stay cheap/non-blocking."""
         from cli import _DIM, _RST, _cprint, _looks_like_slash_command
+
         try:
             text = (getattr(buffer, "text", "") or "").strip()
         except Exception:
@@ -348,6 +400,7 @@ class CLIModalMixin:
         it. Sets ``_skip_paste_collapse`` so the ensuing text-change doesn't re-collapse it.
         """
         from cli import logger
+
         try:
             existing = getattr(buffer, "text", "")
             expanded = self._expand_paste_references(existing)
@@ -372,6 +425,7 @@ class CLIModalMixin:
     def _prefill_input_buffer(self, text: str) -> None:
         """Place ``text`` in the active prompt_toolkit buffer, editable."""
         from cli import logger
+
         app = getattr(self, "_app", None)
         if app is None:
             return
@@ -417,6 +471,7 @@ class CLIModalMixin:
 
         if self._app and in_main_thread:
             from prompt_toolkit.application import run_in_terminal
+
             was_visible = self._status_bar_visible
             self._status_bar_visible = False
             self._app.invalidate()
@@ -436,7 +491,9 @@ class CLIModalMixin:
             _ask()
         return result[0]
 
-    def _poll_modal_queue(self, response_queue, deadline_attr, *, refresh=1.0, paint=None):
+    def _poll_modal_queue(
+        self, response_queue, deadline_attr, *, refresh=1.0, paint=None
+    ):
         """Block until a value lands on ``response_queue`` or ``self.<deadline_attr>`` passes
         (``None`` deadline = unlimited). Returns the value or ``_TIMED_OUT``.
 
@@ -459,7 +516,12 @@ class CLIModalMixin:
                     paint()
 
     def _prompt_text_input_modal(
-        self, *, title: str, detail: str, choices: list[tuple[str, str, str]], timeout: float = 120
+        self,
+        *,
+        title: str,
+        detail: str,
+        choices: list[tuple[str, str, str]],
+        timeout: float = 120,
     ) -> str | None:
         """Slash-command confirmation through the prompt_toolkit composer (raw input() fought
         prompt_toolkit's stdin ownership: prompt above the TUI, Enter read as EOF). All platforms
@@ -505,7 +567,8 @@ class CLIModalMixin:
                 "detail": detail,
                 "choices": choices,
                 "selected": 0,
-                "response_queue": response_queue}
+                "response_queue": response_queue,
+            }
             self._slash_confirm_deadline = _time.monotonic() + timeout
             self._sync_program_status()  # repaints via the throttled path, not _paint_now
             self._invalidate()
@@ -539,7 +602,11 @@ class CLIModalMixin:
             return _stdin_fallback()
         try:
             result = self._poll_modal_queue(
-                response_queue, "_slash_confirm_deadline", refresh=5.0, paint=self._invalidate)
+                response_queue,
+                "_slash_confirm_deadline",
+                refresh=5.0,
+                paint=self._invalidate,
+            )
             if result is not _TIMED_OUT:
                 _run_on_app_loop(_teardown_modal)
                 return result
@@ -558,7 +625,8 @@ class CLIModalMixin:
         self._invalidate()
 
     def _normalize_slash_confirm_choice(
-        self, raw: str | None, choices: list[tuple[str, str, str]]) -> str | None:
+        self, raw: str | None, choices: list[tuple[str, str, str]]
+    ) -> str | None:
         return typed_choice(raw, [choice[0] for choice in choices])
 
     def _build_command_palette_entries(self) -> list:
@@ -575,7 +643,9 @@ class CLIModalMixin:
                     entries.append((cmd, category, desc))
         try:
             for cmd, info in sorted(_session_skill_commands(self).items()):
-                entries.append((cmd, t("cli.palette.category_skill"), info.get("description", "")))
+                entries.append(
+                    (cmd, t("cli.palette.category_skill"), info.get("description", ""))
+                )
         except Exception:
             pass
         return entries
@@ -584,16 +654,23 @@ class CLIModalMixin:
         """Open the Ctrl+P fuzzy command palette modal (never stacked over another modal)."""
         if getattr(self, "_command_palette_state", None):
             return
-        if (self._model_picker_state or self._clarify_state or self._approval_state
-                or self._slash_confirm_state or self._sudo_state or self._secret_state
-                or self._connection_state):
+        if (
+            self._model_picker_state
+            or self._clarify_state
+            or self._approval_state
+            or self._slash_confirm_state
+            or self._sudo_state
+            or self._secret_state
+            or self._connection_state
+        ):
             return
         self._capture_modal_input_snapshot()
         self._command_palette_state = {
             "entries": self._build_command_palette_entries(),
             "filter": "",
             "selected": 0,
-            "_scroll_offset": 0}
+            "_scroll_offset": 0,
+        }
         self._invalidate(min_interval=0.0)
 
     def _close_command_palette(self) -> None:
@@ -641,6 +718,7 @@ class CLIModalMixin:
     def _handle_command_palette_selection(self) -> None:
         """Prefill the selected command into the composer — never auto-run (many take args)."""
         from cli import logger
+
         state = self._command_palette_state
         if not state:
             return
@@ -675,11 +753,14 @@ class CLIModalMixin:
             return "", False
         if tokens[0].startswith("/"):
             tokens = tokens[1:]
-        kept = [tok for tok in tokens if tok.lower() not in cls._DESTRUCTIVE_SKIP_TOKENS]
+        kept = [
+            tok for tok in tokens if tok.lower() not in cls._DESTRUCTIVE_SKIP_TOKENS
+        ]
         return " ".join(kept), len(kept) != len(tokens)
 
     def _confirm_destructive_slash(
-        self, command: str, detail: str, cmd_original: Optional[str] = None) -> Optional[str]:
+        self, command: str, detail: str, cmd_original: Optional[str] = None
+    ) -> Optional[str]:
         """Confirm a destructive slash command (``/clear``, ``/new``/``/reset``, ``/undo``): returns
         ``"once"``, ``"always"`` (persists the opt-out) or ``None`` (cancelled). Gate off → "once"
         silently; ``now`` / ``--yes`` / ``-y`` in ``cmd_original`` bypasses the modal (callers strip
@@ -695,35 +776,65 @@ class CLIModalMixin:
         if cmd_original and self._split_destructive_skip(cmd_original)[1]:
             return "once"
         choice = _gated_confirm(
-            self, command, "destructive_slash_confirm",
+            self,
+            command,
+            "destructive_slash_confirm",
             title=t("cli.modal.destructive_title", command=command),
             detail=detail,
             choices=[
-                ("once", t("cli.modal.approve_once"), t("cli.modal.approve_once_detail")),
-                ("always", t("cli.modal.always_approve"), t("cli.modal.always_approve_detail")),
-                ("cancel", t("cli.modal.cancel"), t("cli.modal.cancel_detail"))],
-            unchanged=t("cli.modal.conversation_unchanged"))
+                (
+                    "once",
+                    t("cli.modal.approve_once"),
+                    t("cli.modal.approve_once_detail"),
+                ),
+                (
+                    "always",
+                    t("cli.modal.always_approve"),
+                    t("cli.modal.always_approve_detail"),
+                ),
+                ("cancel", t("cli.modal.cancel"), t("cli.modal.cancel_detail")),
+            ],
+            unchanged=t("cli.modal.conversation_unchanged"),
+        )
         if choice == "always":
             if persist_opt_out("destructive_slash_confirm"):
                 print(t("cli.modal.destructive_always_msg"))
-                print(t("cli.modal.re_enable_hint", setting="destructive_slash_confirm"))
+                print(
+                    t("cli.modal.re_enable_hint", setting="destructive_slash_confirm")
+                )
             else:
                 print(t("cli.modal.persist_failed_proceeding"))
         return choice
 
-    def _ring_bell(self, prompt: bool = False, context: str = "", detail: str = "") -> None:
+    def _ring_bell(
+        self, prompt: bool = False, context: str = "", detail: str = ""
+    ) -> None:
         """Terminal bell (\\a) gated by ``display.bell_on_prompt`` (``prompt=True``, blocking modals)
         or ``display.bell_on_complete`` (end of turn); works over SSH. The same flag also emits the
         OSC 9 / Warp OSC 777 desktop notification; ``context`` is the short notification body."""
         flag = "bell_on_prompt" if prompt else "bell_on_complete"
-        if not getattr(self, flag, False) or getattr(self, "_terminal_io_broken", False):
+        if not getattr(self, flag, False) or getattr(
+            self, "_terminal_io_broken", False
+        ):
             return
-        from hermes_cli.cli_terminal_mixin import _run_on_app_loop, _write_terminal_sequence
+        from hermes_cli.cli_terminal_mixin import (
+            _run_on_app_loop,
+            _write_terminal_sequence,
+        )
         from hermes_cli.terminal_notify import notification_sequence, write_tty
-        body = context or (t("cli.modal.bell_input_needed") if prompt else t("cli.modal.bell_turn_complete"))
+
+        body = context or (
+            t("cli.modal.bell_input_needed")
+            if prompt
+            else t("cli.modal.bell_turn_complete")
+        )
         try:
             seq = "\a" + notification_sequence(
-                body, prompt=prompt, session_id=getattr(self, "session_id", "") or "", detail=detail)
+                body,
+                prompt=prompt,
+                session_id=getattr(self, "session_id", "") or "",
+                detail=detail,
+            )
         except Exception:
             return
         app = getattr(self, "_app", None)
@@ -761,7 +872,11 @@ class CLIModalMixin:
 
     @staticmethod
     def _connection_fields(target) -> list[dict]:
-        return [dict(field) for field in target.get("required_env") or () if isinstance(field, dict)]
+        return [
+            dict(field)
+            for field in target.get("required_env") or ()
+            if isinstance(field, dict)
+        ]
 
     @staticmethod
     def _connection_opening_phase(target) -> str:
@@ -824,7 +939,9 @@ class CLIModalMixin:
             return ""
         field = fields[index]
         target_name = state.get("target", {}).get("name", "")
-        return str(state.get("drafts", {}).get(target_name, {}).get(field.get("name"), ""))
+        return str(
+            state.get("drafts", {}).get(target_name, {}).get(field.get("name"), "")
+        )
 
     def _connection_sync_input_buffer(self) -> None:
         app = getattr(self, "_app", None)
@@ -840,7 +957,10 @@ class CLIModalMixin:
                 pass
 
         loop = getattr(app, "loop", None)
-        if loop is not None and threading.current_thread() is not threading.main_thread():
+        if (
+            loop is not None
+            and threading.current_thread() is not threading.main_thread()
+        ):
             try:
                 loop.call_soon_threadsafe(_apply)
                 return
@@ -862,7 +982,14 @@ class CLIModalMixin:
             self._capture_modal_input_snapshot()
         targets = payload.get("targets") or []
         # Open on the first app that still needs the user, not one already connected or skipped.
-        index = next((i for i, item in enumerate(targets) if item.get("state") not in {"connected", "skipped"}), 0)
+        index = next(
+            (
+                i
+                for i, item in enumerate(targets)
+                if item.get("state") not in {"connected", "skipped"}
+            ),
+            0,
+        )
         self._connection_show_target(payload, index)
         state = self._connection_state
         if state is not None and state["phase"] != "waiting":
@@ -879,16 +1006,23 @@ class CLIModalMixin:
 
         def _run() -> None:
             from hermes_cli.gateway_client import GatewayClientError
+
             try:
                 getattr(agent, call)(*args)
-            except GatewayClientError as exc:  # the gateway refused or was unreachable: say so on the card
+            except (
+                GatewayClientError
+            ) as exc:  # the gateway refused or was unreachable: say so on the card
                 current = self._connection_state
                 if current and current["payload"].get("op_id") == op_id:
-                    current["target"] = {**current["target"], "detail": str(exc) or t("cli.connect.cannot_restart")}
+                    current["target"] = {
+                        **current["target"],
+                        "detail": str(exc) or t("cli.connect.cannot_restart"),
+                    }
                     current["phase"] = "failed"
                     self._paint_now()
 
         from agent.memory_provider import spawn_context_thread
+
         spawn_context_thread(_run, name="hermes-connection-answer").start()
 
     def _connection_answer(self, *, approve: bool) -> None:
@@ -902,15 +1036,19 @@ class CLIModalMixin:
             answer["env"] = dict(state.get("drafts", {}).get(name, {}))
         state["phase"] = "waiting"
         self._paint_now()
-        self._connection_send("connection_respond", state["payload"].get("op_id"), {"targets": [answer]})
+        self._connection_send(
+            "connection_respond", state["payload"].get("op_id"), {"targets": [answer]}
+        )
 
     def _connection_retry(self) -> None:
         state = self._connection_state
         if not state:
             return
         target = state["target"]
-        if not (target.get("kind") == "connector" and target.get("state") in {"failed", "expired"}) \
-                and target.get("state") in {"pending", "failed", "expired"}:
+        if not (
+            target.get("kind") == "connector"
+            and target.get("state") in {"failed", "expired"}
+        ) and target.get("state") in {"pending", "failed", "expired"}:
             # Connect on a pending or failed install row is the same attempt with the draft's values.
             self._connection_answer(approve=True)
             return
@@ -927,7 +1065,11 @@ class CLIModalMixin:
             return
         state["phase"] = "waiting"
         self._paint_now()
-        self._connection_send("connection_respond", state["payload"].get("op_id"), {"settled_by": "continue"})
+        self._connection_send(
+            "connection_respond",
+            state["payload"].get("op_id"),
+            {"settled_by": "continue"},
+        )
 
     def _connection_open_url(self) -> None:
         state = self._connection_state
@@ -956,7 +1098,14 @@ class CLIModalMixin:
             self._connection_close()
             return
         active_name = state["target"].get("name")
-        target = next((item for item in snapshot.get("targets") or () if item.get("name") == active_name), None)
+        target = next(
+            (
+                item
+                for item in snapshot.get("targets") or ()
+                if item.get("name") == active_name
+            ),
+            None,
+        )
         if target is None:
             return
         state["payload"] = snapshot
@@ -968,24 +1117,31 @@ class CLIModalMixin:
             state["phase"] = "failed"
         elif target_state == "pending" and self._connection_fields(target):
             if state["phase"] == "form":
-                state["payload"] = snapshot  # still being filled in: keep the field and unsent input
+                state["payload"] = (
+                    snapshot  # still being filled in: keep the field and unsent input
+                )
                 return
             # The backend refused the answer because a required field is still empty: reopen the
             # form on the first one it named, over the draft the panel kept.
             missing = {field.get("name") for field in self._connection_fields(target)}
             names = [field.get("name") for field in state.get("fields") or []]
-            state["field_index"] = next((i for i, name in enumerate(names) if name in missing), 0)
+            state["field_index"] = next(
+                (i for i, name in enumerate(names) if name in missing), 0
+            )
             state["phase"] = "form"
             self._connection_sync_input_buffer()
         elif target_state == "connected" and target.get("discovery_error"):
             state["phase"] = "authorized"
         elif target_state in {"connected", "skipped"}:
             unresolved = [
-                item for item in snapshot.get("targets") or ()
+                item
+                for item in snapshot.get("targets") or ()
                 if item.get("state") not in {"connected", "skipped"}
             ]
             if unresolved:
-                self._connection_show_target(snapshot, (snapshot.get("targets") or []).index(unresolved[0]))
+                self._connection_show_target(
+                    snapshot, (snapshot.get("targets") or []).index(unresolved[0])
+                )
                 return
             state["phase"] = "connected"
         else:
@@ -1017,8 +1173,14 @@ class CLIModalMixin:
             self._connection_open_url()
         elif phase == "authorized":
             self._connection_continue()
-        elif phase in {"form", "failed"} and state.get("field_index", 0) >= len(state.get("fields") or []):
-            (self._connection_retry if state.get("selected", 0) == 0 else self._connection_cancel)()
+        elif phase in {"form", "failed"} and state.get("field_index", 0) >= len(
+            state.get("fields") or []
+        ):
+            (
+                self._connection_retry
+                if state.get("selected", 0) == 0
+                else self._connection_cancel
+            )()
 
     def _connection_field_lines(self, state, target) -> list[str]:
         return connection_field_lines(state, target)
@@ -1055,7 +1217,9 @@ class CLIModalMixin:
         elif kind == "other":
             state["selected"] = len(choices)
         elif kind == "multi":
-            checked = {choices.index(c) for c in meta.get("choices") or [] if c in choices}
+            checked = {
+                choices.index(c) for c in meta.get("choices") or [] if c in choices
+            }
             if meta.get("other_text"):
                 checked.add(len(choices))
             state["selected_indices"] = checked
@@ -1067,7 +1231,12 @@ class CLIModalMixin:
         entry = state["questions"][state["active"]]
         state["answers"][entry["qid"]] = answer
         state.setdefault("answer_meta", {})[entry["qid"]] = meta or {"kind": "choice"}
-        self._persist_prompt_summary("?", t("cli.clarify.label"), entry["question"], "" if answer is None else str(answer))
+        self._persist_prompt_summary(
+            "?",
+            t("cli.clarify.label"),
+            entry["question"],
+            "" if answer is None else str(answer),
+        )
         total = len(state["questions"])
         for offset in range(1, total + 1):
             candidate = (state["active"] + offset) % total
@@ -1102,13 +1271,16 @@ class CLIModalMixin:
             self._clarify_batch_lock(
                 state,
                 json.dumps(selected_choices, ensure_ascii=False),
-                meta={"kind": "multi", "choices": selected_choices, "other_text": ""})
+                meta={"kind": "multi", "choices": selected_choices, "other_text": ""},
+            )
             return
         if selected < len(choices):
             self._clarify_batch_lock(state, choices[selected], meta={"kind": "choice"})
             return
         self._clarify_freetext = True
-        self._clarify_prefill = meta.get("other_text") or "" if meta.get("kind") == "other" else ""
+        self._clarify_prefill = (
+            meta.get("other_text") or "" if meta.get("kind") == "other" else ""
+        )
 
     def _clarify_callback(self, questions):
         """Clarify-tool platform callback (agent thread, #18450): the batch panel (A-compact) shows
@@ -1141,13 +1313,19 @@ class CLIModalMixin:
             "choices": [],
             "selected": 0,
             "multi_select": False,
-            "selected_indices": None}
+            "selected_indices": None,
+        }
 
         def install() -> None:
             self._clarify_state = state
             self._clarify_batch_set_active(state, 0)
-            self._clarify_deadline = None if timeout <= 0 else _time.monotonic() + timeout
-        if not self._clarify_line.show(ticket, state, install):  # withdrawn at the handoff
+            self._clarify_deadline = (
+                None if timeout <= 0 else _time.monotonic() + timeout
+            )
+
+        if not self._clarify_line.show(
+            ticket, state, install
+        ):  # withdrawn at the handoff
             return {"answers": {}, "outcome": "cancelled"}
         self._ring_bell(prompt=True, context=t("cli.clarify.bell_context"))
         self._paint_now()
@@ -1159,7 +1337,9 @@ class CLIModalMixin:
             return {"answers": dict(state["answers"]), "outcome": outcome}
         partial = dict(state["answers"])
         self._clarify_teardown()
-        _cprint(f"\n{_DIM}{t('cli.clarify.timed_out_locked_answers', timeout=timeout)}{_RST}")
+        _cprint(
+            f"\n{_DIM}{t('cli.clarify.timed_out_locked_answers', timeout=timeout)}{_RST}"
+        )
         return {"answers": partial, "outcome": "timed_out"}
 
     def _withdraw_gateway_modal(self, method, owner=None) -> None:
@@ -1169,7 +1349,9 @@ class CLIModalMixin:
         thread asking: its clarify question may still wait behind another asker's, which stays open."""
         # Each modal's response queue is an unbounded queue.Queue: put() never blocks or raises.
         if method == "clarify" and owner is not None:
-            state = self._clarify_line.withdraw(owner)  # a question not yet showing never opens
+            state = self._clarify_line.withdraw(
+                owner
+            )  # a question not yet showing never opens
             if state is not None:
                 if self._clarify_state is state:
                     self._clarify_teardown()
@@ -1179,7 +1361,10 @@ class CLIModalMixin:
             state = self._clarify_state
             self._clarify_teardown()
             state["response_queue"].put(None)
-        elif method in ("sudo", "vault.unlock_prompt", "vault.save_login", "vault.code") and self._sudo_state:
+        elif (
+            method in ("sudo", "vault.unlock_prompt", "vault.save_login", "vault.code")
+            and self._sudo_state
+        ):
             # The vault prompts reuse the sudo panel's state and queue; "" ends them as declined.
             self._sudo_state["response_queue"].put("")
         elif method == "secret" and getattr(self, "_secret_state", None):
@@ -1211,10 +1396,15 @@ class CLIModalMixin:
             _cprint(f"\n{_DIM}  {t('cli.secret.sudo_skipped')}{_RST}")
         return result
 
-    def _approval_callback(self, command: str, description: str,
-                           *, allow_permanent: bool = True,
-                           allow_session: bool = True,
-                           smart_denied: bool = False) -> str:
+    def _approval_callback(
+        self,
+        command: str,
+        description: str,
+        *,
+        allow_permanent: bool = True,
+        allow_session: bool = True,
+        smart_denied: bool = False,
+    ) -> str:
         """Dangerous-command approval through the prompt_toolkit UI (agent thread).
 
         Choices: once / session / always / deny (see ``_approval_choices``), plus 'view' for long
@@ -1233,11 +1423,15 @@ class CLIModalMixin:
                     command,
                     allow_permanent=allow_permanent,
                     allow_session=allow_session,
-                    smart_denied=smart_denied),
+                    smart_denied=smart_denied,
+                ),
                 "selected": 0,
-                "response_queue": response_queue}
+                "response_queue": response_queue,
+            }
             self._approval_deadline = _time.monotonic() + timeout
-            self._ring_bell(prompt=True, context=t("cli.approval.bell_context"), detail=command)
+            self._ring_bell(
+                prompt=True, context=t("cli.approval.bell_context"), detail=command
+            )
             # Voice supervisor: the user may be away from the screen — say so.
             _rt_ctrl = getattr(self, "_voice_rt_ctrl", None)
             if _rt_ctrl is not None and self._voice_realtime_supervisor_active():  # ty: ignore[missing-attribute]
@@ -1251,15 +1445,25 @@ class CLIModalMixin:
             if result is _TIMED_OUT:
                 _cprint(f"\n{_DIM}  {t('cli.approval.timeout_denying')}{_RST}")
                 self._persist_prompt_summary(
-                    "⚠", t("cli.approval.label"), command, t("cli.approval.timed_out_no_response"))
+                    "⚠",
+                    t("cli.approval.label"),
+                    command,
+                    t("cli.approval.timed_out_no_response"),
+                )
                 return "timeout"
             self._persist_prompt_summary(
-                "⚠", t("cli.approval.label"), command, _approval_outcome_label(result))
+                "⚠", t("cli.approval.label"), command, _approval_outcome_label(result)
+            )
             return result
 
-    def _approval_choices(self, command: str, *, allow_permanent: bool = True,
-                          allow_session: bool = True,
-                          smart_denied: bool = False) -> list[str]:
+    def _approval_choices(
+        self,
+        command: str,
+        *,
+        allow_permanent: bool = True,
+        allow_session: bool = True,
+        smart_denied: bool = False,
+    ) -> list[str]:
         """Smart-DENY overrides and re-ask-every-time gates (allow_session=False) show only
         once/deny; ``allow_permanent=False`` for another reason hides only 'always'."""
         if smart_denied or not allow_session:
@@ -1304,9 +1508,14 @@ class CLIModalMixin:
 
         response_queue = queue.Queue()
         self._capture_modal_input_snapshot()
-        self._sudo_state = {"response_queue": response_queue, "vault_backend": display_name}
+        self._sudo_state = {
+            "response_queue": response_queue,
+            "vault_backend": display_name,
+        }
         self._sudo_deadline = _time.monotonic() + 120
-        self._ring_bell(prompt=True, context=t("cli.secret.bell_unlock", name=display_name))
+        self._ring_bell(
+            prompt=True, context=t("cli.secret.bell_unlock", name=display_name)
+        )
         self._paint_now()
 
         result = self._poll_modal_queue(response_queue, "_sudo_deadline", refresh=0)
@@ -1315,10 +1524,14 @@ class CLIModalMixin:
         self._restore_modal_input_snapshot()
         self._paint_now()
         if result is _TIMED_OUT or not result:
-            _cprint(f"\n{_DIM}  {t('cli.secret.stays_locked', name=display_name)}{_RST}")
+            _cprint(
+                f"\n{_DIM}  {t('cli.secret.stays_locked', name=display_name)}{_RST}"
+            )
             _raise_if_unanswered(result)
             return ""
-        _cprint(f"\n{_DIM}  {t('cli.secret.unlocking_for_session', name=display_name)}{_RST}")
+        _cprint(
+            f"\n{_DIM}  {t('cli.secret.unlocking_for_session', name=display_name)}{_RST}"
+        )
         return result
 
     def _vault_save_login_callback(self, origin: str, site: str):
@@ -1330,11 +1543,15 @@ class CLIModalMixin:
         for step in ("identifier", "password"):
             response_queue = queue.Queue()
             self._capture_modal_input_snapshot()
-            self._sudo_state = {"response_queue": response_queue, "vault_save": {"site": site, "origin": origin,
-                                                                                  "step": step}}
+            self._sudo_state = {
+                "response_queue": response_queue,
+                "vault_save": {"site": site, "origin": origin, "step": step},
+            }
             self._sudo_deadline = _time.monotonic() + 180
             if step == "identifier":
-                self._ring_bell(prompt=True, context=t("cli.secret.bell_save_login", site=site))
+                self._ring_bell(
+                    prompt=True, context=t("cli.secret.bell_save_login", site=site)
+                )
             self._paint_now()
             result = self._poll_modal_queue(response_queue, "_sudo_deadline", refresh=0)
             self._sudo_state = None
@@ -1356,9 +1573,14 @@ class CLIModalMixin:
 
         response_queue = queue.Queue()
         self._capture_modal_input_snapshot()
-        self._sudo_state = {"response_queue": response_queue, "vault_code": {"site": site, "hint": hint}}
+        self._sudo_state = {
+            "response_queue": response_queue,
+            "vault_code": {"site": site, "hint": hint},
+        }
         self._sudo_deadline = _time.monotonic() + 180
-        self._ring_bell(prompt=True, context=t("cli.secret.bell_verification_code", site=site))
+        self._ring_bell(
+            prompt=True, context=t("cli.secret.bell_verification_code", site=site)
+        )
         self._paint_now()
         result = self._poll_modal_queue(response_queue, "_sudo_deadline", refresh=0)
         self._sudo_state = None
@@ -1372,7 +1594,9 @@ class CLIModalMixin:
         _cprint(f"\n{_DIM}  {t('cli.secret.code_entered', site=site)}{_RST}")
         return result
 
-    def _secret_capture_callback(self, var_name: str, prompt: str, metadata=None) -> dict:
+    def _secret_capture_callback(
+        self, var_name: str, prompt: str, metadata=None
+    ) -> dict:
         self._capture_modal_input_snapshot()
         try:
             return prompt_for_secret(self, var_name, prompt, metadata)
@@ -1382,11 +1606,16 @@ class CLIModalMixin:
 
     def _capture_modal_input_snapshot(self) -> None:
         """Temporarily clear the input buffer and save the user's in-progress draft."""
-        if getattr(self, "_modal_input_snapshot", None) is not None or not getattr(self, "_app", None):
+        if getattr(self, "_modal_input_snapshot", None) is not None or not getattr(
+            self, "_app", None
+        ):
             return
         try:
             buf = self._app.current_buffer
-            self._modal_input_snapshot = {"text": buf.text, "cursor_position": buf.cursor_position}
+            self._modal_input_snapshot = {
+                "text": buf.text,
+                "cursor_position": buf.cursor_position,
+            }
             buf.reset()
         except Exception:
             self._modal_input_snapshot = None
@@ -1409,6 +1638,7 @@ class CLIModalMixin:
         thread is gone but the state dict still gates input (frozen terminal until its timeout).
         Push a safe value onto each queue (approval -> "deny", others -> cancel), nil the state,
         restore the draft; each step is wrapped so a dead queue can't block the others."""
+
         def _put(state, value) -> None:
             try:
                 state["response_queue"].put(value)

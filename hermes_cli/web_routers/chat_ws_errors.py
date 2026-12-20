@@ -27,7 +27,12 @@ CHAT_START_FAILED = "{surface} could not start: {detail} Check the server log (`
 
 def _node_missing(exc: BaseException) -> bool:
     text = str(exc)
-    return isinstance(exc, SystemExit) or "'node'" in text or "'npm'" in text or "Node.js" in text
+    return (
+        isinstance(exc, SystemExit)
+        or "'node'" in text
+        or "'npm'" in text
+        or "Node.js" in text
+    )
 
 
 def chat_start_failure_message(exc: BaseException, *, surface: str = "Chat") -> str:
@@ -35,10 +40,14 @@ def chat_start_failure_message(exc: BaseException, *, surface: str = "Chat") -> 
     if isinstance(exc, RegistryFull):
         return CHAT_TOO_MANY_TERMINALS.format(surface=surface)
     if isinstance(exc, HTTPException):
-        return CHAT_PROFILE_UNKNOWN.format(surface=surface, detail=_sentence(str(exc.detail)))
+        return CHAT_PROFILE_UNKNOWN.format(
+            surface=surface, detail=_sentence(str(exc.detail))
+        )
     if _node_missing(exc):
         return CHAT_NEEDS_NODE.format(surface=surface)
-    return CHAT_START_FAILED.format(surface=surface, detail=_sentence(str(exc) or type(exc).__name__))
+    return CHAT_START_FAILED.format(
+        surface=surface, detail=_sentence(str(exc) or type(exc).__name__)
+    )
 
 
 def _sentence(text: str) -> str:

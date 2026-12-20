@@ -33,23 +33,40 @@ from typing import Callable, Optional
 logger = logging.getLogger(__name__)
 
 _attempted: set[tuple[str, str]] = set()
-_attempt_claim = threading.Lock()  # check-and-add on _attempted: parallel starts in one process claim once
+_attempt_claim = (
+    threading.Lock()
+)  # check-and-add on _attempted: parallel starts in one process claim once
 # When a start last found the installer lock held, by home and provider: a later start in this process
 # retries after BUSY_RETRY_SECONDS without the long wait, so a long-held lock costs one wait per process
 # and at most a one-second try per interval, not a wait per gateway message.
-_lock_busy: dict[tuple[str, str], tuple[float, bool, str]] = {}  # -> (when, a watched start was told, the line)
+_lock_busy: dict[
+    tuple[str, str], tuple[float, bool, str]
+] = {}  # -> (when, a watched start was told, the line)
 BUSY_RETRY_SECONDS = 60.0
 
 # Providers that shipped bundled in core. Unattended consent covers only these: their users already
 # accepted the deps when they picked the built-in. Any other catalog plugin named in memory.provider
 # (a synced config, a cloned profile) still needs an explicit install.
-_LEFT_CORE = frozenset({"hindsight", "honcho", "mem0", "supermemory", "openviking", "retaindb", "byterover", "holographic"})
+_LEFT_CORE = frozenset(
+    {
+        "hindsight",
+        "honcho",
+        "mem0",
+        "supermemory",
+        "openviking",
+        "retaindb",
+        "byterover",
+        "holographic",
+    }
+)
 
 # Providers that left core for the Hermes Labs repo rather than a maintained home: the one install
 # that moves a home onto the plugin also says, once, that nobody supports it any more.
 _LABS_NOTICES = {
-    name: (f" {label} is now a Hermes Labs plugin: built by Nous Research, not supported, and likely not "
-           f"maintained going forward. Fixes from the community are welcome.")
+    name: (
+        f" {label} is now a Hermes Labs plugin: built by Nous Research, not supported, and likely not "
+        f"maintained going forward. Fixes from the community are welcome."
+    )
     for name, label in (("byterover", "ByteRover"), ("retaindb", "RetainDB"))
 }
 
@@ -90,7 +107,9 @@ def _failed_recently(home: Path, plugin: str) -> bool:
     except OSError:
         return False
     failures = min(_failure_count(stamp), 32)
-    return age < min(STARTUP_RETRY_SECONDS * 2 ** (failures - 1), STARTUP_RETRY_MAX_SECONDS)
+    return age < min(
+        STARTUP_RETRY_SECONDS * 2 ** (failures - 1), STARTUP_RETRY_MAX_SECONDS
+    )
 
 
 def _note_success(home: Path, plugin: str) -> None:
@@ -116,36 +135,61 @@ def _plugin_choice(home: Path, *, scan: bool = False):
     from plugins.plugin_loader import PluginChoice
     from hermes_cli.managed_scope import is_key_managed, load_managed_config
     from pm.plugins_state import read_home_selection
+
     # The active home (agent start) keeps the scope it already has; any other (the update scan) gets its
     # own files only: no vault or helper is asked for secrets just to learn there is nothing to migrate.
     bound = hermes_home_key(get_hermes_home()) == hermes_home_key(home)
     unresolved = scan or not bound  # a reference may name a value this read cannot see
     try:
-        with nullcontext() if bound else bind_profile_scope(home, hydrate_secrets=False):
+        with (
+            nullcontext() if bound else bind_profile_scope(home, hydrate_secrets=False)
+        ):
             config = read_yaml_layers(home)
         user = read_home_selection(home) if unresolved else None
 
-        def winning(section: str, key: str):  # the value before expansion: a managed pin, else the user's own
-            layer = load_managed_config() if is_key_managed(f"{section}.{key}") else user
+        def winning(
+            section: str, key: str
+        ):  # the value before expansion: a managed pin, else the user's own
+            layer = (
+                load_managed_config() if is_key_managed(f"{section}.{key}") else user
+            )
             return ((layer or {}).get(section) or {}).get(key)
 
         raw = str(winning("memory", "provider") or "") if unresolved else ""
         raw_disabled = winning("plugins", "disabled") if unresolved else None
     except Exception:  # health: allow BLE001 -- malformed config.yaml: the loader turns nothing on from it either
-        logger.debug("memory provider migration: unreadable config for %s", home, exc_info=True)
+        logger.debug(
+            "memory provider migration: unreadable config for %s", home, exc_info=True
+        )
         return PluginChoice()
-    memory, plugins = (config.get(key) if isinstance(config.get(key), dict) else {} for key in ("memory", "plugins"))
+    memory, plugins = (
+        config.get(key) if isinstance(config.get(key), dict) else {}
+        for key in ("memory", "plugins")
+    )
     selected = memory.get("provider")
-    if "${" in raw or (isinstance(raw_disabled, list) and any("${" in str(v) for v in raw_disabled)):
+    if "${" in raw or (
+        isinstance(raw_disabled, list) and any("${" in str(v) for v in raw_disabled)
+    ):
         # A reference may resolve through a secret source this scan does not load: which provider the agent
         # uses, or whether it is turned off, is unknown here, so its own start (full scope) migrates it,
         # never a guess from the scan.
-        logger.info("memory provider migration: %s selects memory.provider %r (plugins.disabled %r); left to "
-                    "its agent start", home, raw, raw_disabled)
+        logger.info(
+            "memory provider migration: %s selects memory.provider %r (plugins.disabled %r); left to "
+            "its agent start",
+            home,
+            raw,
+            raw_disabled,
+        )
         selected = ""
-    enabled, disabled = (frozenset(v for v in plugins.get(key) if isinstance(v, str))
-                         if isinstance(plugins.get(key), list) else frozenset() for key in ("enabled", "disabled"))
-    return PluginChoice(selected.strip() if isinstance(selected, str) else "", enabled, disabled)
+    enabled, disabled = (
+        frozenset(v for v in plugins.get(key) if isinstance(v, str))
+        if isinstance(plugins.get(key), list)
+        else frozenset()
+        for key in ("enabled", "disabled")
+    )
+    return PluginChoice(
+        selected.strip() if isinstance(selected, str) else "", enabled, disabled
+    )
 
 
 def _still_wanted(name: str, home: Path, *, scan: bool = False) -> bool:
@@ -158,12 +202,17 @@ def _still_wanted(name: str, home: Path, *, scan: bool = False) -> bool:
 
 class _Outcome(enum.Enum):
     """What one install attempt left in the home."""
-    PRESENT = "present"          # installed now, or by another Hermes process meanwhile
-    FAILED = "failed"            # the install ran and failed (reported, stamped)
-    BUSY = "busy"                # the installer lock was not had: nothing ran (reported, never stamped)
-    NOT_WANTED = "not_wanted"    # the user changed the selection or disabled it meanwhile: nothing owed
-    REFUSED = "refused"          # security.allow_lazy_installs was turned off meanwhile: nothing ran (reported)
-    BACKED_OFF = "backed_off"    # an install failed while this start waited: not run again
+
+    PRESENT = "present"  # installed now, or by another Hermes process meanwhile
+    FAILED = "failed"  # the install ran and failed (reported, stamped)
+    BUSY = (
+        "busy"  # the installer lock was not had: nothing ran (reported, never stamped)
+    )
+    NOT_WANTED = "not_wanted"  # the user changed the selection or disabled it meanwhile: nothing owed
+    REFUSED = "refused"  # security.allow_lazy_installs was turned off meanwhile: nothing ran (reported)
+    BACKED_OFF = (
+        "backed_off"  # an install failed while this start waited: not run again
+    )
 
 
 def provider_present(name: str, home: Path) -> bool:
@@ -172,6 +221,7 @@ def provider_present(name: str, home: Path) -> bool:
     hook walks several profile homes from one process."""
     from plugins.memory import find_provider_dir
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
     token = set_hermes_home_override(home)
     try:
         return find_provider_dir(name) is not None
@@ -182,6 +232,7 @@ def provider_present(name: str, home: Path) -> bool:
 def catalog_source(name: str) -> Optional[str]:
     """The catalog entry that ships provider *name*, or None when the catalog has no such plugin."""
     from hermes_cli.plugin_catalog import get_live_catalog_entry
+
     entry = get_live_catalog_entry(name)
     return entry.name if entry is not None else None
 
@@ -196,31 +247,42 @@ def catalog_install_hint(name: str, *, category: Optional[str] = None) -> Option
     offline and on error paths."""
     try:
         from hermes_cli.plugin_catalog import get_catalog_entry
+
         entry = get_catalog_entry(name) if name else None
     except Exception:
         return None
     if entry is None or (category is not None and entry.category != category):
         return None
     from hermes_constants import get_hermes_home
+
     return _install_command(name, get_hermes_home())
 
 
-def _pending_provider(home: Path, *, say: Callable[[str], None], scan: bool = False) -> Optional[str]:
+def _pending_provider(
+    home: Path, *, say: Callable[[str], None], scan: bool = False
+) -> Optional[str]:
     """The provider *home* needs from the catalog, or None (nothing to do, or a catalog miss already
     reported through *say*). Read-only."""
-    choice = _plugin_choice(home, scan=scan)  # one read: the provider and the off switch agree
+    choice = _plugin_choice(
+        home, scan=scan
+    )  # one read: the provider and the off switch agree
     name = choice.selected
     from agent.memory_provider import is_core_memory_provider
+
     if is_core_memory_provider(name) or provider_present(name, home):
         return None
     if name in choice.disabled:
-        say(f"  ⚠ Memory provider '{name}' is turned off: plugins.disabled lists it, so Hermes did not install "
+        say(
+            f"  ⚠ Memory provider '{name}' is turned off: plugins.disabled lists it, so Hermes did not install "
             f"its plugin and external memory is off (built-in memory still works). To use it, run "
-            f"`{_install_command(name, home)}`." + _LABS_NOTICES.get(name, ""))
+            f"`{_install_command(name, home)}`." + _LABS_NOTICES.get(name, "")
+        )
         return None
     if catalog_source(name) is None:
-        say(f"  ⚠ Memory provider '{name}' is configured but not installed and not in the plugin catalog. "
-            f"Install it with `{_profile_command('plugins install <source>', home)}` or change memory.provider.")
+        say(
+            f"  ⚠ Memory provider '{name}' is configured but not installed and not in the plugin catalog. "
+            f"Install it with `{_profile_command('plugins install <source>', home)}` or change memory.provider."
+        )
         return None
     return name
 
@@ -235,6 +297,7 @@ def _profile_command(command: str, home: Path) -> str:
     home of the agent (Desktop, gateway, ``hermes -p``) that printed it."""
     from hermes_cli.profiles import get_active_profile
     from hermes_constants import profile_name_for_home
+
     profile = profile_name_for_home(home)
     if profile is None or (profile == "default" and get_active_profile() == "default"):
         return f"hermes {command}"
@@ -247,16 +310,31 @@ def kept_off_sentence(name: str, home: Path) -> str:
     the enable vetoes every alias, a core-era key (``platforms/weixin``) included, which the enable purges."""
     from hermes_cli.plugins_cmd import _plugin_aliases
     from pm.plugins_state import read_home_selection
-    disabled = ((read_home_selection(home) or {}).get("plugins") or {}).get("disabled") or ()
-    listed = next((str(n) for n in disabled if str(n) in _plugin_aliases(name, entries=[])), name)
-    enable = _install_command(name, home).replace(" plugins install ", " plugins enable ")
+
+    disabled = ((read_home_selection(home) or {}).get("plugins") or {}).get(
+        "disabled"
+    ) or ()
+    listed = next(
+        (str(n) for n in disabled if str(n) in _plugin_aliases(name, entries=[])), name
+    )
+    enable = _install_command(name, home).replace(
+        " plugins install ", " plugins enable "
+    )
     return f"plugins.disabled lists '{listed}', so it is installed but off: run `{enable}` to turn it on."
 
 
-def _install_pending(home: Path, name: str, *, install: Callable[[str], dict],
-                     say: Callable[[str], None], wait: float = 900.0, backoff: bool = False,
-                     gated: bool = False, aside: Optional[Callable[[str], None]] = None,
-                     scan: bool = False) -> _Outcome:
+def _install_pending(
+    home: Path,
+    name: str,
+    *,
+    install: Callable[[str], dict],
+    say: Callable[[str], None],
+    wait: float = 900.0,
+    backoff: bool = False,
+    gated: bool = False,
+    aside: Optional[Callable[[str], None]] = None,
+    scan: bool = False,
+) -> _Outcome:
     """Install *name* into *home* under the installer lock every unattended plugin installer holds
     (:func:`default_plugins.installer_lock`). The home is read again under the lock: another Hermes
     process may have placed the provider while this one waited (nothing reported: that one reports its
@@ -267,15 +345,23 @@ def _install_pending(home: Path, name: str, *, install: Callable[[str], dict],
     the install's own outcome; *aside* (default *say*) the lines for an install that did not run (a busy
     lock, the backoff), which an unattended start only logs."""
     from hermes_cli.default_plugins import installer_lock
+
     aside = aside or say
     try:
         with installer_lock(wait):
             if provider_present(name, home):
-                logger.info("memory provider '%s' was installed for %s by another Hermes process meanwhile", name, home)
+                logger.info(
+                    "memory provider '%s' was installed for %s by another Hermes process meanwhile",
+                    name,
+                    home,
+                )
                 return _Outcome.PRESENT
             if not _still_wanted(name, home, scan=scan):
-                logger.info("memory provider '%s' is no longer selected (or is disabled) for %s; not installing it",
-                            name, home)
+                logger.info(
+                    "memory provider '%s' is no longer selected (or is disabled) for %s; not installing it",
+                    name,
+                    home,
+                )
                 return _Outcome.NOT_WANTED
             if gated and not _home_allows_lazy_installs(home):
                 aside(_lazy_installs_off_line(name, home))
@@ -283,42 +369,64 @@ def _install_pending(home: Path, name: str, *, install: Callable[[str], dict],
             if backoff and _failed_recently(home, name):
                 aside(_failed_recently_line(name, home))
                 return _Outcome.BACKED_OFF
-            return _Outcome.PRESENT if _install_locked(home, name, install=install, say=say) else _Outcome.FAILED
+            return (
+                _Outcome.PRESENT
+                if _install_locked(home, name, install=install, say=say)
+                else _Outcome.FAILED
+            )
     except TimeoutError:  # nothing was tried, so no failure is stamped
         aside(_busy_line(name, home))
         return _Outcome.BUSY
     except OSError as exc:  # the lock file cannot be opened or locked: report it, never end the update loop
-        aside(f"  ⚠ Memory provider '{name}': the plugin installer lock could not be taken ({exc}), so its "
-              f"plugin was not installed. Run `{_install_command(name, home)}`." + _LABS_NOTICES.get(name, ""))
+        aside(
+            f"  ⚠ Memory provider '{name}': the plugin installer lock could not be taken ({exc}), so its "
+            f"plugin was not installed. Run `{_install_command(name, home)}`."
+            + _LABS_NOTICES.get(name, "")
+        )
         return _Outcome.BUSY
 
 
-def _install_locked(home: Path, name: str, *, install: Callable[[str], dict],
-                    say: Callable[[str], None]) -> bool:
+def _install_locked(
+    home: Path, name: str, *, install: Callable[[str], dict], say: Callable[[str], None]
+) -> bool:
     try:
         result = install(name)
     except Exception as exc:  # health: allow BLE001 -- network, uv, kill list: reported to the user, never raised
         result = {"ok": False, "error": str(exc)}
     if result.get("kept_disabled"):
-        say(f"  ⚠ Memory provider '{name}' moved out of core — installed its plugin from the catalog, but "
-            f"{kept_off_sentence(name, home)}")
+        say(
+            f"  ⚠ Memory provider '{name}' moved out of core — installed its plugin from the catalog, but "
+            f"{kept_off_sentence(name, home)}"
+        )
         return True
     if result.get("ok"):
         _note_success(home, name)
-        say(f"  ✓ Memory provider '{name}' moved out of core — installed its plugin from the catalog "
+        say(
+            f"  ✓ Memory provider '{name}' moved out of core — installed its plugin from the catalog "
             f"(memory.provider and your stored memories are unchanged; check its settings with "
-            f"`{_profile_command('memory status', home)}`)." + _LABS_NOTICES.get(name, ""))
+            f"`{_profile_command('memory status', home)}`)."
+            + _LABS_NOTICES.get(name, "")
+        )
         return True
-    if not result.get("raced"):  # an enable that only lost to other selection writers waits out no backoff
+    if not result.get(
+        "raced"
+    ):  # an enable that only lost to other selection writers waits out no backoff
         _note_failure(home, name)
     error = str(result.get("error") or "unknown error").rstrip(". ")
-    say(f"  ⚠ Memory provider '{name}' moved out of core and could not be installed automatically: "
-        f"{error}. Run `{_install_command(name, home)}`." + _LABS_NOTICES.get(name, ""))
+    say(
+        f"  ⚠ Memory provider '{name}' moved out of core and could not be installed automatically: "
+        f"{error}. Run `{_install_command(name, home)}`." + _LABS_NOTICES.get(name, "")
+    )
     return False
 
 
-def migrate_home(home: Path, *, install: Callable[[str], dict], say: Callable[[str], None] = print,
-                 wait: float = 900.0) -> Optional[str]:
+def migrate_home(
+    home: Path,
+    *,
+    install: Callable[[str], dict],
+    say: Callable[[str], None] = print,
+    wait: float = 900.0,
+) -> Optional[str]:
     """Install the configured provider's catalog plugin into *home* when the provider is gone.
 
     Returns the installed plugin name, or None when nothing needed doing or the install could not
@@ -328,11 +436,21 @@ def migrate_home(home: Path, *, install: Callable[[str], dict], say: Callable[[s
     name = _pending_provider(home, say=say)
     if name is None:
         return None
-    return name if _install_pending(home, name, install=install, say=say, wait=wait) is _Outcome.PRESENT else None
+    return (
+        name
+        if _install_pending(home, name, install=install, say=say, wait=wait)
+        is _Outcome.PRESENT
+        else None
+    )
 
 
 def _interactive() -> bool:
-    return sys.stdin is not None and sys.stdout is not None and sys.stdin.isatty() and sys.stdout.isatty()
+    return (
+        sys.stdin is not None
+        and sys.stdout is not None
+        and sys.stdin.isatty()
+        and sys.stdout.isatty()
+    )
 
 
 def _unattended_consent() -> bool:
@@ -348,6 +466,7 @@ def _unattended_consent() -> bool:
 
 def _home_consent(home: Path) -> bool:
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
     token = set_hermes_home_override(home)
     try:
         return _unattended_consent()
@@ -358,6 +477,7 @@ def _home_consent(home: Path) -> bool:
 def _home_allows_lazy_installs(home: Path) -> bool:
     from agent.runtime_scope import bind_profile_scope
     from pm.install import lazy_installs_allowed
+
     with bind_profile_scope(home, hydrate_secrets=False):
         return lazy_installs_allowed()
 
@@ -369,37 +489,59 @@ def _update_may_install(home: Path, name: str, *, say: Callable[[str], None]) ->
     declares no dependencies (ByteRover) is placed and enabled whatever it says, so without this a
     stale ``memory.provider`` alone would fetch and activate code."""
     if name not in _LEFT_CORE:
-        say(f"  ⚠ Memory provider '{name}' is configured but not installed. It never shipped with Hermes, so "
-            f"`hermes update` does not install it: run `{_install_command(name, home)}`.")
+        say(
+            f"  ⚠ Memory provider '{name}' is configured but not installed. It never shipped with Hermes, so "
+            f"`hermes update` does not install it: run `{_install_command(name, home)}`."
+        )
         return False
     if not _interactive() and not _home_allows_lazy_installs(home):
-        say(f"  ⚠ Memory provider '{name}' moved out of core and is not installed. security.allow_lazy_installs "
+        say(
+            f"  ⚠ Memory provider '{name}' moved out of core and is not installed. security.allow_lazy_installs "
             f"is off, so `hermes update` did not fetch it: run `{_install_command(name, home)}`."
-            + _LABS_NOTICES.get(name, ""))
+            + _LABS_NOTICES.get(name, "")
+        )
         return False
     return True
 
 
-def _install_into(home: Path, *, consent: Optional[bool] = None) -> Callable[[str], dict]:
+def _install_into(
+    home: Path, *, consent: Optional[bool] = None
+) -> Callable[[str], dict]:
     """The unattended install into *home*: a ``plugins.disabled`` entry naming the plugin when its enable
     runs keeps it off (``kept_disabled``), never lifted."""
+
     def _install(name: str) -> dict:
-        from hermes_cli.observability.shared_metrics.install_origin import install_origin
+        from hermes_cli.observability.shared_metrics.install_origin import (
+            install_origin,
+        )
         from hermes_cli.plugins_cmd import dashboard_install_plugin
-        from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+        from hermes_constants import (
+            reset_hermes_home_override,
+            set_hermes_home_override,
+        )
+
         token = set_hermes_home_override(home)
         try:
             with install_origin("migration"):
-                return dashboard_install_plugin("", force=False, enable=True, catalog_name=name, unattended=True,
-                                                assume_deps_consent=(name in _LEFT_CORE and _unattended_consent())
-                                                if consent is None else consent)
+                return dashboard_install_plugin(
+                    "",
+                    force=False,
+                    enable=True,
+                    catalog_name=name,
+                    unattended=True,
+                    assume_deps_consent=(name in _LEFT_CORE and _unattended_consent())
+                    if consent is None
+                    else consent,
+                )
         finally:
             reset_hermes_home_override(token)
+
     return _install
 
 
 def _home_label(home: Path) -> str:
     from hermes_constants import profile_name_for_home
+
     profile = profile_name_for_home(home)
     return f"profile '{profile}'" if profile else str(home)
 
@@ -438,42 +580,67 @@ def migrate_all_homes(*, say: Callable[[str], None] = print) -> list[str]:
     try:
         for (name, _consent), homes in pending.items():
             if len(homes) > 1 and _interactive():
-                say(f"  Memory provider '{name}' is configured in {len(homes)} profiles "
+                say(
+                    f"  Memory provider '{name}' is configured in {len(homes)} profiles "
                     f"({', '.join(_home_label(h) for h in homes)}); your answers to its dependency "
-                    f"questions apply to all of them.")
+                    f"questions apply to all of them."
+                )
             with shared_dependency_answers():
                 for index, home in enumerate(homes):
-                    outcome = _install_pending(home, name, install=_install_into(home), say=labelled(home),
-                                               gated=not _interactive(), scan=True)
+                    outcome = _install_pending(
+                        home,
+                        name,
+                        install=_install_into(home),
+                        say=labelled(home),
+                        gated=not _interactive(),
+                        scan=True,
+                    )
                     if outcome is _Outcome.PRESENT:
                         installed.append(name)
-                    if outcome in (_Outcome.PRESENT, _Outcome.NOT_WANTED, _Outcome.REFUSED):  # this home's own answer
+                    if outcome in (
+                        _Outcome.PRESENT,
+                        _Outcome.NOT_WANTED,
+                        _Outcome.REFUSED,
+                    ):  # this home's own answer
                         continue
-                    rest = homes[index + 1:]
+                    rest = homes[index + 1 :]
                     if rest:
-                        say(f"  ⚠ Memory provider '{name}' was not installed for "
+                        say(
+                            f"  ⚠ Memory provider '{name}' was not installed for "
                             f"{', '.join(_home_label(h) for h in rest)} either. Run "
-                            + ", ".join(f"`{_install_command(name, h)}`" for h in rest) + ".")
+                            + ", ".join(f"`{_install_command(name, h)}`" for h in rest)
+                            + "."
+                        )
                     break
     except KeyboardInterrupt:
-        say("  ⚠ Memory provider migration cancelled. Profiles already migrated keep their plugin; "
-            "run `hermes plugins install <name>` (with `-p <profile>`) for the rest.")
+        say(
+            "  ⚠ Memory provider migration cancelled. Profiles already migrated keep their plugin; "
+            "run `hermes plugins install <name>` (with `-p <profile>`) for the rest."
+        )
     return installed
 
 
 def _lazy_installs_off_line(name: str, home: Path) -> str:
-    return (f"  ⚠ Memory provider '{name}' is not installed: security.allow_lazy_installs is off, so Hermes did "
-            f"not fetch it. Run `{_install_command(name, home)}`." + _LABS_NOTICES.get(name, ""))
+    return (
+        f"  ⚠ Memory provider '{name}' is not installed: security.allow_lazy_installs is off, so Hermes did "
+        f"not fetch it. Run `{_install_command(name, home)}`."
+        + _LABS_NOTICES.get(name, "")
+    )
 
 
 def _busy_line(name: str, home: Path) -> str:
-    return (f"  ⚠ Memory provider '{name}': another Hermes process is still installing plugins, so its "
-            f"plugin was not installed now. Run `{_install_command(name, home)}`." + _LABS_NOTICES.get(name, ""))
+    return (
+        f"  ⚠ Memory provider '{name}': another Hermes process is still installing plugins, so its "
+        f"plugin was not installed now. Run `{_install_command(name, home)}`."
+        + _LABS_NOTICES.get(name, "")
+    )
 
 
 def _failed_recently_line(name: str, home: Path) -> str:
-    return (f"⚠ Memory provider '{name}' is not installed, so external memory is off for this session. "
-            f"Its automatic install failed recently: run `{_install_command(name, home)}`.")
+    return (
+        f"⚠ Memory provider '{name}' is not installed, so external memory is off for this session. "
+        f"Its automatic install failed recently: run `{_install_command(name, home)}`."
+    )
 
 
 def _claim_attempt(key: tuple[str, str]) -> bool:
@@ -485,7 +652,9 @@ def _claim_attempt(key: tuple[str, str]) -> bool:
         return True
 
 
-def recover_at_startup(name: str, *, say: Optional[Callable[[str], None]] = None) -> bool:
+def recover_at_startup(
+    name: str, *, say: Optional[Callable[[str], None]] = None
+) -> bool:
     """Agent-init hook for a configured provider that resolved nowhere. One attempt per process per
     home and name; honours ``security.allow_lazy_installs`` because it installs code. True when installed.
 
@@ -513,10 +682,13 @@ def recover_at_startup(name: str, *, say: Optional[Callable[[str], None]] = None
                 logger.debug("Memory migration notification failed", exc_info=True)
 
     from pm.install import lazy_installs_allowed
+
     if not lazy_installs_allowed():
-        report(f"⚠ Memory provider '{name}' is not installed, so external memory is off for this session. "
-               f"security.allow_lazy_installs is off, so Hermes did not fetch it: "
-               f"run `{_install_command(name, home)}`." + _LABS_NOTICES.get(name, ""))
+        report(
+            f"⚠ Memory provider '{name}' is not installed, so external memory is off for this session. "
+            f"security.allow_lazy_installs is off, so Hermes did not fetch it: "
+            f"run `{_install_command(name, home)}`." + _LABS_NOTICES.get(name, "")
+        )
         return False
     # Agent init cannot answer a dependency prompt: under the CLI the prompt_toolkit input owns the
     # terminal (the question hangs the turn), elsewhere there is no terminal (the install is refused,
@@ -524,23 +696,31 @@ def recover_at_startup(name: str, *, say: Optional[Callable[[str], None]] = None
     # carries the consent its built-in had; any other one needs the user's own install.
     if name not in _LEFT_CORE:
         if _pending_provider(home, say=report) == name:
-            report(f"⚠ Memory provider '{name}' is not installed, so external memory is off for this session. "
-                   f"It never shipped with Hermes, so Hermes installs it only when you ask: "
-                   f"run `{_install_command(name, home)}`.")
+            report(
+                f"⚠ Memory provider '{name}' is not installed, so external memory is off for this session. "
+                f"It never shipped with Hermes, so Hermes installs it only when you ask: "
+                f"run `{_install_command(name, home)}`."
+            )
         return False
     if _failed_recently(home, name):
         report(_failed_recently_line(name, home))
         return False
     from hermes_cli.left_core_migration import startup_lock_wait
+
     if _pending_provider(home, say=report) != name:
         return False
     if say is None and not _claim_attempt(key):
         return False
     busy_since, told, busy_line = _lock_busy.get(key, (None, False, ""))
     if busy_since is not None and time.monotonic() - busy_since < BUSY_RETRY_SECONDS:
-        logger.info("memory provider '%s': the installer lock was unavailable %.0fs ago; retrying later", name,
-                    time.monotonic() - busy_since)
-        if say is not None and not told:  # only a cron run met the lock: the first watched start is told why
+        logger.info(
+            "memory provider '%s': the installer lock was unavailable %.0fs ago; retrying later",
+            name,
+            time.monotonic() - busy_since,
+        )
+        if (
+            say is not None and not told
+        ):  # only a cron run met the lock: the first watched start is told why
             report(busy_line.lstrip())
             _lock_busy[key] = (busy_since, True, busy_line)
         _attempted.discard(key)
@@ -554,17 +734,31 @@ def recover_at_startup(name: str, *, say: Optional[Callable[[str], None]] = None
     # Only an install's own outcome is kept for an unattended start; lines about an install that did not run
     # are logged there, and on a retry after a busy lock (whose line was given once). A retry also skips the
     # long wait.
-    outcome = _install_pending(home, name, install=_install_into(home, consent=True),
-                               say=report if say is not None else defer_startup_notice,
-                               wait=0.0 if busy_since is not None else startup_lock_wait(gateway_start=False),
-                               backoff=True, gated=True, aside=aside)
-    if outcome is _Outcome.BUSY:  # nothing ran: a later start in this process (a gateway, Desktop) tries again
+    outcome = _install_pending(
+        home,
+        name,
+        install=_install_into(home, consent=True),
+        say=report if say is not None else defer_startup_notice,
+        wait=0.0 if busy_since is not None else startup_lock_wait(gateway_start=False),
+        backoff=True,
+        gated=True,
+        aside=aside,
+    )
+    if (
+        outcome is _Outcome.BUSY
+    ):  # nothing ran: a later start in this process (a gateway, Desktop) tries again
         # Recorded (with the real reason: held, or unusable) before the claim is released, so no start
         # slips into the long wait.
         _lock_busy[key] = (time.monotonic(), told or say is not None, asides[-1])
         _attempted.discard(key)
     else:
         _lock_busy.pop(key, None)
-        if say is None and outcome in (_Outcome.NOT_WANTED, _Outcome.REFUSED, _Outcome.BACKED_OFF):
-            _attempted.discard(key)  # no install ran: a watched start in this process reports or retries it
+        if say is None and outcome in (
+            _Outcome.NOT_WANTED,
+            _Outcome.REFUSED,
+            _Outcome.BACKED_OFF,
+        ):
+            _attempted.discard(
+                key
+            )  # no install ran: a watched start in this process reports or retries it
     return outcome is _Outcome.PRESENT

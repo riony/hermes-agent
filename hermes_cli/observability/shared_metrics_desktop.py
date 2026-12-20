@@ -25,8 +25,12 @@ from typing import Any
 
 from . import shared_metrics_contract as contract
 from .shared_metrics_desktop_contract import (
-    DESKTOP_CONNECTION_KINDS, DESKTOP_CONNECTION_OUTCOMES, DESKTOP_CONNECTION_SWITCH_METRIC,
-    DESKTOP_CONNECTION_TRIGGERS, DESKTOP_CONNECTIONS_METRIC, DESKTOP_LAUNCH_MODES,
+    DESKTOP_CONNECTION_KINDS,
+    DESKTOP_CONNECTION_OUTCOMES,
+    DESKTOP_CONNECTION_SWITCH_METRIC,
+    DESKTOP_CONNECTION_TRIGGERS,
+    DESKTOP_CONNECTIONS_METRIC,
+    DESKTOP_LAUNCH_MODES,
 )
 from .shared_metrics_desktop_frames import DESKTOP_LONG_FRAMES_MARK, long_frame_rows
 from .shared_metrics_events import _emit
@@ -36,14 +40,22 @@ logger = logging.getLogger(__name__)
 # Per-day ceiling for one (kind, detail) friction pair: a toast loop or a janky session still shows
 # up as "a lot", but cannot flood the store.
 FRICTION_DAILY_CAP = 50
-ONBOARDING_LATCH_DIRNAME = "desktop_onboarding"  # an older build's per-(step, event) latch files
+ONBOARDING_LATCH_DIRNAME = (
+    "desktop_onboarding"  # an older build's per-(step, event) latch files
+)
 ONBOARDING_STATE_PREFIX = "desktop_onboarding:"
 # Room for every distinct (action, via) the renderer can send once it collapses unknown ids to `other`.
-DAILY_ACTION_ROWS_MAX = len(contract.DESKTOP_ACTION_IDS) * len(contract.DESKTOP_ACTION_VIAS)
+DAILY_ACTION_ROWS_MAX = len(contract.DESKTOP_ACTION_IDS) * len(
+    contract.DESKTOP_ACTION_VIAS
+)
 DAILY_REPORT_STATE_KEY = "desktop_daily_reported"
 LONG_FRAMES_REPORT_STATE_KEY = "desktop_long_frames_reported"
 CONNECTIONS_REPORT_STATE_KEY = "desktop_connections_reported"
-CONNECTION_SWITCH_ROWS_MAX = len(DESKTOP_CONNECTION_KINDS) * len(DESKTOP_CONNECTION_TRIGGERS) * len(DESKTOP_CONNECTION_OUTCOMES)
+CONNECTION_SWITCH_ROWS_MAX = (
+    len(DESKTOP_CONNECTION_KINDS)
+    * len(DESKTOP_CONNECTION_TRIGGERS)
+    * len(DESKTOP_CONNECTION_OUTCOMES)
+)
 # The renderer holds a finished day for at most 7 days; anything older (or in the future) is settled
 # unrecorded, which keeps the durable per-day latch bounded.
 DAILY_REPORT_WINDOW_DAYS = 8
@@ -106,14 +118,18 @@ def _store_and_resource() -> tuple[Any, dict[str, str]]:
     from .shared_metrics_install import client_os_name, detect_client_install_method
 
     return SharedMetricsStore(), contract.client_resource(
-        get_version_info().base_version, os_name=client_os_name(), architecture=platform.machine(),
+        get_version_info().base_version,
+        os_name=client_os_name(),
+        architecture=platform.machine(),
         install_method=detect_client_install_method(),
     )
 
 
 def _friction_fields(*, kind: Any, detail: Any) -> dict[str, str] | None:
     pair = friction_pair(kind, detail)
-    if pair is None or not _claim_daily(f"friction:{pair[0]}:{pair[1]}", cap=FRICTION_DAILY_CAP):
+    if pair is None or not _claim_daily(
+        f"friction:{pair[0]}:{pair[1]}", cap=FRICTION_DAILY_CAP
+    ):
         return None
     return {"detail": pair[1], "kind": pair[0]}
 
@@ -122,7 +138,13 @@ def _legacy_onboarding_latched(step: str, event: str) -> bool:
     """An older build's O_EXCL latch file for this (step, event): read only, its row already counted."""
     from hermes_constants import get_hermes_home
 
-    return (get_hermes_home() / "telemetry" / "shared_metrics" / ONBOARDING_LATCH_DIRNAME / f"{step}.{event}").exists()
+    return (
+        get_hermes_home()
+        / "telemetry"
+        / "shared_metrics"
+        / ONBOARDING_LATCH_DIRNAME
+        / f"{step}.{event}"
+    ).exists()
 
 
 def purge_onboarding_latches() -> None:
@@ -149,14 +171,19 @@ def record_desktop_onboarding(*, step: Any, event: Any) -> bool:
         if not enabled():
             return False
         step_word, event_word = _word(step), _word(event)
-        if step_word not in contract.DESKTOP_ONBOARDING_STEPS or event_word not in contract.DESKTOP_ONBOARDING_EVENTS:
+        if (
+            step_word not in contract.DESKTOP_ONBOARDING_STEPS
+            or event_word not in contract.DESKTOP_ONBOARDING_EVENTS
+        ):
             return True
         if _legacy_onboarding_latched(step_word, event_word):
             return True
         store, resource = _store_and_resource()
         store.record_once_ever(
-            f"{ONBOARDING_STATE_PREFIX}{step_word}.{event_word}", contract.DESKTOP_ONBOARDING_METRIC,
-            {"event": event_word, "step": step_word}, resource,
+            f"{ONBOARDING_STATE_PREFIX}{step_word}.{event_word}",
+            contract.DESKTOP_ONBOARDING_METRIC,
+            {"event": event_word, "step": step_word},
+            resource,
         )
         return True
     except Exception:
@@ -165,7 +192,13 @@ def record_desktop_onboarding(*, step: Any, event: Any) -> bool:
 
 
 def _count(value: Any) -> int:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else 0
+    return (
+        int(value)
+        if isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and value >= 0
+        else 0
+    )
 
 
 def action_id(action: Any) -> str:
@@ -211,58 +244,103 @@ def _dislike_fields(*, signal: Any, target: Any, setting: Any) -> dict[str, str]
         target_word = "setting"
     else:
         raw = target.strip() if isinstance(target, str) else ""
-        target_word = raw if signal_word == "rage_click" and raw in targets else _word(raw)
+        target_word = (
+            raw if signal_word == "rage_click" and raw in targets else _word(raw)
+        )
         target_word = target_word if target_word in targets else "other"
         setting_word, direction = "none", "none"
     if not _claim_daily(f"dislike:{signal_word}", cap=FRICTION_DAILY_CAP):
         return None
-    return {"direction": direction, "setting": setting_word, "signal": signal_word, "target": target_word}
+    return {
+        "direction": direction,
+        "setting": setting_word,
+        "signal": signal_word,
+        "target": target_word,
+    }
 
 
 def _mode_rows(modes: Any, bot_count: Any) -> list[tuple[str, dict[str, str]]]:
     rows: dict[str, tuple[str, dict[str, str]]] = {}
     for entry in modes if isinstance(modes, list) else []:
         mode = _word(entry.get("mode")) if isinstance(entry, dict) else ""
-        active_ms, messages = (_count(entry.get("active_ms")), _count(entry.get("messages_sent"))) if mode else (0, 0)
+        active_ms, messages = (
+            (_count(entry.get("active_ms")), _count(entry.get("messages_sent")))
+            if mode
+            else (0, 0)
+        )
         # Only modes actually used that day get a row.
-        if mode not in contract.DESKTOP_MODES or mode in rows or not (active_ms or messages):
+        if (
+            mode not in contract.DESKTOP_MODES
+            or mode in rows
+            or not (active_ms or messages)
+        ):
             continue
-        rows[mode] = (contract.DESKTOP_MODE_USE_MARK, {
-            "active_minutes_bucket": contract.desktop_active_minutes_bucket(active_ms),
-            "bot_count_bucket": contract.size_bucket(_count(bot_count)),
-            "messages_sent_bucket": contract.size_bucket(messages),
-            "mode": mode,
-        })
+        rows[mode] = (
+            contract.DESKTOP_MODE_USE_MARK,
+            {
+                "active_minutes_bucket": contract.desktop_active_minutes_bucket(
+                    active_ms
+                ),
+                "bot_count_bucket": contract.size_bucket(_count(bot_count)),
+                "messages_sent_bucket": contract.size_bucket(messages),
+                "mode": mode,
+            },
+        )
     return list(rows.values())
 
 
 def _action_rows(actions: Any) -> list[tuple[str, dict[str, str]]]:
     totals: dict[tuple[str, str], int] = {}
     for entry in (actions if isinstance(actions, list) else [])[:DAILY_ACTION_ROWS_MAX]:
-        if not isinstance(entry, dict) or _word(entry.get("via")) not in contract.DESKTOP_ACTION_VIAS:
+        if (
+            not isinstance(entry, dict)
+            or _word(entry.get("via")) not in contract.DESKTOP_ACTION_VIAS
+        ):
             continue
         key = (action_id(entry.get("action")), _word(entry.get("via")))
         totals[key] = totals.get(key, 0) + _count(entry.get("count"))
     return [
-        (contract.DESKTOP_ACTION_USE_MARK, {"action": action, "count_bucket": contract.size_bucket(count), "via": via})
-        for (action, via), count in sorted(totals.items()) if count
+        (
+            contract.DESKTOP_ACTION_USE_MARK,
+            {"action": action, "count_bucket": contract.size_bucket(count), "via": via},
+        )
+        for (action, via), count in sorted(totals.items())
+        if count
     ]
 
 
-def _frame_rows(frames: Any, visible_ms: Any, desktop_os: Any) -> list[tuple[str, dict[str, str], int]]:
+def _frame_rows(
+    frames: Any, visible_ms: Any, desktop_os: Any
+) -> list[tuple[str, dict[str, str], int]]:
     visible = contract.desktop_active_minutes_bucket(visible_ms)
-    return [(DESKTOP_LONG_FRAMES_MARK, row["dimensions"], row["amount"])
-            for row in long_frame_rows(frames, visible, desktop_os)]
+    return [
+        (DESKTOP_LONG_FRAMES_MARK, row["dimensions"], row["amount"])
+        for row in long_frame_rows(frames, visible, desktop_os)
+    ]
 
 
-def _daily_rollup(usage_day: str, oldest: str, marks: list[tuple[str, dict[str, str], int]], resource: dict[str, str]):
+def _daily_rollup(
+    usage_day: str,
+    oldest: str,
+    marks: list[tuple[str, dict[str, str], int]],
+    resource: dict[str, str],
+):
     """``update_rollup_state`` step: the usage day's rows, unless that day was already reported."""
-    def update(state: dict[str, Any] | None) -> tuple[dict[str, Any], list[tuple[str, dict, dict, str, int]]]:
-        days = [d for d in (state or {}).get("days", []) if isinstance(d, str) and d >= oldest]
+
+    def update(
+        state: dict[str, Any] | None,
+    ) -> tuple[dict[str, Any], list[tuple[str, dict, dict, str, int]]]:
+        days = [
+            d
+            for d in (state or {}).get("days", [])
+            if isinstance(d, str) and d >= oldest
+        ]
         if usage_day in days:
             return {"days": days}, []
         return {"days": sorted([*days, usage_day])}, [
-            (mark, data, resource, usage_day, amount) for mark, data, amount in marks]
+            (mark, data, resource, usage_day, amount) for mark, data, amount in marks
+        ]
+
     return update
 
 
@@ -277,12 +355,20 @@ def _record_day(state_key: str, day: Any, rows: Any) -> bool:
         if not enabled():
             return False
         today = _utc_day()
-        oldest = (date.fromisoformat(today) - timedelta(days=DAILY_REPORT_WINDOW_DAYS)).isoformat()
-        usage_day = day if isinstance(day, str) and _DAY.fullmatch(day) and oldest <= day <= today else None
+        oldest = (
+            date.fromisoformat(today) - timedelta(days=DAILY_REPORT_WINDOW_DAYS)
+        ).isoformat()
+        usage_day = (
+            day
+            if isinstance(day, str) and _DAY.fullmatch(day) and oldest <= day <= today
+            else None
+        )
         marks = rows() if usage_day else []
         if marks:
             store, resource = _store_and_resource()
-            store.update_rollup_state(state_key, _daily_rollup(usage_day, oldest, marks, resource))
+            store.update_rollup_state(
+                state_key, _daily_rollup(usage_day, oldest, marks, resource)
+            )
         return True
     except Exception:
         logger.debug("Desktop daily report not recorded", exc_info=True)
@@ -292,14 +378,26 @@ def _record_day(state_key: str, day: Any, rows: Any) -> bool:
 def record_desktop_daily(*, day: Any, modes: Any, actions: Any, bot_count: Any) -> bool:
     """One finished Desktop day, in that day's period: a mode_use row per mode used (with the bot
     count) and an action_use row per (action, via). See ``_record_day`` for the result."""
-    return _record_day(DAILY_REPORT_STATE_KEY, day, lambda: [
-        (mark, data, 1) for mark, data in _mode_rows(modes, bot_count) + _action_rows(actions)])
+    return _record_day(
+        DAILY_REPORT_STATE_KEY,
+        day,
+        lambda: [
+            (mark, data, 1)
+            for mark, data in _mode_rows(modes, bot_count) + _action_rows(actions)
+        ],
+    )
 
 
-def record_desktop_long_frames(*, day: Any, frames: Any, visible_ms: Any, desktop_os: Any = None) -> bool:
+def record_desktop_long_frames(
+    *, day: Any, frames: Any, visible_ms: Any, desktop_os: Any = None
+) -> bool:
     """One finished Desktop day's long-frame histogram (uncapped counts) with its visible time and the OS the
     window ran on, latched apart from the daily report so either can land without the other."""
-    return _record_day(LONG_FRAMES_REPORT_STATE_KEY, day, lambda: _frame_rows(frames, visible_ms, desktop_os))
+    return _record_day(
+        LONG_FRAMES_REPORT_STATE_KEY,
+        day,
+        lambda: _frame_rows(frames, visible_ms, desktop_os),
+    )
 
 
 def _mix(first: int, second: int, names: tuple[str, str]) -> str:
@@ -308,50 +406,103 @@ def _mix(first: int, second: int, names: tuple[str, str]) -> str:
     return names[0] if first else names[1] if second else "none"
 
 
-def _connection_inventory_row(inventory: Any, used_kinds: Any, used_count: Any) -> dict[str, str]:
+def _connection_inventory_row(
+    inventory: Any, used_kinds: Any, used_count: Any
+) -> dict[str, str]:
     inv = inventory if isinstance(inventory, dict) else {}
-    saved = {kind: _count(inv.get(f"saved_{kind}")) for kind in ("cloud", "remote", "ssh")}
-    used = {_word(kind) for kind in used_kinds} if isinstance(used_kinds, list) else set()
+    saved = {
+        kind: _count(inv.get(f"saved_{kind}")) for kind in ("cloud", "remote", "ssh")
+    }
+    used = (
+        {_word(kind) for kind in used_kinds} if isinstance(used_kinds, list) else set()
+    )
     primary = _word(inv.get("primary_kind"))
     launch = _word(inv.get("launch_mode")).replace("-", "_")
     return {
         # The local connection always exists and is never removable, so the total counts it.
         "saved_total_bucket": contract.size_bucket(1 + sum(saved.values())),
-        **{f"saved_{kind}_bucket": contract.size_bucket(count) for kind, count in saved.items()},
-        "distinct_backends_bucket": contract.size_bucket(_count(inv.get("distinct_backends"))),
+        **{
+            f"saved_{kind}_bucket": contract.size_bucket(count)
+            for kind, count in saved.items()
+        },
+        "distinct_backends_bucket": contract.size_bucket(
+            _count(inv.get("distinct_backends"))
+        ),
         "used_count_bucket": contract.size_bucket(_count(used_count)),
-        **{f"used_{kind}": "yes" if kind in used else "no" for kind in sorted(DESKTOP_CONNECTION_KINDS)},
+        **{
+            f"used_{kind}": "yes" if kind in used else "no"
+            for kind in sorted(DESKTOP_CONNECTION_KINDS)
+        },
         "primary_kind": primary if primary in DESKTOP_CONNECTION_KINDS else "unknown",
         "launch_mode": launch if launch in DESKTOP_LAUNCH_MODES else "unknown",
-        "remote_auth": _mix(_count(inv.get("token_auth")), _count(inv.get("oauth_auth")), ("token", "oauth")),
-        "cloud_source": _mix(_count(inv.get("cloud_synced")), _count(inv.get("cloud_manual")), ("synced", "manual")),
+        "remote_auth": _mix(
+            _count(inv.get("token_auth")),
+            _count(inv.get("oauth_auth")),
+            ("token", "oauth"),
+        ),
+        "cloud_source": _mix(
+            _count(inv.get("cloud_synced")),
+            _count(inv.get("cloud_manual")),
+            ("synced", "manual"),
+        ),
         "access_headers": "yes" if _count(inv.get("access_headers")) else "no",
     }
 
 
 def _connection_switch_rows(switches: Any) -> list[tuple[str, dict[str, str], int]]:
     totals: dict[tuple[str, str, str], int] = {}
-    for entry in (switches if isinstance(switches, list) else [])[:CONNECTION_SWITCH_ROWS_MAX]:
+    for entry in (switches if isinstance(switches, list) else [])[
+        :CONNECTION_SWITCH_ROWS_MAX
+    ]:
         if not isinstance(entry, dict):
             continue
-        kind, trigger, outcome = _word(entry.get("kind")), _word(entry.get("trigger")), _word(entry.get("outcome"))
-        if kind in DESKTOP_CONNECTION_KINDS and trigger in DESKTOP_CONNECTION_TRIGGERS and outcome in DESKTOP_CONNECTION_OUTCOMES:
-            totals[(kind, trigger, outcome)] = totals.get((kind, trigger, outcome), 0) + _count(entry.get("count"))
+        kind, trigger, outcome = (
+            _word(entry.get("kind")),
+            _word(entry.get("trigger")),
+            _word(entry.get("outcome")),
+        )
+        if (
+            kind in DESKTOP_CONNECTION_KINDS
+            and trigger in DESKTOP_CONNECTION_TRIGGERS
+            and outcome in DESKTOP_CONNECTION_OUTCOMES
+        ):
+            totals[(kind, trigger, outcome)] = totals.get(
+                (kind, trigger, outcome), 0
+            ) + _count(entry.get("count"))
     return [
-        (DESKTOP_CONNECTION_SWITCH_METRIC,
-         {"count_bucket": contract.size_bucket(count), "kind": kind, "outcome": outcome, "trigger": trigger}, 1)
-        for (kind, trigger, outcome), count in sorted(totals.items()) if count
+        (
+            DESKTOP_CONNECTION_SWITCH_METRIC,
+            {
+                "count_bucket": contract.size_bucket(count),
+                "kind": kind,
+                "outcome": outcome,
+                "trigger": trigger,
+            },
+            1,
+        )
+        for (kind, trigger, outcome), count in sorted(totals.items())
+        if count
     ]
 
 
-def record_desktop_connections(*, day: Any, inventory: Any, used_kinds: Any, used_count: Any, switches: Any) -> bool:
+def record_desktop_connections(
+    *, day: Any, inventory: Any, used_kinds: Any, used_count: Any, switches: Any
+) -> bool:
     """One finished Desktop day of machine connections: one inventory row (saved connections by type as
     of the report, the types used that day) plus a row per (type, trigger, outcome) of that day's
     connects. Counts and closed words only. See ``_record_day`` for the result."""
-    return _record_day(CONNECTIONS_REPORT_STATE_KEY, day, lambda: [
-        (DESKTOP_CONNECTIONS_METRIC, _connection_inventory_row(inventory, used_kinds, used_count), 1),
-        *_connection_switch_rows(switches),
-    ])
+    return _record_day(
+        CONNECTIONS_REPORT_STATE_KEY,
+        day,
+        lambda: [
+            (
+                DESKTOP_CONNECTIONS_METRIC,
+                _connection_inventory_row(inventory, used_kinds, used_count),
+                1,
+            ),
+            *_connection_switch_rows(switches),
+        ],
+    )
 
 
 def record_desktop_feature_use(*, area: Any) -> None:
@@ -361,7 +512,11 @@ def record_desktop_feature_use(*, area: Any) -> None:
 
         if enabled():
             store, resource = _store_and_resource()
-            store.record_counter_once_per_day(contract.DESKTOP_FEATURE_USE_METRIC, {"area": feature_area(area)}, resource)
+            store.record_counter_once_per_day(
+                contract.DESKTOP_FEATURE_USE_METRIC,
+                {"area": feature_area(area)},
+                resource,
+            )
     except Exception:
         logger.debug("Desktop feature use not recorded", exc_info=True)
 
@@ -371,4 +526,10 @@ def record_desktop_friction(*, kind: Any, detail: Any) -> None:
 
 
 def record_desktop_dislike(*, signal: Any, target: Any, setting: Any = None) -> None:
-    _emit(contract.DESKTOP_DISLIKE_MARK, _dislike_fields, signal=signal, target=target, setting=setting)
+    _emit(
+        contract.DESKTOP_DISLIKE_MARK,
+        _dislike_fields,
+        signal=signal,
+        target=target,
+        setting=setting,
+    )

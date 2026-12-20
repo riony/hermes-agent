@@ -20,9 +20,7 @@ PREVIEW_POLICY = f"{_GUEST_SOURCES}; sandbox allow-scripts; form-action 'none'"
 # Plugin `SandboxedFrame` data: HTML (the SDK's allowlist, never allow-same-origin): the
 # outer iframe's own sandbox attribute narrows this ceiling to what the plugin asked for,
 # and a nested frame can never hold a flag its parent lacks.
-GUEST_SANDBOX = (
-    "allow-downloads allow-forms allow-orientation-lock allow-pointer-lock allow-presentation allow-scripts"
-)
+GUEST_SANDBOX = "allow-downloads allow-forms allow-orientation-lock allow-pointer-lock allow-presentation allow-scripts"
 GUEST_POLICY = f"{_GUEST_SOURCES}; sandbox {GUEST_SANDBOX}; form-action *"
 
 # D3's CSV/TSV parsers need `new Function` within the opaque preview origin.
@@ -115,24 +113,35 @@ def mount_preview_assets(application: FastAPI) -> None:
 
     @application.get("/assets/webapp-preview.html", dependencies=dependencies)
     async def preview_document():
-        return HTMLResponse(PREVIEW_HTML, headers={
-            "Content-Security-Policy": PREVIEW_POLICY,
-            "Cache-Control": "no-store",
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-        })
+        return HTMLResponse(
+            PREVIEW_HTML,
+            headers={
+                "Content-Security-Policy": PREVIEW_POLICY,
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @application.get("/assets/webapp-guest.html", dependencies=dependencies)
     async def guest_document():
-        return HTMLResponse(PREVIEW_HTML, headers={
-            "Content-Security-Policy": GUEST_POLICY,
-            "Cache-Control": "no-store",
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-        })
+        return HTMLResponse(
+            PREVIEW_HTML,
+            headers={
+                "Content-Security-Policy": GUEST_POLICY,
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @application.get("/assets/webapp-preview.js", dependencies=dependencies)
     async def preview_loader():
-        return Response(PREVIEW_LOADER, media_type="text/javascript", headers={
-            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-        })
+        return Response(
+            PREVIEW_LOADER,
+            media_type="text/javascript",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )

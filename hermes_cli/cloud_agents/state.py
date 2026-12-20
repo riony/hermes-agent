@@ -26,12 +26,14 @@ SCOPE_REQUIRED = "cloud_scope_required"
 EXCHANGE_UNSUPPORTED = "exchange_unsupported"
 SCOPE_MESSAGE = "Sign in to Nous again to open machines from this account."
 #: Refusal codes that ask the user to sign in to Nous again (shared by the Webapp relay target).
-SIGN_IN_REFUSAL_CODES = frozenset({
-    SCOPE_REFUSED,
-    SCOPE_REQUIRED,
-    "portal_signin_required",
-    "org_selection_required",
-})
+SIGN_IN_REFUSAL_CODES = frozenset(
+    {
+        SCOPE_REFUSED,
+        SCOPE_REQUIRED,
+        "portal_signin_required",
+        "org_selection_required",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,9 @@ class CloudAccountStore:
         self._generations: dict[str, int] = {}
         self._mint_locks: dict[tuple[str, str], threading.Lock] = {}
         self._seq = 0
-        self._executor = ThreadPoolExecutor(max_workers=max_relist_workers, thread_name_prefix="cloud-relist")
+        self._executor = ThreadPoolExecutor(
+            max_workers=max_relist_workers, thread_name_prefix="cloud-relist"
+        )
 
     def _entry(self, account_id: str) -> _AccountRecord:
         record = self._accounts.get(account_id)
@@ -159,7 +163,10 @@ class CloudAccountStore:
             if clear_listing_scope_refusal:
                 if isinstance(record.access, ListingScopeRefused):
                     record.access = AccessReady()
-                elif isinstance(record.access, PassScopeRefused) and record.access.listing_refused:
+                elif (
+                    isinstance(record.access, PassScopeRefused)
+                    and record.access.listing_refused
+                ):
                     record.access = replace(record.access, listing_refused=False)
             return True
 
@@ -183,11 +190,16 @@ class CloudAccountStore:
                 record.access = ExchangeUnsupported()
             elif exc.code == SCOPE_REFUSED:
                 if session is not None:
-                    listing_refused = isinstance(record.access, ListingScopeRefused) or (
-                        isinstance(record.access, PassScopeRefused) and record.access.listing_refused
+                    listing_refused = isinstance(
+                        record.access, ListingScopeRefused
+                    ) or (
+                        isinstance(record.access, PassScopeRefused)
+                        and record.access.listing_refused
                     )
                     record.access = PassScopeRefused(
-                        grant=session.grant, refused_at=ts, listing_refused=listing_refused
+                        grant=session.grant,
+                        refused_at=ts,
+                        listing_refused=listing_refused,
                     )
                     record.passes.clear()
                 elif isinstance(record.access, PassScopeRefused):
@@ -208,7 +220,9 @@ class CloudAccountStore:
         acc = self.access(account_id)
         return isinstance(acc, PassScopeRefused) and acc.grant == session.grant
 
-    def capabilities(self, account_id: str, session: Session) -> tuple[bool, bool, bool]:
+    def capabilities(
+        self, account_id: str, session: Session
+    ) -> tuple[bool, bool, bool]:
         """``(can_create, can_connect, pass_refused)`` for *account_id* under *session*."""
         acc = self.access(account_id)
         if isinstance(acc, ListingScopeRefused):
@@ -227,14 +241,19 @@ class CloudAccountStore:
             if record is None:
                 return True
             acc = record.access
-            if isinstance(acc, (ListingScopeRefused, PassScopeRefused)) and now - acc.refused_at <= stale_after_s:
+            if (
+                isinstance(acc, (ListingScopeRefused, PassScopeRefused))
+                and now - acc.refused_at <= stale_after_s
+            ):
                 return False
             listed = record.listing.listed_at
             return listed is None or now - listed > stale_after_s
 
     def mint_lock(self, account_id: str, machine_id: str) -> threading.Lock:
         with self._lock:
-            return self._mint_locks.setdefault((account_id, machine_id), threading.Lock())
+            return self._mint_locks.setdefault(
+                (account_id, machine_id), threading.Lock()
+            )
 
     def get_pass(self, account_id: str, machine_id: str) -> Optional[MachinePass]:
         with self._lock:
@@ -264,7 +283,11 @@ class CloudAccountStore:
         with self._lock:
             record = self._accounts.get(account_id)
             if record is not None:
-                for slot in [k for k in record.passes if k == machine_id or k.startswith(machine_id + "#")]:
+                for slot in [
+                    k
+                    for k in record.passes
+                    if k == machine_id or k.startswith(machine_id + "#")
+                ]:
                     del record.passes[slot]
 
     def forget_account(self, account_id: str) -> None:
@@ -299,7 +322,11 @@ class CloudAccountStore:
 
     def wait_relists(self, timeout: float = 10.0) -> None:
         with self._lock:
-            futures = [r.relist_future for r in self._accounts.values() if r.relist_future is not None]
+            futures = [
+                r.relist_future
+                for r in self._accounts.values()
+                if r.relist_future is not None
+            ]
         if futures:
             concurrent.futures.wait(futures, timeout=timeout)
 

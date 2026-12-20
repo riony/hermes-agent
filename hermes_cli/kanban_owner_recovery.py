@@ -1,4 +1,5 @@
 """Read-only canonical admission fences for dispatcher reclaim paths."""
+
 import json
 from pathlib import Path
 import time
@@ -14,11 +15,12 @@ def _owner_receipt(conn, task_id):
     marker = conn.execute(
         "SELECT e.payload FROM task_events e JOIN tasks t ON t.current_run_id=e.run_id "
         "WHERE t.id=? AND e.task_id=t.id AND e.kind='owner_admitted' ORDER BY e.id DESC LIMIT 1",
-        (task_id,)).fetchone()
+        (task_id,),
+    ).fetchone()
     if marker is None:
         return None
     try:
-        receipt = json.loads(marker['payload'])
+        receipt = json.loads(marker["payload"])
     except (ValueError, TypeError):
         return {}
     return receipt if isinstance(receipt, dict) else {}
@@ -35,10 +37,12 @@ def _admission_row(receipt):
     from persistence_assembly import open_persistence_reader
 
     try:
-        session_id, request_id = receipt['session_id'], receipt['request_id']
+        session_id, request_id = receipt["session_id"], receipt["request_id"]
         if session_id is None or request_id is None:
-            return None  # a NULL identity names no row, while match() drops a None filter
-        with open_persistence_reader(Path(receipt['db'])) as owner:
+            return (
+                None  # a NULL identity names no row, while match() drops a None filter
+            )
+        with open_persistence_reader(Path(receipt["db"])) as owner:
             rows = owner.admissions.match(session_id=session_id, request_id=request_id)
     except (OSError, KeyError, TypeError, ValueError, *STORE_FAILURES):
         return None
@@ -47,7 +51,7 @@ def _admission_row(receipt):
 
 def _has_worker_pid(conn, task_id) -> bool:
     row = conn.execute("SELECT worker_pid FROM tasks WHERE id=?", (task_id,)).fetchone()
-    return row is not None and row['worker_pid'] is not None
+    return row is not None and row["worker_pid"] is not None
 
 
 def owner_reclaim_paused(conn, task_id):
@@ -57,18 +61,19 @@ def owner_reclaim_paused(conn, task_id):
         return False
     try:
         row = _admission_row(receipt)
-        if row is not None and row[0] == 'terminal':
+        if row is not None and row[0] == "terminal":
             # Interrupted still pauses the generic reclaim paths; owner_attempt_provably_over decides
             # when nothing can still be running it.
-            return row[1] == 'interrupted'
-        if row is None or row[0] in {'queued', 'unknown'}:
+            return row[1] == "interrupted"
+        if row is None or row[0] in {"queued", "unknown"}:
             return True
         if not _has_worker_pid(conn, task_id):
             # Without a submitter pid to extend or signal, release_stale_claims cannot tell a live
             # started admission from a stranded claim; hold until adopted or settled.
             return True
         from hermes_cli.process_identity import worker_birth
-        return worker_birth(psutil.Process(receipt['pid'])) != receipt['birth']
+
+        return worker_birth(psutil.Process(receipt["pid"])) != receipt["birth"]
     except (OSError, ValueError, KeyError, TypeError, psutil.Error):
         return True
 
@@ -82,9 +87,10 @@ def _latest_run_event(conn, task_id, kind):
     row = conn.execute(
         "SELECT e.payload FROM task_events e JOIN tasks t ON t.current_run_id=e.run_id "
         "WHERE t.id=? AND e.task_id=t.id AND e.kind=? ORDER BY e.id DESC LIMIT 1",
-        (task_id, kind)).fetchone()
+        (task_id, kind),
+    ).fetchone()
     try:
-        payload = json.loads(row['payload']) if row else {}
+        payload = json.loads(row["payload"]) if row else {}
     except (ValueError, TypeError):
         return {}
     return payload if isinstance(payload, dict) else {}
@@ -93,16 +99,18 @@ def _latest_run_event(conn, task_id, kind):
 def _host_local_lock(lock) -> bool:
     """True when ``lock`` was issued by this host — the only pids we can judge."""
     from hermes_cli import kanban_db as kb
+
     return bool(lock) and str(lock).startswith(kb._host_prefix())
 
 
 def bound_interpreter_gone(conn, task_id):
     """True when the owner bound an interpreter to the task's current run and it is dead."""
-    bound = _latest_run_event(conn, task_id, 'worker_bound')
+    bound = _latest_run_event(conn, task_id, "worker_bound")
     if not bound:
         return False
     from hermes_cli.kanban_db_dispatch import _worker_alive
-    return not _worker_alive(bound.get('pid'), bound.get('started_at'))
+
+    return not _worker_alive(bound.get("pid"), bound.get("started_at"))
 
 
 def _owner_process_gone(receipt) -> bool:
@@ -114,29 +122,31 @@ def _owner_process_gone(receipt) -> bool:
     recorded) and an unreadable one are never proof of death.
     """
     try:
-        pid = int(receipt['pid'])
+        pid = int(receipt["pid"])
     except (KeyError, TypeError, ValueError):
         return False
     from hermes_cli import kanban_db as kb
+
     if not kb._pid_alive(pid):
         return True  # absent, or an exited zombie still waiting to be reaped
     try:
         from hermes_cli.process_identity import worker_birth
+
         current = worker_birth(psutil.Process(pid))
     except psutil.NoSuchProcess:
         return True
     except psutil.Error:
         return False
-    birth = receipt.get('birth')
+    birth = receipt.get("birth")
     return birth is not None and current != birth
 
 
 def _run_worker_pids(conn, task_row, task_id):
     """Every worker pid recorded for the task's current run, with its spawn fingerprint."""
-    recorded = [(task_row['worker_pid'], task_row['worker_started_at'])]
-    for kind in ('spawned', 'worker_bound'):
+    recorded = [(task_row["worker_pid"], task_row["worker_started_at"])]
+    for kind in ("spawned", "worker_bound"):
         payload = _latest_run_event(conn, task_id, kind)
-        recorded.append((payload.get('pid'), payload.get('started_at')))
+        recorded.append((payload.get("pid"), payload.get("started_at")))
     return [(int(pid), fingerprint) for pid, fingerprint in recorded if pid]
 
 
@@ -168,29 +178,37 @@ def owner_attempt_provably_over(conn, task_id) -> bool:
     """
     from hermes_cli import kanban_db as kb
     from hermes_cli.kanban_db_dispatch import _worker_alive
-    if _latest_run_event(conn, task_id, 'worker_bound'):
-        return False  # a bound run is the crash sweep's to book (bound_interpreter_gone)
+
+    if _latest_run_event(conn, task_id, "worker_bound"):
+        return (
+            False  # a bound run is the crash sweep's to book (bound_interpreter_gone)
+        )
     receipt = _owner_receipt(conn, task_id)
     if receipt is None:
         return False  # no receipt: this pause did not come from an owner attempt
     row = conn.execute(
         "SELECT claim_lock, claim_expires, worker_pid, worker_started_at, last_heartbeat_at "
-        "FROM tasks WHERE id=?", (task_id,)).fetchone()
-    if row is None or not _host_local_lock(row['claim_lock']):
+        "FROM tasks WHERE id=?",
+        (task_id,),
+    ).fetchone()
+    if row is None or not _host_local_lock(row["claim_lock"]):
         return False
     pids = _run_worker_pids(conn, row, task_id)
     if any(_worker_alive(pid, fingerprint) for pid, fingerprint in pids):
         return False
     admission = _admission_row(receipt)
-    settled = admission is not None and admission[0] == 'terminal'
+    settled = admission is not None and admission[0] == "terminal"
     if settled and pids:
         return True
     now = int(time.time())
-    expires = kb._to_epoch(row['claim_expires'])
+    expires = kb._to_epoch(row["claim_expires"])
     if expires is None or expires >= now:
         return False
-    heartbeat = kb._to_epoch(row['last_heartbeat_at'])
-    if heartbeat is not None and now - heartbeat <= kb.DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS:
+    heartbeat = kb._to_epoch(row["last_heartbeat_at"])
+    if (
+        heartbeat is not None
+        and now - heartbeat <= kb.DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS
+    ):
         return False
     # A lapsed claim: a settled admission is proof; an unsettled one needs recorded pids and a dead owner.
     return settled or (bool(pids) and _owner_process_gone(receipt))
@@ -205,15 +223,15 @@ def owner_attempt_note(conn, task_id, lost=None) -> str:
     that never started.
     """
     if lost is None:
-        lost = _latest_run_event(conn, task_id, 'worker_lost')
-    reason = str(lost.get('reason') or '')
+        lost = _latest_run_event(conn, task_id, "worker_lost")
+    reason = str(lost.get("reason") or "")
     if reason:
         return f"managed worker lost: {reason[:80]}"
     receipt = _owner_receipt(conn, task_id)
     if receipt is None:
         return ""
     admission = _admission_row(receipt)
-    if admission is not None and admission[0] == 'terminal':
+    if admission is not None and admission[0] == "terminal":
         return f"owner admission settled {admission[1] or 'terminal'}"
     return ""
 
@@ -241,15 +259,19 @@ def apply_attempt_note(conn, task_id, pid, dead) -> None:
         dead.event_payload["worker_lost"] = lost
         if dead.protocol_violation:
             from hermes_cli.kanban_db_dispatch import _PROTOCOL_VIOLATION_ERROR
+
             dead.protocol_violation = False
             dead.event_payload.pop("protocol_violation", None)
             dead.event_payload["exit_kind"] = dead.kind
             dead.event_kind = "crashed"
             # Keep the worker's last output that _classify_dead_worker appended.
-            dead.error_text = (f"pid {pid} exited cleanly after its managed worker was lost."
-                               + dead.error_text.removeprefix(_PROTOCOL_VIOLATION_ERROR))
+            dead.error_text = (
+                f"pid {pid} exited cleanly after its managed worker was lost."
+                + dead.error_text.removeprefix(_PROTOCOL_VIOLATION_ERROR)
+            )
     # Before the worker's own output: the stored error is capped, and the output may be long.
     from hermes_cli.kanban_db_dispatch import WORKER_OUTPUT_SEP
+
     head, sep, output = dead.error_text.partition(WORKER_OUTPUT_SEP)
     dead.error_text = f"{head} [{note}]{sep}{output}"
 
@@ -294,16 +316,26 @@ def managed_run_exit_code(conn, task_id, worker_pid, claim_lock):
     the dispatcher's own worker, or the owner-side interpreter ``worker_bound`` recorded under
     that claim — ``session_kanban._record_worker_result`` writes the interpreter's pid, never the
     spawned submitter's ``tasks.worker_pid``."""
+
     def latest(kind):
         row = conn.execute(
             "SELECT e.payload FROM task_events e JOIN tasks t ON t.current_run_id=e.run_id "
-            "WHERE t.id=? AND e.task_id=t.id AND e.kind=? ORDER BY e.id DESC LIMIT 1", (task_id, kind)).fetchone()
+            "WHERE t.id=? AND e.task_id=t.id AND e.kind=? ORDER BY e.id DESC LIMIT 1",
+            (task_id, kind),
+        ).fetchone()
         try:
-            payload = json.loads(row['payload']) if row else {}
+            payload = json.loads(row["payload"]) if row else {}
         except ValueError:
             return {}
         return payload if isinstance(payload, dict) else {}
 
-    result, bound = latest('worker_result'), latest('worker_bound')
-    pids = {worker_pid, *([bound.get('pid')] if bound.get('claim_lock') == claim_lock else [])}
-    return result.get('exit_code') if result.get('claim_lock') == claim_lock and result.get('pid') in pids else None
+    result, bound = latest("worker_result"), latest("worker_bound")
+    pids = {
+        worker_pid,
+        *([bound.get("pid")] if bound.get("claim_lock") == claim_lock else []),
+    }
+    return (
+        result.get("exit_code")
+        if result.get("claim_lock") == claim_lock and result.get("pid") in pids
+        else None
+    )

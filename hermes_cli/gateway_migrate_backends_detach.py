@@ -33,12 +33,31 @@ def detached_flags(args, mode: str, home=None) -> list[str]:
     """The background run's own flags: this home's profile, the same mode, ``--yes``, and the hidden
     ``--detached-run``."""
     if mode == "restore":
-        return [*profile_args(home), "gateway", "migrate", "--backends", "--restore", "--yes", "--detached-run"]
-    flags = [*profile_args(home), "gateway", "migrate", "--backends", "--apply", "--yes", "--detached-run"]
+        return [
+            *profile_args(home),
+            "gateway",
+            "migrate",
+            "--backends",
+            "--restore",
+            "--yes",
+            "--detached-run",
+        ]
+    flags = [
+        *profile_args(home),
+        "gateway",
+        "migrate",
+        "--backends",
+        "--apply",
+        "--yes",
+        "--detached-run",
+    ]
     if getattr(args, "force_interrupt", False):
         flags.append("--force-interrupt")
     if getattr(args, "expect", None):
-        flags += ["--expect", args.expect]  # checked again by the background run, under the run lock
+        flags += [
+            "--expect",
+            args.expect,
+        ]  # checked again by the background run, under the run lock
     return flags
 
 
@@ -50,14 +69,26 @@ def detach(host, args, mode: str = "apply") -> int:
     answered in time (outcome unknown: ``--status`` tells). JSON ``outcome``: ``started``, ``busy``,
     ``refused`` or ``unconfirmed``."""
     from hermes_cli import gateway_migrate_backends_lock as run_lock
+
     log = log_path(host.home)
     token = run_lock.new_ack_token()
     as_json = bool(getattr(args, "json", False))
     try:
-        where = host.spawn_detached([*detached_flags(args, mode, host.home), "--detached-ack", token], log)
+        where = host.spawn_detached(
+            [*detached_flags(args, mode, host.home), "--detached-ack", token], log
+        )
     except RuntimeError as exc:
         if as_json:
-            print(json.dumps({"detached": False, "mode": mode, "outcome": "refused", "message": str(exc)}))
+            print(
+                json.dumps(
+                    {
+                        "detached": False,
+                        "mode": mode,
+                        "outcome": "refused",
+                        "message": str(exc),
+                    }
+                )
+            )
         else:
             print(f"✗ Not started in the background: {exc}. Nothing changed.")
         return 3
@@ -69,10 +100,22 @@ def detach(host, args, mode: str = "apply") -> int:
     status = f"{hermes_command(host.home, powershell=os.name == 'nt')} gateway migrate --backends --status"
     outcome = "started" if ack is not None else "unconfirmed"
     if as_json:
-        print(json.dumps({"detached": True, "mode": mode, **where, "confirmed": ack is not None, "outcome": outcome,
-                          "log": str(log)}))
+        print(
+            json.dumps(
+                {
+                    "detached": True,
+                    "mode": mode,
+                    **where,
+                    "confirmed": ack is not None,
+                    "outcome": outcome,
+                    "log": str(log),
+                }
+            )
+        )
     else:
-        print(f"→ Backend {what} started in the background ({', '.join(f'{k} {v}' for k, v in where.items())}).")
+        print(
+            f"→ Backend {what} started in the background ({', '.join(f'{k} {v}' for k, v in where.items())})."
+        )
         if ack is None:
             print("  It has not confirmed that it started: whether it runs is unknown.")
         print(f"  Follow it with: {status}   (log: {log})")
@@ -86,16 +129,36 @@ def _refused_path(home: Path) -> Path:
     return Path(home) / "backend_migration" / REFUSED_NAME
 
 
-def record_refusal(host, *, mode: str, reason: str, exit_code: int, old_address: str = "",
-                   new_address: str = "", manual_steps: Optional[list[str]] = None) -> None:
+def record_refusal(
+    host,
+    *,
+    mode: str,
+    reason: str,
+    exit_code: int,
+    old_address: str = "",
+    new_address: str = "",
+    manual_steps: Optional[list[str]] = None,
+) -> None:
     """Remember why a detached run refused to start (it changed nothing; no manifest was written)."""
     from utils import atomic_json_write
+
     path = _refused_path(host.home)
     path.parent.mkdir(mode=0o700, exist_ok=True)
     now = host.now()
-    atomic_json_write(path, {"mode": mode, "reason": reason, "exit_code": exit_code, "at": now, "pid": os.getpid(),
-                             "old_address": old_address, "new_address": new_address,
-                             "manual_steps": list(manual_steps or [])}, mode=0o600)
+    atomic_json_write(
+        path,
+        {
+            "mode": mode,
+            "reason": reason,
+            "exit_code": exit_code,
+            "at": now,
+            "pid": os.getpid(),
+            "old_address": old_address,
+            "new_address": new_address,
+            "manual_steps": list(manual_steps or []),
+        },
+        mode=0o600,
+    )
 
 
 def clear_refusal(home: Path) -> None:
@@ -107,7 +170,11 @@ def read_refusal(home: Path) -> Optional[dict]:
         data = json.loads(_refused_path(home).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) and isinstance(data.get("at"), (int, float)) else None
+    return (
+        data
+        if isinstance(data, dict) and isinstance(data.get("at"), (int, float))
+        else None
+    )
 
 
 def refusal_status(refusal: dict, manifest: Optional[dict]) -> Optional[dict]:
@@ -121,9 +188,16 @@ def refusal_status(refusal: dict, manifest: Optional[dict]) -> Optional[dict]:
         if last > float(refusal["at"]):
             return None
     what = "restore" if refusal.get("mode") == "restore" else "migration"
-    return {"state": "failed", "step": "preflight", "steps": [{"name": "preflight", "state": "failed"}],
-            "message": f"the background {what} did not start (exit {refusal.get('exit_code')}): "
-                       f"{refusal.get('reason')}; nothing changed",
-            "old_address": refusal.get("old_address") or "", "new_address": refusal.get("new_address") or "",
-            "started_at": float(refusal["at"]), "finished_at": float(refusal["at"]),
-            "manual_steps": list(refusal.get("manual_steps") or []), "refused": True}
+    return {
+        "state": "failed",
+        "step": "preflight",
+        "steps": [{"name": "preflight", "state": "failed"}],
+        "message": f"the background {what} did not start (exit {refusal.get('exit_code')}): "
+        f"{refusal.get('reason')}; nothing changed",
+        "old_address": refusal.get("old_address") or "",
+        "new_address": refusal.get("new_address") or "",
+        "started_at": float(refusal["at"]),
+        "finished_at": float(refusal["at"]),
+        "manual_steps": list(refusal.get("manual_steps") or []),
+        "refused": True,
+    }

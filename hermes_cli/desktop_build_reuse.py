@@ -30,10 +30,22 @@ def _stamp_drift(project_root: Path, baked: Path, env: dict) -> Optional[list[st
         return None
     try:
         result = subprocess.run(
-            [str(installed.binary), str(project_root / "scripts/build/desktop-reuse.mjs"),
-             "--source", str(project_root), "--baked", str(baked)],
-            cwd=project_root, env=env, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=60, check=True,
+            [
+                str(installed.binary),
+                str(project_root / "scripts/build/desktop-reuse.mjs"),
+                "--source",
+                str(project_root),
+                "--baked",
+                str(baked),
+            ],
+            cwd=project_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            check=True,
         )
         drift = json.loads(result.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
@@ -41,7 +53,9 @@ def _stamp_drift(project_root: Path, baked: Path, env: dict) -> Optional[list[st
     return drift if isinstance(drift, list) else None
 
 
-def packaged_desktop_reusable(desktop_dir: Path, project_root: Path, env: dict) -> Optional[str]:
+def packaged_desktop_reusable(
+    desktop_dir: Path, project_root: Path, env: dict
+) -> Optional[str]:
     """The commit the packaged app was built from, when it can stand for HEAD unchanged.
 
     Requires a current freshness receipt for the packaged bundle (inputs and output intact, not
@@ -57,7 +71,9 @@ def packaged_desktop_reusable(desktop_dir: Path, project_root: Path, env: dict) 
     baked_path = resources / "install-stamp.json"
     try:
         baked = json.loads(baked_path.read_text(encoding="utf-8-sig"))
-        prepared = json.loads((desktop_dir / "build/install-stamp.json").read_text(encoding="utf-8-sig"))
+        prepared = json.loads(
+            (desktop_dir / "build/install-stamp.json").read_text(encoding="utf-8-sig")
+        )
     except (OSError, ValueError):
         return None
     commit = baked.get("commit") if isinstance(baked, dict) else None
@@ -68,5 +84,6 @@ def packaged_desktop_reusable(desktop_dir: Path, project_root: Path, env: dict) 
     if sys.platform == "win32":
         # The build resolves HEAD and branch with PM's git (build_prepared_desktop); so must this.
         import pm
+
         env = pm.ensure("git", base_env=env).env
     return commit if _stamp_drift(project_root, baked_path, env) == [] else None

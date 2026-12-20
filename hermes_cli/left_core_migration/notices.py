@@ -11,7 +11,9 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
-def defer_startup_notice(message: str, *, log: bool = True, home: Path | None = None) -> None:
+def defer_startup_notice(
+    message: str, *, log: bool = True, home: Path | None = None
+) -> None:
     """Hand *message* to the active home's next turn someone sees (:func:`claim_kept_notices`), once.
     For boot-path work that runs before any agent exists. *log* False: the caller already logged it."""
     if log:
@@ -24,6 +26,7 @@ def keep_startup_notice(message: str, *, home: Path | None = None) -> bool:
     unwritable home or lock timeout), for a caller that records what the user has been told."""
     if home is None:
         from hermes_constants import get_hermes_home
+
         home = Path(get_hermes_home())
     return _queue_notice(Path(home), message)
 
@@ -38,10 +41,15 @@ def _notices_locked(home: Path):
     in a file a claimant already read, and a claimant never reads a half-written line."""
     import threading
     from hermes_cli.auth import _file_lock
+
     path = _notice_file(home)
     # A fresh holder: the helper's per-thread reentrancy must never skip one home's lock inside another's.
-    with _file_lock(path.with_name(f"{path.name}.lock"), threading.local(), 5.0,
-                    f"Timed out waiting for the left-core notice lock ({path})"):
+    with _file_lock(
+        path.with_name(f"{path.name}.lock"),
+        threading.local(),
+        5.0,
+        f"Timed out waiting for the left-core notice lock ({path})",
+    ):
         yield path
 
 
@@ -50,15 +58,21 @@ def _queue_notice(home: Path, message: str) -> bool:
     produced it (a CLI resolving the provider, a gateway start) often runs no agent for that home itself.
     A line already kept is not kept again: every start with ``allow_lazy_installs`` off reports the same row."""
     import json
+
     line = json.dumps(message)
     try:
         with _notices_locked(home) as path:
-            if path.exists() and line in path.read_text(encoding="utf-8-sig").splitlines():
+            if (
+                path.exists()
+                and line in path.read_text(encoding="utf-8-sig").splitlines()
+            ):
                 return True
             with open(path, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
         return True
-    except OSError as exc:  # unwritable home or lock timeout: the outcome is still logged
+    except (
+        OSError
+    ) as exc:  # unwritable home or lock timeout: the outcome is still logged
         logger.debug("left-core notice not kept for %s: %s", home, exc)
         return False
 
@@ -68,13 +82,16 @@ def _claim_notices(home: Path) -> list[str]:
     lock, so of several agents starting at once only one gets (and delivers) them. A crash before the
     removal leaves them for the next claimant rather than losing them."""
     import json
+
     if not _notice_file(home).exists():  # the common case: no lock taken
         return []
     try:
         with _notices_locked(home) as path:
             lines = path.read_text(encoding="utf-8-sig").splitlines()
             path.unlink()
-    except OSError:  # another claimant took them first, or the lock timed out (they stay kept)
+    except (
+        OSError
+    ):  # another claimant took them first, or the lock timed out (they stay kept)
         return []
     messages = []
     for line in dict.fromkeys(lines):
@@ -88,4 +105,5 @@ def _claim_notices(home: Path) -> list[str]:
 def claim_kept_notices() -> list[str]:
     """Every notice kept for the active home in any process, for a turn someone sees (exactly once)."""
     from hermes_constants import get_hermes_home
+
     return _claim_notices(Path(get_hermes_home()))

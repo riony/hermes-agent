@@ -37,11 +37,16 @@ def _truncate_token(value: Optional[str], visible: int = 6) -> str:
     return s if len(s) <= visible else f"…{s[-visible:]}"
 
 
-def _token_status(source: str, source_label: str, creds: dict[str, Any]) -> dict[str, Any]:
+def _token_status(
+    source: str, source_label: str, creds: dict[str, Any]
+) -> dict[str, Any]:
     return {
-        "logged_in": True, "source": source, "source_label": source_label,
+        "logged_in": True,
+        "source": source,
+        "source_label": source_label,
         "token_preview": _truncate_token(creds.get("accessToken")),
-        "expires_at": creds.get("expiresAt"), "has_refresh_token": bool(creds.get("refreshToken")),
+        "expires_at": creds.get("expiresAt"),
+        "has_refresh_token": bool(creds.get("refreshToken")),
     }
 
 
@@ -64,10 +69,16 @@ def _is_hermes_owned_anthropic_login(row: Any) -> bool:
     marked dead, and not expired with nothing to refresh it."""
     from agent.credential_pool import STATUS_DEAD
 
-    if not is_hermes_minted_anthropic_oauth(row) or not row.get("access_token") or row.get("last_status") == STATUS_DEAD:
+    if (
+        not is_hermes_minted_anthropic_oauth(row)
+        or not row.get("access_token")
+        or row.get("last_status") == STATUS_DEAD
+    ):
         return False
     expires_at_ms = row.get("expires_at_ms")
-    expired = isinstance(expires_at_ms, (int, float)) and expires_at_ms <= time.time() * 1000
+    expired = (
+        isinstance(expires_at_ms, (int, float)) and expires_at_ms <= time.time() * 1000
+    )
     return bool(row.get("refresh_token")) or not expired
 
 
@@ -87,7 +98,12 @@ def login_inherited_from_root(provider_id: str) -> bool:
     (``read_credential_pool`` / ``_load_provider_state``). Root owns that login's lifecycle, so a
     disconnect here must neither delete it nor write a profile copy of root's rows (a copy shadows
     every later root change)."""
-    from hermes_cli.auth import _global_auth_file_path, _load_auth_store, _load_global_auth_store, pool_is_per_profile
+    from hermes_cli.auth import (
+        _global_auth_file_path,
+        _load_auth_store,
+        _load_global_auth_store,
+        pool_is_per_profile,
+    )
 
     if _global_auth_file_path() is None:
         return False
@@ -101,7 +117,8 @@ def login_inherited_from_root(provider_id: str) -> bool:
         return isinstance(rows, list) and bool(rows)
 
     return not _holds(_load_auth_store(), pool=True) and _holds(
-        _load_global_auth_store(), pool=not pool_is_per_profile(provider_id))
+        _load_global_auth_store(), pool=not pool_is_per_profile(provider_id)
+    )
 
 
 def _anthropic_pool_status() -> Optional[dict[str, Any]]:
@@ -112,18 +129,40 @@ def _anthropic_pool_status() -> Optional[dict[str, Any]]:
     Raw read (``read_credential_pool``): no seeding or persist from a status poll."""
     from hermes_cli.auth import read_credential_pool
 
-    rows = [row for row in read_credential_pool("anthropic") if _is_hermes_owned_anthropic_login(row)]
+    rows = [
+        row
+        for row in read_credential_pool("anthropic")
+        if _is_hermes_owned_anthropic_login(row)
+    ]
     if not rows:
         return None
-    row = min(rows, key=lambda item: item.get("priority") if isinstance(item.get("priority"), int) else 0)
+    row = min(
+        rows,
+        key=lambda item: (
+            item.get("priority") if isinstance(item.get("priority"), int) else 0
+        ),
+    )
     inherited = login_inherited_from_root("anthropic")
-    label = ", ".join(part for part in (
-        str(row.get("label") or row.get("id") or "").strip(), "default profile" if inherited else "") if part)
-    return {**_token_status(
-        "credential_pool", f"Credential pool ({label})" if label else "Credential pool",
-        {"accessToken": row.get("access_token"), "refreshToken": row.get("refresh_token"),
-         "expiresAt": row.get("expires_at_ms")},
-    ), "inherited": inherited}
+    label = ", ".join(
+        part
+        for part in (
+            str(row.get("label") or row.get("id") or "").strip(),
+            "default profile" if inherited else "",
+        )
+        if part
+    )
+    return {
+        **_token_status(
+            "credential_pool",
+            f"Credential pool ({label})" if label else "Credential pool",
+            {
+                "accessToken": row.get("access_token"),
+                "refreshToken": row.get("refresh_token"),
+                "expiresAt": row.get("expires_at_ms"),
+            },
+        ),
+        "inherited": inherited,
+    }
 
 
 def _anthropic_oauth_status() -> dict[str, Any]:
@@ -134,31 +173,47 @@ def _anthropic_oauth_status() -> dict[str, Any]:
     ``claude-code`` entry, and counting it here would shadow a real ANTHROPIC_API_KEY.
     """
     try:
-        from agent.anthropic_credentials import read_hermes_oauth_credentials, _get_hermes_oauth_file
+        from agent.anthropic_credentials import (
+            read_hermes_oauth_credentials,
+            _get_hermes_oauth_file,
+        )
+
         hermes_creds = read_hermes_oauth_credentials()
     except Exception:
         hermes_creds = None
     if hermes_creds and hermes_creds.get("accessToken"):
-        return _token_status("hermes_pkce", f"Hermes PKCE ({_get_hermes_oauth_file()})", hermes_creds)
+        return _token_status(
+            "hermes_pkce", f"Hermes PKCE ({_get_hermes_oauth_file()})", hermes_creds
+        )
 
     pool_status = _anthropic_pool_status()
     if pool_status is not None:
         return pool_status
 
-    env_var_order: tuple = ("ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+    env_var_order: tuple = (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+    )
     try:
         from hermes_cli.auth import PROVIDER_REGISTRY
+
         env_var_order = PROVIDER_REGISTRY["anthropic"].api_key_env_vars
     except (ImportError, KeyError):
         pass
     from hermes_cli.config import get_env_value
     from hermes_cli.env_loader import format_secret_source_suffix
+
     for var in env_var_order:
         value = get_env_value(var) or os.getenv(var)
         if value:
             return {
-                "logged_in": True, "source": "env_var", "source_label": f"{var}{format_secret_source_suffix(var)}",
-                "token_preview": _truncate_token(value), "expires_at": None, "has_refresh_token": False,
+                "logged_in": True,
+                "source": "env_var",
+                "source_label": f"{var}{format_secret_source_suffix(var)}",
+                "token_preview": _truncate_token(value),
+                "expires_at": None,
+                "has_refresh_token": False,
             }
     return dict(_LOGGED_OUT)
 
@@ -174,9 +229,12 @@ def _claude_code_only_status() -> dict[str, Any]:
             is_claude_code_token_valid,
             read_claude_code_credentials,
         )
+
         creds = read_claude_code_credentials()
         if creds and is_claude_code_token_valid(creds):
-            return _token_status("claude_code_cli", "~/.claude/.credentials.json", creds)
+            return _token_status(
+                "claude_code_cli", "~/.claude/.credentials.json", creds
+            )
     except Exception:
         pass
     return dict(_LOGGED_OUT)
@@ -193,7 +251,11 @@ def _external_process_cli_command(provider_id: str, default: str) -> str:
     plugins: the CLI login the plugin declares (even beside an ``auth_handler``), which changes no
     Hermes config (#136071), and survives verbatim only for a handler with no declared login."""
     try:
-        from hermes_cli.auth import PROVIDER_REGISTRY, get_external_process_provider_status
+        from hermes_cli.auth import (
+            PROVIDER_REGISTRY,
+            get_external_process_provider_status,
+        )
+
         pconfig = PROVIDER_REGISTRY.get(provider_id)
         if not pconfig or pconfig.auth_type != "external_process":
             return default
@@ -201,6 +263,7 @@ def _external_process_cli_command(provider_id: str, default: str) -> str:
             # The plugin's declared CLI login, else `hermes model` when `auth add` would exit with
             # "ships no auth_handler"; a handler with no declared login keeps `hermes auth add`.
             from agent.turn_failure_copy import external_cli_relogin_command
+
             return external_cli_relogin_command(provider_id) or default
         status = get_external_process_provider_status(provider_id) or {}
         command = str(status.get("command") or "").strip()
@@ -233,33 +296,72 @@ def _scoped_card(entry: dict[str, Any]) -> dict[str, Any]:
 # ``flow``: ``device_code`` = show code + URL + poll; ``external`` = delegated to a terminal/CLI.
 _OAUTH_PROVIDER_CATALOG: tuple[dict[str, Any], ...] = (
     # status_fn None → dispatched via auth.get_<provider>_auth_status.
-    {"id": "nous", "name": "Nous Portal", "flow": "device_code", "cli_command": "hermes auth add nous",
-     "docs_url": "https://portal.nousresearch.com", "status_fn": None},
-    {"id": "openai-codex", "name": "ChatGPT or Codex Subscription", "flow": "device_code",
-     "cli_command": "hermes auth add openai-codex", "docs_url": "https://platform.openai.com/docs",
-     "status_fn": None},
-    {"id": "qwen-oauth", "name": "Qwen (legacy Qwen CLI login, discontinued)", "flow": "external",
-     # The login is discontinued: the fix is an API-key Qwen provider picked in `hermes model`, which
-     # saves that choice itself, so the re-check confirms the saved model (#161244).
-     "cli_command": "hermes model", "docs_url": "https://github.com/QwenLM/qwen-code",
-     "status_fn": None, "completion": "saved_model"},
+    {
+        "id": "nous",
+        "name": "Nous Portal",
+        "flow": "device_code",
+        "cli_command": "hermes auth add nous",
+        "docs_url": "https://portal.nousresearch.com",
+        "status_fn": None,
+    },
+    {
+        "id": "openai-codex",
+        "name": "ChatGPT or Codex Subscription",
+        "flow": "device_code",
+        "cli_command": "hermes auth add openai-codex",
+        "docs_url": "https://platform.openai.com/docs",
+        "status_fn": None,
+    },
+    {
+        "id": "qwen-oauth",
+        "name": "Qwen (legacy Qwen CLI login, discontinued)",
+        "flow": "external",
+        # The login is discontinued: the fix is an API-key Qwen provider picked in `hermes model`, which
+        # saves that choice itself, so the re-check confirms the saved model (#161244).
+        "cli_command": "hermes model",
+        "docs_url": "https://github.com/QwenLM/qwen-code",
+        "status_fn": None,
+        "completion": "saved_model",
+    },
     # Structurally device-code (verification URI + user code + token polling) with a PKCE
     # code-binding extension that doesn't change the operator UX.
-    {"id": "minimax-oauth", "name": "MiniMax (OAuth)", "flow": "device_code",
-     "cli_command": "hermes auth add minimax-oauth", "docs_url": "https://www.minimax.io", "status_fn": None},
+    {
+        "id": "minimax-oauth",
+        "name": "MiniMax (OAuth)",
+        "flow": "device_code",
+        "cli_command": "hermes auth add minimax-oauth",
+        "docs_url": "https://www.minimax.io",
+        "status_fn": None,
+    },
     # Device code works in remote shells/containers without a reachable 127.0.0.1 callback.
-    {"id": "xai-oauth", "name": "xAI Grok OAuth (SuperGrok / Premium+)", "flow": "device_code",
-     "cli_command": "hermes auth add xai-oauth",
-     "docs_url": "https://hermes-agent.nousresearch.com/docs/guides/xai-grok-oauth", "status_fn": None},
+    {
+        "id": "xai-oauth",
+        "name": "xAI Grok OAuth (SuperGrok / Premium+)",
+        "flow": "device_code",
+        "cli_command": "hermes auth add xai-oauth",
+        "docs_url": "https://hermes-agent.nousresearch.com/docs/guides/xai-grok-oauth",
+        "status_fn": None,
+    },
     # Anthropic / Claude entries sit at the bottom. Deliberately flow == "external": an
     # in-dashboard Connect button would let a scriptable HTTP endpoint mint Claude Pro/Max
     # subscription tokens outside Anthropic's own client, against its OAuth usage policies.
     # Login works via the terminal (`hermes auth add anthropic`) or a plain API key.
-    {"id": "anthropic", "name": "Anthropic Account", "flow": "external", "cli_command": "hermes auth add anthropic",
-     "docs_url": "https://docs.claude.com/en/api/getting-started", "status_fn": _anthropic_oauth_status},
-    {"id": "claude-code", "name": "Anthropic OAuth: Required Extra Usage Credits to Use Subscription",
-     "flow": "external", "cli_command": "claude setup-token",
-     "docs_url": "https://docs.claude.com/en/docs/claude-code", "status_fn": _claude_code_only_status},
+    {
+        "id": "anthropic",
+        "name": "Anthropic Account",
+        "flow": "external",
+        "cli_command": "hermes auth add anthropic",
+        "docs_url": "https://docs.claude.com/en/api/getting-started",
+        "status_fn": _anthropic_oauth_status,
+    },
+    {
+        "id": "claude-code",
+        "name": "Anthropic OAuth: Required Extra Usage Credits to Use Subscription",
+        "flow": "external",
+        "cli_command": "claude setup-token",
+        "docs_url": "https://docs.claude.com/en/docs/claude-code",
+        "status_fn": _claude_code_only_status,
+    },
 )
 _oauth_sessions: dict[str, dict[str, Any]] = {}
 _oauth_sessions_lock = threading.Lock()
@@ -276,11 +378,16 @@ def _oauth_profile_name(profile: Optional[str]) -> Optional[str]:
 _OAUTH_SESSION_TTL_SECONDS = 15 * 60
 
 
-def _new_oauth_session(provider_id: str, flow: str, profile: Optional[str] = None) -> tuple[str, dict[str, Any]]:
+def _new_oauth_session(
+    provider_id: str, flow: str, profile: Optional[str] = None
+) -> tuple[str, dict[str, Any]]:
     """Create + register a new OAuth session, return (session_id, session_dict)."""
     sid = secrets.token_urlsafe(16)
     sess = {
-        "session_id": sid, "provider": provider_id, "flow": flow, "profile": _oauth_profile_name(profile),
+        "session_id": sid,
+        "provider": provider_id,
+        "flow": flow,
+        "profile": _oauth_profile_name(profile),
         "created_at": time.time(),
         "status": "pending",  # pending | approved | denied | expired | error
         "error_message": None,
@@ -299,7 +406,9 @@ def _drop_oauth_session(sid: str) -> None:
 def _gc_oauth_sessions() -> None:
     cutoff = time.time() - _OAUTH_SESSION_TTL_SECONDS
     with _oauth_sessions_lock:
-        for sid in [sid for sid, sess in _oauth_sessions.items() if sess["created_at"] < cutoff]:
+        for sid in [
+            sid for sid, sess in _oauth_sessions.items() if sess["created_at"] < cutoff
+        ]:
             _oauth_sessions.pop(sid, None)
 
 
@@ -312,20 +421,26 @@ def _start_poller(target, sid: str, prefix: str = "oauth-poll") -> None:
             target(sid)
         finally:  # the session's status is final once its poller returns
             from hermes_cli.observability.shared_metrics_setup import settle_oauth_setup
+
             settle_oauth_setup(sess)
 
     # The poller saves credentials under ``_profile_scope(sess['profile'])``; an implicit
     # selector (None) must resolve in the REQUEST's home (a secondary-profile native ticket's
     # override), so the thread runs in a copy of the starting request's context.
     context = contextvars.copy_context()
-    threading.Thread(target=context.run, args=(run,), daemon=True, name=f"{prefix}-{sid[:6]}").start()
+    threading.Thread(
+        target=context.run, args=(run,), daemon=True, name=f"{prefix}-{sid[:6]}"
+    ).start()
 
 
 def _track_oauth_setup(flow, session_id: str) -> None:
     """Hand the setup flow to its session; settle it now if the poller already ended."""
     from hermes_cli.observability.shared_metrics_setup import (
-        attach_oauth_setup, finish_provider_setup, settle_oauth_setup,
+        attach_oauth_setup,
+        finish_provider_setup,
+        settle_oauth_setup,
     )
+
     with _oauth_sessions_lock:
         sess = _oauth_sessions.get(session_id)
     if sess is None:  # cancelled before the start response even returned
@@ -339,6 +454,7 @@ def _oauth_poller(label: str):
     """Wrap a device-code poller body ``fn(session_id, sess)``: vanished session is a no-op,
     success marks ``approved``, any exception records ``error`` + ``error_message`` on the
     session instead of raising (the thread has no caller; the dashboard reads the status)."""
+
     def deco(fn):
         @functools.wraps(fn)
         def poller(session_id: str) -> None:
@@ -356,17 +472,33 @@ def _oauth_poller(label: str):
                     if not settled:
                         sess["status"] = "approved"
                 if settled:
-                    _log.info("oauth/device: %s login ended %s (session=%s)", label, sess["status"], session_id)
+                    _log.info(
+                        "oauth/device: %s login ended %s (session=%s)",
+                        label,
+                        sess["status"],
+                        session_id,
+                    )
                 else:
-                    _log.info("oauth/device: %s login completed (session=%s)", label, session_id)
+                    _log.info(
+                        "oauth/device: %s login completed (session=%s)",
+                        label,
+                        session_id,
+                    )
             except Exception as e:
-                from hermes_cli.observability.shared_metrics_setup import note_oauth_failure
-                _log.warning("%s device-code poll failed (session=%s): %s", label, session_id, e)
+                from hermes_cli.observability.shared_metrics_setup import (
+                    note_oauth_failure,
+                )
+
+                _log.warning(
+                    "%s device-code poll failed (session=%s): %s", label, session_id, e
+                )
                 note_oauth_failure(sess, e)
                 with _oauth_sessions_lock:
                     sess["status"] = "error"
                     sess["error_message"] = str(e)
+
         return poller
+
     return deco
 
 
@@ -379,7 +511,7 @@ def _record_sign_in_state(sess: dict[str, Any], state: Any) -> None:
     """
     kind = getattr(state, "kind", "")
     if kind in ("code", "waiting"):
-        return          # the start route already published the code
+        return  # the start route already published the code
     with _oauth_sessions_lock:
         if kind == "completed":
             sess["account_email"] = state.email or None
@@ -400,7 +532,9 @@ def _record_sign_in_state(sess: dict[str, Any], state: Any) -> None:
             return
         sess["status"] = "error"
         sess["reason"] = getattr(state, "reason", "") or kind or "error"
-        sess["error_message"] = state.copy    # the chat form: no raw exception reaches the UI
+        sess["error_message"] = (
+            state.copy
+        )  # the chat form: no raw exception reaches the UI
         # Whether a later attempt can succeed, and the wait the service named (seconds).
         sess["retryable"] = bool(getattr(state, "retryable", False))
         sess["retry_after"] = int(getattr(state, "retry_after", 0) or 0)
@@ -426,7 +560,7 @@ def _nous_sign_in_poller(session_id: str, sess: dict[str, Any]) -> None:
             completed = completed or getattr(state, "kind", "") == "completed"
     finally:
         with contextlib.suppress(Exception):
-            gen.close()     # unwinds the suspended HTTP client if we leave early
+            gen.close()  # unwinds the suspended HTTP client if we leave early
     if completed:
         cloud_machines.start_discovery("cloud-list-after-sign-in")
 
@@ -439,21 +573,33 @@ def _minimax_poller(session_id: str, sess: dict[str, Any]) -> None:
     Region is fixed to "global" here; cn-region operators use the CLI's ``--region cn``."""
     from hermes_cli.web_server_profiles import _profile_scope
     from hermes_cli.auth import (
-        _minimax_poll_token, _minimax_resolve_token_expiry_unix, _minimax_save_auth_state,
-        MINIMAX_OAUTH_GLOBAL_INFERENCE, MINIMAX_OAUTH_SCOPE,
+        _minimax_poll_token,
+        _minimax_resolve_token_expiry_unix,
+        _minimax_save_auth_state,
+        MINIMAX_OAUTH_GLOBAL_INFERENCE,
+        MINIMAX_OAUTH_SCOPE,
     )
     import httpx
+
     portal_base_url, client_id = sess["portal_base_url"], sess["client_id"]
     with httpx.Client(
-        timeout=httpx.Timeout(15.0), headers={"Accept": "application/json"}, follow_redirects=True
+        timeout=httpx.Timeout(15.0),
+        headers={"Accept": "application/json"},
+        follow_redirects=True,
     ) as client:
         token_data = _minimax_poll_token(
-            client=client, portal_base_url=portal_base_url, client_id=client_id,
-            user_code=sess["user_code"], code_verifier=sess["code_verifier"],
-            expired_in=sess["expired_in_raw"], interval_ms=sess.get("interval_ms"),
+            client=client,
+            portal_base_url=portal_base_url,
+            client_id=client_id,
+            user_code=sess["user_code"],
+            code_verifier=sess["code_verifier"],
+            expired_in=sess["expired_in_raw"],
+            interval_ms=sess.get("interval_ms"),
         )
     now = datetime.now(UTC)
-    expires_at_ts = _minimax_resolve_token_expiry_unix(int(token_data["expired_in"]), now=now)
+    expires_at_ts = _minimax_resolve_token_expiry_unix(
+        int(token_data["expired_in"]), now=now
+    )
     auth_state = {
         "provider": "minimax-oauth",
         "region": sess.get("region", "global"),
@@ -485,15 +631,23 @@ def _xai_device_poller(session_id: str, sess: dict[str, Any]) -> None:
     from hermes_cli.web_server_profiles import _profile_scope
     import httpx
     from hermes_cli.auth import (
-        _save_xai_oauth_tokens, _xai_oauth_discovery, _xai_oauth_poll_device_token,
-        mark_provider_active_if_unset, unsuppress_credential_source,
+        _save_xai_oauth_tokens,
+        _xai_oauth_discovery,
+        _xai_oauth_poll_device_token,
+        mark_provider_active_if_unset,
+        unsuppress_credential_source,
     )
 
     discovery = _xai_oauth_discovery(20.0)
-    with httpx.Client(timeout=httpx.Timeout(20.0), headers={"Accept": "application/json"}) as client:
+    with httpx.Client(
+        timeout=httpx.Timeout(20.0), headers={"Accept": "application/json"}
+    ) as client:
         token_data = _xai_oauth_poll_device_token(
-            client, token_endpoint=discovery["token_endpoint"], device_code=sess["device_code"],
-            expires_in=max(60, int(sess["expires_at"] - time.time())), poll_interval=int(sess["interval"]),
+            client,
+            token_endpoint=discovery["token_endpoint"],
+            device_code=sess["device_code"],
+            expires_in=max(60, int(sess["expires_at"] - time.time())),
+            poll_interval=int(sess["interval"]),
         )
     tokens = {
         "access_token": str(token_data.get("access_token", "") or "").strip(),
@@ -509,7 +663,10 @@ def _xai_device_poller(session_id: str, sess: dict[str, Any]) -> None:
             return
         # set_active=False: persist without hijacking an existing active chat provider.
         _save_xai_oauth_tokens(
-            tokens, discovery=discovery, auth_mode="oauth_device_code", set_active=False,
+            tokens,
+            discovery=discovery,
+            auth_mode="oauth_device_code",
+            set_active=False,
             last_refresh=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         )
         # Mirror `hermes auth add xai-oauth`: first credential may become active; never overwrite.
@@ -523,6 +680,7 @@ def _xai_device_poller(session_id: str, sess: dict[str, Any]) -> None:
 
 def _sleep_unless_cancelled(sess: dict[str, Any], seconds: float) -> bool:
     """Sleep *seconds* in short ticks; True as soon as the session is cancelled."""
+
     def _cancelled() -> bool:
         with _oauth_sessions_lock:
             return bool(sess.get("cancelled"))
@@ -530,7 +688,10 @@ def _sleep_unless_cancelled(sess: dict[str, Any], seconds: float) -> bool:
     return poll_until(_cancelled, seconds, 0.25)
 
 
-_DEVICE_LOGIN_ENDINGS = {"denied": "Authorization was denied.", "expired": "Device code expired before approval"}
+_DEVICE_LOGIN_ENDINGS = {
+    "denied": "Authorization was denied.",
+    "expired": "Device code expired before approval",
+}
 
 
 @_oauth_poller("provider-profile")
@@ -539,12 +700,19 @@ def _profile_device_poller(session_id: str, sess: dict[str, Any]) -> None:
     one ``poll_device_login`` per interval (each bound to the session's profile) until approved, then
     ``save_device_login`` under the session's profile scope, in one critical section with the cancel check like the built-in savers."""
     from hermes_cli.web_server_profiles import _config_profile_scope, _profile_scope
-    profile, state, interval = sess["_provider_profile"], sess["_device_state"], int(sess["interval"])
+
+    profile, state, interval = (
+        sess["_provider_profile"],
+        sess["_device_state"],
+        int(sess["interval"]),
+    )
     result: dict[str, Any] = {}
     while time.time() < sess["expires_at"]:
         if _sleep_unless_cancelled(sess, interval):
             break
-        with _config_profile_scope(sess.get("profile")):  # await-safe: no skills lock across the wait
+        with _config_profile_scope(
+            sess.get("profile")
+        ):  # await-safe: no skills lock across the wait
             result = dict(profile.poll_device_login(state) or {})
         state = result.get("state", state)
         if result.get("status") != "pending":
@@ -555,11 +723,15 @@ def _profile_device_poller(session_id: str, sess: dict[str, Any]) -> None:
             sess["status"] = "cancelled"
             return
         status = result.get("status")
-        if status in (None, "pending"):     # the code's lifetime ran out
+        if status in (None, "pending"):  # the code's lifetime ran out
             status = "expired"
         if status != "approved":
             sess["status"] = status if status in _DEVICE_LOGIN_ENDINGS else "error"
-            sess["error_message"] = result.get("message") or _DEVICE_LOGIN_ENDINGS.get(status) or "Sign-in failed"
+            sess["error_message"] = (
+                result.get("message")
+                or _DEVICE_LOGIN_ENDINGS.get(status)
+                or "Sign-in failed"
+            )
             return
         profile.save_device_login(result.get("credential"))
 

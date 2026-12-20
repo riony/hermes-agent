@@ -20,7 +20,9 @@ from collections.abc import Callable
 from typing import Any
 
 DELIVERY_METRIC = "hermes.telemetry.delivery"
-DELIVERY_EVENTS = frozenset({"deferred", "sent", "rejected", "expired", "overflow", "retried"})
+DELIVERY_EVENTS = frozenset(
+    {"deferred", "sent", "rejected", "expired", "overflow", "retried"}
+)
 DELIVERY_DIMENSIONS = {"event": DELIVERY_EVENTS}
 
 
@@ -60,7 +62,7 @@ def bound_deferred_writes(
         return folded, 0
     dropped = folded[: len(folded) - limit]
     lost = sum(getattr(item, "operations", 1) for item in dropped)
-    return folded[len(folded) - limit:], lost
+    return folded[len(folded) - limit :], lost
 
 
 class CounterWrite:
@@ -68,7 +70,9 @@ class CounterWrite:
 
     __slots__ = ("_apply", "amount", "coalesce_key", "operations")
 
-    def __init__(self, apply: Callable[[Any, int], None], coalesce_key: Any, amount: int) -> None:
+    def __init__(
+        self, apply: Callable[[Any, int], None], coalesce_key: Any, amount: int
+    ) -> None:
         self._apply = apply
         self.coalesce_key = coalesce_key
         self.amount = amount

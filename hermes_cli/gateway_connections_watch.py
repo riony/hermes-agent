@@ -7,6 +7,7 @@ then per-entry dial fingerprints. An entry that is gone or dials elsewhere loses
 and its SSH tunnel; a removed one is forgotten entirely (``gateway_connections_reach.forget``). An
 entry whose fingerprint did not change is never touched.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -23,13 +24,29 @@ from hermes_cli import gateway_connections as store
 _log = logging.getLogger(__name__)
 POLL_INTERVAL_S = 1.5
 #: What decides where and how an entry dials (``connection_dial_fields_changed``).
-_DIAL_FIELDS = ("kind", "url", "authMode", "org", "host", "user", "port", "keyPath", "remoteHermesPath",
-                "remoteProfile", "token", "headers")
+_DIAL_FIELDS = (
+    "kind",
+    "url",
+    "authMode",
+    "org",
+    "host",
+    "user",
+    "port",
+    "keyPath",
+    "remoteHermesPath",
+    "remoteProfile",
+    "token",
+    "headers",
+)
 
 
 def fingerprints(registry: dict) -> dict[str, str]:
-    return {c["id"]: json.dumps([c.get(k) for k in _DIAL_FIELDS], sort_keys=True, default=str)
-            for c in registry["connections"]}
+    return {
+        c["id"]: json.dumps(
+            [c.get(k) for k in _DIAL_FIELDS], sort_keys=True, default=str
+        )
+        for c in registry["connections"]
+    }
 
 
 def _stamp(path: Path) -> Optional[tuple[int, int, int]]:
@@ -48,15 +65,22 @@ def _teardown(changed: list[str], removed: list[str]) -> None:
 
     # Each entry on its own: a host that stopped answering (ssh teardown raising) must not leave
     # the rest open or stop the watcher.
-    steps = ([(close_gateway_sockets, i) for i in [*changed, *removed]]
-             + [(reach.forget, i) for i in removed]
-             + [(ssh.disconnect, i) for i in changed] + [(oauth.cancel_sign_in, i) for i in changed])
+    steps = (
+        [(close_gateway_sockets, i) for i in [*changed, *removed]]
+        + [(reach.forget, i) for i in removed]
+        + [(ssh.disconnect, i) for i in changed]
+        + [(oauth.cancel_sign_in, i) for i in changed]
+    )
     for step, connection_id in steps:
         try:
             step(connection_id)
         except Exception:  # health: allow BLE001 -- one entry's teardown failing must not skip the rest
-            _log.warning("Saved gateway %s: %s failed after another writer's edit", connection_id,
-                         step.__name__, exc_info=True)
+            _log.warning(
+                "Saved gateway %s: %s failed after another writer's edit",
+                connection_id,
+                step.__name__,
+                exc_info=True,
+            )
 
 
 class StoreWatch:
@@ -92,7 +116,11 @@ async def _poll(watch: StoreWatch, interval: float) -> None:
         try:
             changed, removed = await asyncio.to_thread(watch.check)
             if changed or removed:
-                _log.info("Saved gateways changed by another writer: re-pointed %s, removed %s", changed, removed)
+                _log.info(
+                    "Saved gateways changed by another writer: re-pointed %s, removed %s",
+                    changed,
+                    removed,
+                )
                 await asyncio.to_thread(_teardown, changed, removed)
         except (store.ConnectionStoreBusy, OSError, ValueError) as exc:
             _log.debug("Saved gateways poll skipped: %s", exc)

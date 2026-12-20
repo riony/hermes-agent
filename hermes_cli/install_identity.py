@@ -27,6 +27,7 @@ def _install_id_file_lock(root: Path):
     try:
         if windows:
             import msvcrt
+
             if os.fstat(fd).st_size == 0:
                 os.write(fd, b"\0")
                 os.fsync(fd)
@@ -34,6 +35,7 @@ def _install_id_file_lock(root: Path):
             msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
         else:
             import fcntl
+
             fcntl.flock(fd, fcntl.LOCK_EX)
         yield
     finally:
@@ -73,12 +75,19 @@ def read_or_create_install_id(root: Path | None = None) -> Optional[str]:
             return existing  # Existing identities remain readable on read-only roots.
         try:
             from hermes_constants import mkdir_under_hermes_home
+
             mkdir_under_hermes_home(root)
             with _install_id_file_lock(root):
                 existing, mint = _read_existing(path)
                 if not mint:
                     return existing
-                atomic_write_text(path, uuid.uuid4().hex + "\n", tmp_prefix=".install_id-", fsync_dir=True, mode=0o600)
+                atomic_write_text(
+                    path,
+                    uuid.uuid4().hex + "\n",
+                    tmp_prefix=".install_id-",
+                    fsync_dir=True,
+                    mode=0o600,
+                )
                 committed = path.read_text(encoding="utf-8-sig").strip().lower()
                 return committed if _INSTALL_ID_RE.fullmatch(committed) else None
         except OSError:
@@ -93,7 +102,9 @@ def get_install_id(*, cache: dict[str, Optional[str]] | None = None) -> Optional
 
     def _cached() -> Optional[str]:
         cached = target_cache.get("value")
-        return cached if cached and target_cache.get("root") in (None, root_key) else None
+        return (
+            cached if cached and target_cache.get("root") in (None, root_key) else None
+        )
 
     if value := _cached():
         return value

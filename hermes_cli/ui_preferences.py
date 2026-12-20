@@ -71,14 +71,18 @@ def store_path(root: Optional[Path] = None) -> Path:
         from hermes_constants import get_hermes_home
 
         home = Path(os.path.abspath(get_hermes_home()))
-        root = (home.parent.parent if home.parent.name.lower() == "profiles" else home).resolve()
+        root = (
+            home.parent.parent if home.parent.name.lower() == "profiles" else home
+        ).resolve()
     return Path(root) / STORE_NAME
 
 
 def _sanitize(values: object) -> dict[str, str]:
     if not isinstance(values, dict):
         return {}
-    return {k: v for k, v in values.items() if isinstance(k, str) and isinstance(v, str)}
+    return {
+        k: v for k, v in values.items() if isinstance(k, str) and isinstance(v, str)
+    }
 
 
 _MISSING = {"exists": False, "revision": 0, "values": {}}
@@ -119,9 +123,15 @@ def read_preferences(path: Optional[Path] = None) -> dict:
 
 def _validate(changes: Mapping[str, Optional[str]]) -> None:
     for key, value in changes.items():
-        if not isinstance(key, str) or not key.startswith(KEY_PREFIXES) or len(key) > MAX_KEY_CHARS:
+        if (
+            not isinstance(key, str)
+            or not key.startswith(KEY_PREFIXES)
+            or len(key) > MAX_KEY_CHARS
+        ):
             raise PreferencesError(f"unsupported preference key: {key!r}")
-        if value is not None and (not isinstance(value, str) or len(value) > MAX_VALUE_CHARS):
+        if value is not None and (
+            not isinstance(value, str) or len(value) > MAX_VALUE_CHARS
+        ):
             raise PreferencesError(f"unsupported value for {key}")
 
 
@@ -222,7 +232,9 @@ def _rebase_list(base: list, theirs: list, mine: list) -> list:
     mine_set = set(mine_keys)
 
     def reordered(keys: list[str], key_set: set[str]) -> bool:
-        return [k for k in keys if k in base_set] != [k for k in base_keys if k in key_set]
+        return [k for k in keys if k in base_set] != [
+            k for k in base_keys if k in key_set
+        ]
 
     if reordered(theirs_keys, theirs_set) and not reordered(mine_keys, mine_set):
         first, first_keys, second, second_keys = theirs, theirs_keys, mine, mine_keys
@@ -232,7 +244,14 @@ def _rebase_list(base: list, theirs: list, mine: list) -> list:
     removed = {k for k in base_set if k not in theirs_set or k not in mine_set}
     merged = [item for item, k in zip(first, first_keys) if k not in removed]
     merged_set = {k for k in first_keys if k not in removed}
-    return [*merged, *(item for item, k in zip(second, second_keys) if k not in merged_set and k not in base_set)]
+    return [
+        *merged,
+        *(
+            item
+            for item, k in zip(second, second_keys)
+            if k not in merged_set and k not in base_set
+        ),
+    ]
 
 
 def _rebase_record(base: dict, theirs: dict, mine: dict) -> dict:
@@ -248,14 +267,21 @@ def _rebase_record(base: dict, theirs: dict, mine: dict) -> dict:
     return result
 
 
-def _rebase_write(base: Optional[str], theirs: Optional[str], mine: Optional[str]) -> Optional[str]:
+def _rebase_write(
+    base: Optional[str], theirs: Optional[str], mine: Optional[str]
+) -> Optional[str]:
     """Mirror ``apps/shared/src/ui-preferences-merge.ts::rebaseWrite`` under the store lock."""
     if theirs == base:
         return mine
-    sides = (_parse_json_container(base), _parse_json_container(theirs), _parse_json_container(mine))
+    sides = (
+        _parse_json_container(base),
+        _parse_json_container(theirs),
+        _parse_json_container(mine),
+    )
     shape = next((side for side in sides if side is not None), None)
     if shape is None or any(
-        side is _UNMERGEABLE or (side is not None and isinstance(side, list) != isinstance(shape, list))
+        side is _UNMERGEABLE
+        or (side is not None and isinstance(side, list) != isinstance(shape, list))
         for side in sides
     ):
         return mine
@@ -292,7 +318,11 @@ def _merge(
         if value is None:
             values.pop(key, None)
             continue
-        next_value = _rebase_write(bases[key], values.get(key), value) if bases and key in bases else value
+        next_value = (
+            _rebase_write(bases[key], values.get(key), value)
+            if bases and key in bases
+            else value
+        )
         if next_value is None:
             values.pop(key, None)
         else:
@@ -302,9 +332,13 @@ def _merge(
     return values
 
 
-def write_preferences(changes: Mapping[str, Optional[str]], *, seed: bool = False,
-                      bases: Optional[Mapping[str, Optional[str]]] = None,
-                      path: Optional[Path] = None) -> dict:
+def write_preferences(
+    changes: Mapping[str, Optional[str]],
+    *,
+    seed: bool = False,
+    bases: Optional[Mapping[str, Optional[str]]] = None,
+    path: Optional[Path] = None,
+) -> dict:
     """Merge *changes* per key (``None`` deletes) and return the resulting snapshot.
 
     ``seed=True`` is a client's first contact with this store generation: it only adds the keys
@@ -321,7 +355,10 @@ def write_preferences(changes: Mapping[str, Optional[str]], *, seed: bool = Fals
     with _store_lock(path) as still_ours:
         current, corrupt = _read(path)
         values = _merge(current["values"], changes, seed, bases=bases)
-        if len(values) > MAX_KEYS or sum(len(k) + len(v) for k, v in values.items()) > MAX_TOTAL_CHARS:
+        if (
+            len(values) > MAX_KEYS
+            or sum(len(k) + len(v) for k, v in values.items()) > MAX_TOTAL_CHARS
+        ):
             raise PreferencesError("preferences store is full")
         if values == current["values"] and (current["exists"] or not values):
             return current
@@ -333,7 +370,22 @@ def write_preferences(changes: Mapping[str, Optional[str]], *, seed: bool = Fals
             raise PreferencesBusy("preferences store lock was taken over")
         if corrupt:
             # Kept aside, never silently replaced: it may hold preferences worth recovering.
-            shutil.copy2(path, path.with_name(f"{path.name}.corrupt-{int(time.time() * 1000)}"))
-        atomic_json_write(path, {"version": 1, "generation": generation, "revision": revision,
-                                 "values": values}, mode=0o600)
-    return {"exists": True, "revision": revision, "values": values, "generation": generation}
+            shutil.copy2(
+                path, path.with_name(f"{path.name}.corrupt-{int(time.time() * 1000)}")
+            )
+        atomic_json_write(
+            path,
+            {
+                "version": 1,
+                "generation": generation,
+                "revision": revision,
+                "values": values,
+            },
+            mode=0o600,
+        )
+    return {
+        "exists": True,
+        "revision": revision,
+        "values": values,
+        "generation": generation,
+    }

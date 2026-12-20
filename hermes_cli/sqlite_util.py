@@ -19,7 +19,9 @@ __all__ = ["add_column_if_missing", "open_db", "transaction", "write_txn"]
 
 
 @contextlib.contextmanager
-def transaction(conn: sqlite3.Connection, *, immediate: bool = False) -> Iterator[sqlite3.Connection]:
+def transaction(
+    conn: sqlite3.Connection, *, immediate: bool = False
+) -> Iterator[sqlite3.Connection]:
     """Commit on success, roll back on error, and ALWAYS close ``conn`` (see the module docstring)."""
     try:
         if immediate:

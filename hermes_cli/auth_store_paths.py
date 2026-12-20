@@ -1,4 +1,5 @@
 """Where an ``auth.json`` store really lives: its canonical key and the lock file beside it."""
+
 from __future__ import annotations
 
 import os
@@ -24,11 +25,20 @@ def store_lock_path(auth_path: Path, *, append_suffix: bool = False) -> Path:
     ``append_suffix=False`` (default) maps ``auth.json`` → ``auth.lock``; ``append_suffix=True`` maps
     ``config.yaml`` → ``config.yaml.lock`` / ``.env`` → ``.env.lock``.
     """
+
     def _to_lock(path: Path) -> Path:
-        return path.with_name(path.name + ".lock") if append_suffix else path.with_suffix(".lock")
+        return (
+            path.with_name(path.name + ".lock")
+            if append_suffix
+            else path.with_suffix(".lock")
+        )
 
     link_lock = _to_lock(auth_path)
-    shared = _to_lock(Path(os.path.realpath(auth_path))) if auth_path.is_symlink() else link_lock
+    shared = (
+        _to_lock(Path(os.path.realpath(auth_path)))
+        if auth_path.is_symlink()
+        else link_lock
+    )
     if shared == link_lock or shared.exists() or os.access(shared.parent, os.W_OK):
         return shared
     return link_lock

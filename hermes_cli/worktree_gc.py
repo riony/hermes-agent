@@ -40,7 +40,7 @@ class TreeRecord:
     branch: str
     age_days: float
     size_mb: Optional[int]
-    verdict: str          # reap | reap-archive | keep
+    verdict: str  # reap | reap-archive | keep
     reason: str
     untracked: list[str] = field(default_factory=list)
 
@@ -48,7 +48,7 @@ class TreeRecord:
 @dataclass
 class BranchRecord:
     name: str
-    verdict: str          # delete | keep
+    verdict: str  # delete | keep
     reason: str
 
 
@@ -59,9 +59,9 @@ class ExternalTreeRecord:
     visibility only; the reclaim paths never touch these."""
 
     path: str
-    branch: str           # branch name, or "detached @<sha>" when detached
+    branch: str  # branch name, or "detached @<sha>" when detached
     locked: bool
-    missing: bool         # registered but the directory no longer exists
+    missing: bool  # registered but the directory no longer exists
 
 
 def _git(args: list, cwd: str, timeout: int = 15) -> subprocess.CompletedProcess:
@@ -70,15 +70,21 @@ def _git(args: list, cwd: str, timeout: int = 15) -> subprocess.CompletedProcess
     audit mid-list. :func:`noninteractive_repo_git_env` because ``status`` executes the repo's
     ``core.fsmonitor`` and clean filters (GHSA-7x36-8jrh-v4pw)."""
     from hermes_cli._subprocess_compat import FILTER_DISCOVERY_FAILED, workspace_git
+
     guarded = workspace_git(cwd)
     if guarded is None:
-        return subprocess.CompletedProcess(args=["git", *args], returncode=1, stdout="",
-                                           stderr=FILTER_DISCOVERY_FAILED)
+        return subprocess.CompletedProcess(
+            args=["git", *args], returncode=1, stdout="", stderr=FILTER_DISCOVERY_FAILED
+        )
     try:
         return run_git(args, cwd=cwd, env=guarded[1], timeout=timeout, git=guarded[0])
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(args=["git", *args], returncode=124, stdout="",
-                                           stderr=f"timeout after {timeout}s")
+        return subprocess.CompletedProcess(
+            args=["git", *args],
+            returncode=124,
+            stdout="",
+            stderr=f"timeout after {timeout}s",
+        )
 
 
 def _tree_size_mb(path: Path, timeout: int = 30) -> Optional[int]:
@@ -89,7 +95,11 @@ def _tree_size_mb(path: Path, timeout: int = 30) -> Optional[int]:
 
     try:
         result = bounded_probe_run(["du", "-sm", str(path)], timeout=timeout)
-        return int(result.stdout.split()[0]) if result and result.returncode == 0 and result.stdout.strip() else None
+        return (
+            int(result.stdout.split()[0])
+            if result and result.returncode == 0 and result.stdout.strip()
+            else None
+        )
     except Exception:
         return None
 
@@ -97,13 +107,16 @@ def _tree_size_mb(path: Path, timeout: int = 30) -> Optional[int]:
 def _dirty_split(path: str) -> tuple[bool, list[str]]:
     """(has_tracked_modifications, untracked_paths) — tracked = real work, untracked = archivable."""
     try:
-        result = _git(["status", "--porcelain", "--untracked-files=normal"], cwd=path, timeout=10)
+        result = _git(
+            ["status", "--porcelain", "--untracked-files=normal"], cwd=path, timeout=10
+        )
         if result.returncode != 0:
             return True, []  # fail safe: treat as real work
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         untracked = [line[3:].strip() for line in lines if line.startswith("??")]
         if len(untracked) == len(lines):
             from hermes_cli.worktree_retention import hidden_index_edits
+
             if hidden_index_edits(path):  # skip-worktree / assume-unchanged edits
                 return True, []
         return len(untracked) != len(lines), untracked
@@ -115,6 +128,7 @@ def _archive_untracked(tree: Path, untracked: list[str]) -> Optional[Path]:
     """Copy untracked files out of a doomed tree; None on any failure (caller must then keep)."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
     from hermes_constants import get_hermes_home
+
     dest = get_hermes_home() / "archive" / "worktree-prune" / f"{tree.name}-{stamp}"
     try:
         for rel in untracked:
@@ -132,7 +146,9 @@ def _archive_untracked(tree: Path, untracked: list[str]) -> Optional[Path]:
         return None
 
 
-def _classify_tree(_ops, repo_root: str, entry: Path, merge_cache, remote_heads) -> tuple[str, str, list[str]]:
+def _classify_tree(
+    _ops, repo_root: str, entry: Path, merge_cache, remote_heads
+) -> tuple[str, str, list[str]]:
     """Return (verdict, reason, untracked) for one tree under ``.worktrees/``."""
     path = str(entry)
     if _KANBAN_RE.match(entry.name):
@@ -143,8 +159,11 @@ def _classify_tree(_ops, repo_root: str, entry: Path, merge_cache, remote_heads)
     if tracked_dirty:
         return "keep", "uncommitted tracked changes (real work)", []
     archive_note = f"{len(untracked)} untracked file(s) will be archived"
-    if _ops._worktree_has_unpushed_commits(path, timeout=5) and not _ops._worktree_commits_all_merged_upstream(
-        path, timeout=30, cache=merge_cache, max_ahead=_MAX_CHERRY_AHEAD):
+    if _ops._worktree_has_unpushed_commits(
+        path, timeout=5
+    ) and not _ops._worktree_commits_all_merged_upstream(
+        path, timeout=30, cache=merge_cache, max_ahead=_MAX_CHERRY_AHEAD
+    ):
         # Pushed-branch tier: single-branch fetch refspecs (managed-install default) leave pushed
         # PR branches with no refs/remotes/* entry, so `git log HEAD --not --remotes` reads them
         # as unpushed forever. A head EXACTLY matching the remote branch has nothing origin lacks.
@@ -154,7 +173,11 @@ def _classify_tree(_ops, repo_root: str, entry: Path, merge_cache, remote_heads)
         if blocked:
             return "keep", blocked[1], []
         if untracked:
-            return "reap-keep-branch", f"pushed to origin (open-PR lane); branch kept; {archive_note}", untracked
+            return (
+                "reap-keep-branch",
+                f"pushed to origin (open-PR lane); branch kept; {archive_note}",
+                untracked,
+            )
         return "reap-keep-branch", "pushed to origin (open-PR lane); branch kept", []
     blocked = _ops.removal_blocked(path)
     if blocked:
@@ -197,12 +220,14 @@ def audit_external_trees(repo_root: str) -> list[ExternalTreeRecord]:
         branch = current.get("branch", "")
         if not branch and current.get("head"):
             branch = f"detached @{current['head'][:10]}"
-        records.append(ExternalTreeRecord(
-            path=path,
-            branch=branch,
-            locked=bool(current.get("locked")),
-            missing=not os.path.exists(path),
-        ))
+        records.append(
+            ExternalTreeRecord(
+                path=path,
+                branch=branch,
+                locked=bool(current.get("locked")),
+                missing=not os.path.exists(path),
+            )
+        )
 
     for line in result.stdout.splitlines():
         line = line.rstrip()
@@ -211,11 +236,11 @@ def audit_external_trees(repo_root: str) -> list[ExternalTreeRecord]:
             current = {}
             continue
         if line.startswith("worktree "):
-            current["path"] = line[len("worktree "):]
+            current["path"] = line[len("worktree ") :]
         elif line.startswith("branch refs/heads/"):
-            current["branch"] = line[len("branch refs/heads/"):]
+            current["branch"] = line[len("branch refs/heads/") :]
         elif line.startswith("HEAD "):
-            current["head"] = line[len("HEAD "):]
+            current["head"] = line[len("HEAD ") :]
         elif line == "locked" or line.startswith("locked "):
             current["locked"] = True
     _flush()
@@ -248,23 +273,33 @@ def reclaim_dependencies(repo_root: str, *, dry_run: bool = False) -> list[str]:
     from hermes_cli.worktree_archive import ArchiveError
     from hermes_cli.worktree_retention import disposable_dirs
     from hermes_cli.worktree_sweep import live_process_pids, pinned_now
+
     actions: list[str] = []
     for tree in sorted((Path(os.path.realpath(repo_root)) / ".worktrees").glob("*/")):
         path = str(tree)
         # A symlink or a Windows junction resolves elsewhere: another checkout's files, not this repo's.
-        if (os.path.realpath(path) != path or _KANBAN_RE.match(tree.name) or pinned_now(path)
-                or ops._worktree_lock_is_live(repo_root, path) == "live" or live_process_pids([path]).get(path)):
+        if (
+            os.path.realpath(path) != path
+            or _KANBAN_RE.match(tree.name)
+            or pinned_now(path)
+            or ops._worktree_lock_is_live(repo_root, path) == "live"
+            or live_process_pids([path]).get(path)
+        ):
             continue
         try:
             dirs = disposable_dirs(tree)
-        except ArchiveError:  # git could not list its ignored files: leave the tree alone
+        except (
+            ArchiveError
+        ):  # git could not list its ignored files: leave the tree alone
             continue
         for rel, keep in dirs:
             if keep:
                 actions.append(f"kept {tree.name}/{rel} ({keep})")
                 continue
             if dry_run:
-                actions.append(f"would delete {tree.name}/{rel} ({_tree_size_mb(tree / rel) or 0} MB)")
+                actions.append(
+                    f"would delete {tree.name}/{rel} ({_tree_size_mb(tree / rel) or 0} MB)"
+                )
                 continue
             parent = (tree / rel).parent
             stamp = parent.stat()
@@ -273,18 +308,22 @@ def reclaim_dependencies(repo_root: str, *, dry_run: bool = False) -> list[str]:
             # does not: on a tree we may empty but not own, that tree just reads as young.
             with contextlib.suppress(OSError):
                 os.utime(parent, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-            actions.append(f"{'could not delete' if (tree / rel).exists() else 'deleted'} {tree.name}/{rel}")
+            actions.append(
+                f"{'could not delete' if (tree / rel).exists() else 'deleted'} {tree.name}/{rel}"
+            )
     return actions
 
 
-def audit_worktrees(repo_root: str, *, with_sizes: bool = True,
-                    older_than_days: Optional[float] = None) -> list[TreeRecord]:
+def audit_worktrees(
+    repo_root: str, *, with_sizes: bool = True, older_than_days: Optional[float] = None
+) -> list[TreeRecord]:
     """Classify every tree under ``.worktrees/`` without mutating anything.
 
     ``older_than_days`` only ever RESTRICTS: a reapable tree younger than the threshold is kept
     ("too recent"). It never widens eligibility — age alone can't doom a tree carrying unmerged work.
     """
     from hermes_cli import worktree_ops as _ops
+
     worktrees_dir = Path(repo_root) / ".worktrees"
     if not worktrees_dir.exists():
         return []
@@ -307,17 +346,38 @@ def audit_worktrees(repo_root: str, *, with_sizes: bool = True,
         except Exception:
             continue
         try:
-            branch = _git(["branch", "--show-current"], cwd=str(entry), timeout=5).stdout.strip()
+            branch = _git(
+                ["branch", "--show-current"], cwd=str(entry), timeout=5
+            ).stdout.strip()
         except Exception:
             branch = ""
-        verdict, reason, untracked = _classify_tree(_ops, repo_root, entry, merge_cache, remote_heads)
-        if older_than_days is not None and verdict in _REAP_VERDICTS and age_days < older_than_days:
-            verdict, reason, untracked = "keep", (
-                f"reapable but only {age_days:.1f}d old (--older-than {older_than_days:g})"), []
-        records.append(TreeRecord(
-            name=entry.name, path=str(entry), branch=branch,
-            age_days=age_days, size_mb=_tree_size_mb(entry) if with_sizes else None,
-            verdict=verdict, reason=reason, untracked=untracked))
+        verdict, reason, untracked = _classify_tree(
+            _ops, repo_root, entry, merge_cache, remote_heads
+        )
+        if (
+            older_than_days is not None
+            and verdict in _REAP_VERDICTS
+            and age_days < older_than_days
+        ):
+            verdict, reason, untracked = (
+                "keep",
+                (
+                    f"reapable but only {age_days:.1f}d old (--older-than {older_than_days:g})"
+                ),
+                [],
+            )
+        records.append(
+            TreeRecord(
+                name=entry.name,
+                path=str(entry),
+                branch=branch,
+                age_days=age_days,
+                size_mb=_tree_size_mb(entry) if with_sizes else None,
+                verdict=verdict,
+                reason=reason,
+                untracked=untracked,
+            )
+        )
 
     if len(merge_cache) != cache_size_before:
         _ops._save_worktree_merge_cache(merge_cache)
@@ -346,20 +406,32 @@ def reclaim_worktrees(
         if record.untracked:
             archive = _archive_untracked(entry, record.untracked)
             if archive is None:
-                actions.append(f"kept {record.name} (archive of untracked files failed)")
+                actions.append(
+                    f"kept {record.name} (archive of untracked files failed)"
+                )
                 continue
-            actions.append(f"archived {len(record.untracked)} untracked file(s) → {archive}")
+            actions.append(
+                f"archived {len(record.untracked)} untracked file(s) → {archive}"
+            )
 
         # Dead-pid locks must be unlocked or `remove --force` refuses.
         with contextlib.suppress(Exception):
             _git(["worktree", "unlock", record.path], cwd=repo_root, timeout=10)
         try:
-            remove_result = _git(["worktree", "remove", record.path, "--force"], cwd=repo_root, timeout=30)
+            remove_result = _git(
+                ["worktree", "remove", record.path, "--force"],
+                cwd=repo_root,
+                timeout=30,
+            )
             if remove_result.returncode != 0:
-                actions.append(f"failed to remove {record.name}: {remove_result.stderr.strip()}")
+                actions.append(
+                    f"failed to remove {record.name}: {remove_result.stderr.strip()}"
+                )
                 continue
             if record.verdict == "reap-keep-branch":
-                actions.append(f"removed {record.name} (branch {record.branch} kept — pushed open-PR lane)")
+                actions.append(
+                    f"removed {record.name} (branch {record.branch} kept — pushed open-PR lane)"
+                )
                 continue
             if record.branch and record.branch not in _PROTECTED_BRANCHES:
                 _git(["branch", "-D", record.branch], cwd=repo_root, timeout=10)
@@ -377,6 +449,7 @@ def audit_branches(repo_root: str) -> list[BranchRecord]:
     """Classify EVERY local branch: deletable when fully merged OR every commit is patch-equivalent
     upstream (``git cherry``) and not checked out. The gate is content reachability, not name."""
     from hermes_cli import worktree_ops as _ops
+
     if _ops._repo_is_shallow(repo_root):
         _ops._deepen_shallow_repo(repo_root)
 
@@ -399,8 +472,18 @@ def audit_branches(repo_root: str) -> list[BranchRecord]:
     wt = _git(["worktree", "list", "--porcelain"], cwd=repo_root, timeout=10)
     active = {
         line.removeprefix("branch refs/heads/").strip()
-        for line in wt.stdout.splitlines() if line.startswith("branch refs/heads/")}
-    merged = set(_lines(_git(["branch", "--merged", upstream, "--format=%(refname:short)"], cwd=repo_root, timeout=15)))
+        for line in wt.stdout.splitlines()
+        if line.startswith("branch refs/heads/")
+    }
+    merged = set(
+        _lines(
+            _git(
+                ["branch", "--merged", upstream, "--format=%(refname:short)"],
+                cwd=repo_root,
+                timeout=15,
+            )
+        )
+    )
 
     def _classify_branch(branch: str) -> BranchRecord:
         if branch in _PROTECTED_BRANCHES or branch in active:
@@ -409,7 +492,9 @@ def audit_branches(repo_root: str) -> list[BranchRecord]:
             return BranchRecord(branch, "delete", "fully merged into " + upstream)
         # Rebase merges rewrite SHAs, so --merged misses them; cherry patch-equivalence catches
         # the dominant leak. Bounded: a branch far ahead is a stale-base lane, keep it.
-        ahead = _git(["rev-list", "--count", f"{upstream}..{branch}"], cwd=repo_root, timeout=10)
+        ahead = _git(
+            ["rev-list", "--count", f"{upstream}..{branch}"], cwd=repo_root, timeout=10
+        )
         try:
             ahead_count = int(ahead.stdout.strip() or "0")
         except ValueError:
@@ -417,22 +502,29 @@ def audit_branches(repo_root: str) -> list[BranchRecord]:
         if ahead_count == 0:
             return BranchRecord(branch, "delete", "no commits beyond " + upstream)
         if ahead_count > _MAX_CHERRY_AHEAD:
-            return BranchRecord(branch, "keep", f"{ahead_count} commits ahead (stale-base lane)")
+            return BranchRecord(
+                branch, "keep", f"{ahead_count} commits ahead (stale-base lane)"
+            )
         cherry = _git(["cherry", upstream, branch], cwd=repo_root, timeout=30)
         if cherry.returncode != 0:
             return BranchRecord(branch, "keep", "could not verify (git cherry failed)")
         lines = _lines(cherry)
         if lines and all(ln.startswith("-") for ln in lines):
-            return BranchRecord(branch, "delete", "all commits patch-equivalent upstream")
+            return BranchRecord(
+                branch, "delete", "all commits patch-equivalent upstream"
+            )
         unique = sum(1 for ln in lines if ln.startswith("+"))
         return BranchRecord(branch, "keep", f"{unique} unique commit(s) not upstream")
 
     # Read-only, so parallel: hundreds of local branches × ~0.2-1s cherry probes would be minutes.
     import concurrent.futures
+
     workers = max(1, min(8, (os.cpu_count() or 4), len(branches)))
     if workers > 1:
         try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="hermes-branch-gc") as pool:
+            with concurrent.futures.ThreadPoolExecutor(
+                max_workers=workers, thread_name_prefix="hermes-branch-gc"
+            ) as pool:
                 return list(pool.map(_classify_branch, branches))
         except Exception:
             pass
@@ -440,7 +532,10 @@ def audit_branches(repo_root: str) -> list[BranchRecord]:
 
 
 def reclaim_branches(
-    repo_root: str, *, dry_run: bool = False, records: Optional[list[BranchRecord]] = None
+    repo_root: str,
+    *,
+    dry_run: bool = False,
+    records: Optional[list[BranchRecord]] = None,
 ) -> list[str]:
     """Delete every delete-verdict branch from a frozen audit list."""
     if records is None:
@@ -454,12 +549,16 @@ def reclaim_branches(
             continue
         result = _git(["branch", "-D", record.name], cwd=repo_root, timeout=10)
         actions.append(
-            f"deleted branch {record.name}" if result.returncode == 0
-            else f"failed to delete {record.name}: {result.stderr.strip()}")
+            f"deleted branch {record.name}"
+            if result.returncode == 0
+            else f"failed to delete {record.name}: {result.stderr.strip()}"
+        )
     return actions
 
 
-def worktrees_summary(repo_root: str, *, size_below_count: Optional[int] = None) -> tuple[int, Optional[int]]:
+def worktrees_summary(
+    repo_root: str, *, size_below_count: Optional[int] = None
+) -> tuple[int, Optional[int]]:
     """(tree_count, total_size_mb) for the escalation notice; size is best-effort with a timeout,
     and skipped (None) once the count reaches *size_below_count*: sizing walks every file of every
     tree, node_modules included."""

@@ -25,13 +25,17 @@ router = APIRouter()
 _NO_STORE = {"Cache-Control": "no-store"}
 
 
-async def _cloud(fn: Callable[[], Any], headers: Optional[dict[str, str]] = None) -> Any:
+async def _cloud(
+    fn: Callable[[], Any], headers: Optional[dict[str, str]] = None
+) -> Any:
     """``fn`` on a worker thread under the default profile's scope; a refusal becomes
     ``{detail: {code, message, ...}}``."""
     try:
         return await config_scoped_to_thread("default", fn)
     except CloudAgentsError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail(), headers=headers) from None
+        raise HTTPException(
+            status_code=exc.status, detail=exc.detail(), headers=headers
+        ) from None
 
 
 @router.get("/api/cloud/machines")
@@ -42,7 +46,9 @@ async def cloud_machines(request: Request):
 
 
 @router.post("/api/cloud/machines/refresh")
-async def refresh_cloud_machines(request: Request, body: Optional[CloudMachinesRefresh] = None):
+async def refresh_cloud_machines(
+    request: Request, body: Optional[CloudMachinesRefresh] = None
+):
     state = request.app.state
     account_id = body.accountId if body else None
     return await _cloud(lambda: machines.refresh(account_id, own_identity(state)))
@@ -54,28 +60,47 @@ async def list_cloud_agents(org: Optional[str] = None, account: Optional[str] = 
 
 
 @router.post("/api/cloud/agents/{agent_id}/start")
-async def start_cloud_agent(agent_id: str, request: Request, account: Optional[str] = None):
+async def start_cloud_agent(
+    agent_id: str, request: Request, account: Optional[str] = None
+):
     state = request.app.state
-    status, body = await _cloud(lambda: cloud_agents.start_agent(
-        cloud_agents.checked_agent_id(agent_id), account, own_identity(state)))
+    status, body = await _cloud(
+        lambda: cloud_agents.start_agent(
+            cloud_agents.checked_agent_id(agent_id), account, own_identity(state)
+        )
+    )
     return JSONResponse(body, status_code=status)
 
 
 @router.post("/api/cloud/agents/{agent_id}/connect")
-async def connect_cloud_agent(agent_id: str, request: Request, account: Optional[str] = None):
+async def connect_cloud_agent(
+    agent_id: str, request: Request, account: Optional[str] = None
+):
     state = request.app.state
-    return await _cloud(lambda: cloud_agents.connect_agent(
-        cloud_agents.checked_agent_id(agent_id), account, own_identity(state)))
+    return await _cloud(
+        lambda: cloud_agents.connect_agent(
+            cloud_agents.checked_agent_id(agent_id), account, own_identity(state)
+        )
+    )
 
 
 @router.post("/api/cloud/agents/{agent_id}/token")
-async def mint_cloud_agent_token(agent_id: str, request: Request, response: Response, account: Optional[str] = None,
-                                 body: Optional[CloudAgentTokenRequest] = None):
+async def mint_cloud_agent_token(
+    agent_id: str,
+    request: Request,
+    response: Response,
+    account: Optional[str] = None,
+    body: Optional[CloudAgentTokenRequest] = None,
+):
     """A machine pass (agent-audience token) for the install account, from the relay's pass cache:
     repeat calls reuse one portal mint until ~60 s before it expires, except the pass the body names
     as ``rejectedToken`` (the machine answered 401 to it), which is re-minted. Never HTTP-cached."""
     response.headers.update(_NO_STORE)
     rejected = (body.rejectedToken if body else None) or ""
     actor = actor_of(getattr(request.state, "session", None))
-    return await _cloud(lambda: cloud_agents.mint_agent_token(
-        cloud_agents.checked_agent_id(agent_id), account, rejected, actor), headers=_NO_STORE)
+    return await _cloud(
+        lambda: cloud_agents.mint_agent_token(
+            cloud_agents.checked_agent_id(agent_id), account, rejected, actor
+        ),
+        headers=_NO_STORE,
+    )

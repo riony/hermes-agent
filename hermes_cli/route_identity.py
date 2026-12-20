@@ -65,11 +65,17 @@ def provider_owns_route(
     Set *metadata* to false to ignore catalog-only host claims without suppressing inference claims.
     """
     from hermes_cli.providers import (
-        get_provider, normalize_host_provider, normalize_provider, resolve_custom_provider, resolve_user_provider)
+        get_provider,
+        normalize_host_provider,
+        normalize_provider,
+        resolve_custom_provider,
+        resolve_user_provider,
+    )
     from utils import base_url_hostname
 
     if config is None:
         from hermes_cli.config import load_config_readonly
+
         config = load_config_readonly()
 
     host = base_url_hostname(str(base_url or ""))
@@ -82,8 +88,9 @@ def provider_owns_route(
         # resolve_custom_provider would also self-heal bare "custom" to the first entry (#17478).
         return True
     cfg = config if isinstance(config, dict) else {}
-    user_pdef = resolve_user_provider(raw, cfg.get("providers") or {}) or resolve_custom_provider(
-        raw, cfg.get("custom_providers"))
+    user_pdef = resolve_user_provider(
+        raw, cfg.get("providers") or {}
+    ) or resolve_custom_provider(raw, cfg.get("custom_providers"))
     if user_pdef is not None and user_pdef.base_url:
         return base_url_hostname(user_pdef.base_url) == host
     pdef = get_provider(canonical, allow_network=False)
@@ -92,6 +99,7 @@ def provider_owns_route(
     if pdef is None and user_pdef is None:
         return True
     from agent.model_metadata import _infer_provider_from_url
+
     inferred = _infer_provider_from_url(str(base_url), metadata=metadata)
     if inferred is None:
         return None
@@ -118,7 +126,9 @@ def provider_bound_base_url(provider: Any, base_url: Any) -> Optional[str]:
     return url if provider_owns_route(provider, url) else None
 
 
-def drop_stale_model_route(model_cfg: Any, provider: Any, config: Any = None) -> tuple[dict[str, Any], bool]:
+def drop_stale_model_route(
+    model_cfg: Any, provider: Any, config: Any = None
+) -> tuple[dict[str, Any], bool]:
     """Pop the route keys (``base_url``, ``api_mode``) a previous provider left in ``model:``
     when the block is re-pointed at *provider* without a fresh route (``hermes config set
     model.provider``). Mirrors what a persisted ``/model`` switch writes: the route is synced to
@@ -134,12 +144,22 @@ def drop_stale_model_route(model_cfg: Any, provider: Any, config: Any = None) ->
         return {}, False
     if owned is None:
         return {}, True
-    popped = {k: model_cfg.pop(k) for k in ("base_url", "api_mode") if model_cfg.get(k) not in (None, "")}
+    popped = {
+        k: model_cfg.pop(k)
+        for k in ("base_url", "api_mode")
+        if model_cfg.get(k) not in (None, "")
+    }
     return popped, False
 
 
-def should_clear_context_pin(configured_model: Any, active_model: Any, configured_base_url: Any, active_base_url: Any,
-                             configured_provider: Any, active_provider: Any) -> bool:
+def should_clear_context_pin(
+    configured_model: Any,
+    active_model: Any,
+    configured_base_url: Any,
+    active_base_url: Any,
+    configured_provider: Any,
+    active_provider: Any,
+) -> bool:
     """True when a configured ``model.context_length`` pin no longer matches its runtime route.
     Fail-closed: any error during route comparison returns ``True`` (drop the pin) so a stale window
     never silently inflates the compression threshold."""
@@ -148,7 +168,10 @@ def should_clear_context_pin(configured_model: Any, active_model: Any, configure
         return True
     try:
         from agent.agent_init import _context_route_mismatch
-        return _context_route_mismatch(configured_base_url, active_base_url, configured_provider, active_provider)
+
+        return _context_route_mismatch(
+            configured_base_url, active_base_url, configured_provider, active_provider
+        )
     except Exception:
         return True
 
@@ -158,20 +181,26 @@ async def should_clear_context_pin_async(*args: Any) -> bool:
     event loop — the resolution chain is cache-only (``allow_network=False``) but can still do
     cold-start disk I/O."""
     import asyncio
+
     return await asyncio.to_thread(should_clear_context_pin, *args)
 
 
-def drop_credentials_of_other_route(model_cfg: dict[str, Any], prior_model_cfg: Any) -> dict[str, Any]:
+def drop_credentials_of_other_route(
+    model_cfg: dict[str, Any], prior_model_cfg: Any
+) -> dict[str, Any]:
     """Drop a stored key unless *model_cfg* still names the route it was entered for.
 
     A custom endpoint's ``model.api_key`` / ``key_env`` belongs to that ONE endpoint: when the user
     switches to another endpoint without typing a key, keeping it sends endpoint A's secret to B.
     Same rule as ``model_switch.model_selection_config_updates`` (same provider and base_url)."""
     from hermes_cli.config import clear_model_endpoint_credentials
+
     prior = prior_model_cfg if isinstance(prior_model_cfg, dict) else {}
-    same_route = (
-        str(prior.get("provider") or "").strip().lower() == str(model_cfg.get("provider") or "").strip().lower()
-        and normalize_route_base_url(prior.get("base_url")) == normalize_route_base_url(model_cfg.get("base_url")))
+    same_route = str(prior.get("provider") or "").strip().lower() == str(
+        model_cfg.get("provider") or ""
+    ).strip().lower() and normalize_route_base_url(
+        prior.get("base_url")
+    ) == normalize_route_base_url(model_cfg.get("base_url"))
     if not same_route:
         clear_model_endpoint_credentials(model_cfg, clear_api_mode=False)
     return model_cfg

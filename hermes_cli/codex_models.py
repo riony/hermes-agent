@@ -24,14 +24,16 @@ DEFAULT_CODEX_MODELS: list[str] = [
     "gpt-6-luna",
     "gpt-5.6-sol",
     "gpt-5.6-terra",
-    "gpt-5.6-luna"]
+    "gpt-5.6-luna",
+]
 
 # Synthesize a newer slug when live discovery lists an older compatible one. No row may name a
 # retired slug, as target or template: synthesis also runs on live catalogs, so a retired template
 # would keep inventing rows and a retired target would resurrect a dead picker entry.
 _FORWARD_COMPAT_TEMPLATE_MODELS: list[tuple[str, tuple[str, ...]]] = [
     ("gpt-6-sol", ("gpt-5.6-sol",)),
-    ("gpt-6-luna", ("gpt-5.6-luna",))]
+    ("gpt-6-luna", ("gpt-5.6-luna",)),
+]
 
 
 def _dedupe(model_ids) -> list[str]:
@@ -45,13 +47,17 @@ def _add_forward_compat_models(model_ids: list[str]) -> list[str]:
     ordered = _dedupe(model_ids)
     seen = set(ordered)
     for synthetic_model, template_models in _FORWARD_COMPAT_TEMPLATE_MODELS:
-        if synthetic_model not in seen and any(template in seen for template in template_models):
+        if synthetic_model not in seen and any(
+            template in seen for template in template_models
+        ):
             ordered.append(synthetic_model)
             seen.add(synthetic_model)
     return ordered
 
 
-def _add_context_variants(model_ids: list[str], windows: Optional[dict] = None) -> list[str]:
+def _add_context_variants(
+    model_ids: list[str], windows: Optional[dict] = None
+) -> list[str]:
     """Insert ``<slug>-900k`` large-context picker variants after eligible base slugs.
 
     ``windows`` is the live account catalog's ``{slug: (context_window, max_context_window)}``; each
@@ -67,14 +73,25 @@ def _add_context_variants(model_ids: list[str], windows: Optional[dict] = None) 
     for model_id in model_ids:
         out.append(model_id)
         variant = model_id + CODEX_CONTEXT_VARIANT_SUFFIX
-        if model_id.endswith(CODEX_CONTEXT_VARIANT_SUFFIX) or variant in present or variant in out:
+        if (
+            model_id.endswith(CODEX_CONTEXT_VARIANT_SUFFIX)
+            or variant in present
+            or variant in out
+        ):
             continue
-        if codex_extended_window(model_id, *(windows or {}).get(model_id, (None, None))) is not None:
+        if (
+            codex_extended_window(
+                model_id, *(windows or {}).get(model_id, (None, None))
+            )
+            is not None
+        ):
             out.append(variant)
     return out
 
 
-def _finalize_codex_models(model_ids: list[str], windows: Optional[dict] = None) -> list[str]:
+def _finalize_codex_models(
+    model_ids: list[str], windows: Optional[dict] = None
+) -> list[str]:
     """Forward-compat synthesis + large-context variant synthesis."""
     return _add_context_variants(_add_forward_compat_models(model_ids), windows)
 
@@ -82,19 +99,37 @@ def _finalize_codex_models(model_ids: list[str], windows: Optional[dict] = None)
 def _catalog_windows(entries: object) -> dict[str, tuple[object, object]]:
     """``{slug: (context_window, max_context_window)}`` for the visible rows :func:`_ranked_slugs` lists."""
     visible = set(_ranked_slugs(entries))
-    return {
-        item["slug"].strip(): (item.get("context_window"), item.get("max_context_window"))
-        for item in entries if isinstance(item, dict) and isinstance(item.get("slug"), str) and item["slug"].strip() in visible
-    } if isinstance(entries, list) else {}
+    return (
+        {
+            item["slug"].strip(): (
+                item.get("context_window"),
+                item.get("max_context_window"),
+            )
+            for item in entries
+            if isinstance(item, dict)
+            and isinstance(item.get("slug"), str)
+            and item["slug"].strip() in visible
+        }
+        if isinstance(entries, list)
+        else {}
+    )
 
 
 def codex_model_requires_account_discovery(model: str) -> bool:
     """Whether a Codex model is only advertised after account discovery."""
-    from agent.reasoning_effort import is_astra_model, is_gpt62_model, is_gpt63_astra_model
+    from agent.reasoning_effort import (
+        is_astra_model,
+        is_gpt62_model,
+        is_gpt63_astra_model,
+    )
     from hermes_cli.model_normalize import normalize_model_for_provider
 
     normalized = normalize_model_for_provider(model, "openai-codex")
-    return is_astra_model(model) or is_gpt62_model(normalized) or is_gpt63_astra_model(normalized)
+    return (
+        is_astra_model(model)
+        or is_gpt62_model(normalized)
+        or is_gpt63_astra_model(normalized)
+    )
 
 
 def codex_catalog_credential_identity() -> str:
@@ -140,7 +175,10 @@ def _ranked_slugs(entries: object) -> list[str]:
         if not isinstance(slug, str) or not slug.strip():
             continue
         visibility = item.get("visibility")
-        if isinstance(visibility, str) and visibility.strip().lower() in {"hide", "hidden"}:
+        if isinstance(visibility, str) and visibility.strip().lower() in {
+            "hide",
+            "hidden",
+        }:
             continue
         priority = item.get("priority")
         rank = int(priority) if isinstance(priority, (int, float)) else 10_000
@@ -150,7 +188,9 @@ def _ranked_slugs(entries: object) -> list[str]:
     return _dedupe(slug for _, slug in sortable)
 
 
-def _fetch_models_from_api(access_token: str, base_url: Optional[str] = None) -> list[str]:
+def _fetch_models_from_api(
+    access_token: str, base_url: Optional[str] = None
+) -> list[str]:
     """Fetch available models from the Codex API. Returns visible models sorted by priority.
 
     ``base_url`` is the host the credential is routed to (resolved together with it); the
@@ -159,17 +199,26 @@ def _fetch_models_from_api(access_token: str, base_url: Optional[str] = None) ->
     try:
         from agent.model_metadata import _codex_catalog_probe_allowed
         from hermes_cli.auth_codex import _codex_base_url
+
         catalog_base = (base_url or "").strip().rstrip("/") or _codex_base_url()
         if not _codex_catalog_probe_allowed(access_token, catalog_base):
             return []
         import httpx
+
         # The per-account catalog needs ChatGPT-Account-ID (else ``{"models":[]}`` with HTTP 200
         # masquerades as "no models") and, for residency-enforced workspaces, the residency header.
         from agent.codex_headers import codex_account_headers
-        headers = {"Authorization": f"Bearer {access_token}", **codex_account_headers(access_token)}
+
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            **codex_account_headers(access_token),
+        }
         from agent.model_metadata import fetch_codex_catalog_entries
+
         entries, _status = fetch_codex_catalog_entries(
-            lambda url: httpx.get(url, headers=headers, timeout=10), base_url=catalog_base)
+            lambda url: httpx.get(url, headers=headers, timeout=10),
+            base_url=catalog_base,
+        )
     except Exception as exc:
         logger.debug("Failed to fetch Codex models from API: %s", exc)
         return []
@@ -184,6 +233,7 @@ def _read_default_model(codex_home: Path) -> Optional[str]:
     try:
         import tomllib
         import tomllib
+
         payload = tomllib.loads(config_path.read_text(encoding="utf-8-sig"))
     except Exception:
         return None
@@ -204,17 +254,23 @@ def _read_cache_models(codex_home: Path) -> list[str]:
     return _ranked_slugs(entries if isinstance(entries, list) else [])
 
 
-def get_codex_model_ids(access_token: Optional[str] = None, base_url: Optional[str] = None) -> list[str]:
+def get_codex_model_ids(
+    access_token: Optional[str] = None, base_url: Optional[str] = None
+) -> list[str]:
     """Available Codex model IDs: live API (if token) > config.toml default > local cache > defaults.
 
     Pass the ``base_url`` resolved together with ``access_token`` (runtime/pool route) so live
     discovery asks the credential's own host. Without a live answer the result is
     ``CuratedFallbackModels``: a cache placeholder that never replaces a verified catalog, since
     account-gated rows such as Astra are absent from the offline hints."""
-    codex_home = Path(os.getenv("CODEX_HOME", "").strip() or str(Path.home() / ".codex")).expanduser()
+    codex_home = Path(
+        os.getenv("CODEX_HOME", "").strip() or str(Path.home() / ".codex")
+    ).expanduser()
     if access_token:
         api_models = _fetch_models_from_api(access_token, base_url=base_url)
-        if api_models:  # variants were judged against the catalog's windows; never re-add them here
+        if (
+            api_models
+        ):  # variants were judged against the catalog's windows; never re-add them here
             return _add_forward_compat_models(api_models)
     # Late: models_catalog_static builds its codex table from this module at import time.
     from hermes_cli.models_catalog_static import CuratedFallbackModels
@@ -224,7 +280,18 @@ def get_codex_model_ids(access_token: Optional[str] = None, base_url: Optional[s
     # A ~/.codex config.toml or models_cache.json written before a retirement still names the
     # dead slug; only these offline hints are filtered, a live catalog stays authoritative.
     default_model = _read_default_model(codex_home)
-    hints = [*([default_model] if default_model else []), *_read_cache_models(codex_home), *DEFAULT_CODEX_MODELS]
-    return CuratedFallbackModels(_finalize_codex_models([
-        m for m in hints
-        if not codex_model_requires_account_discovery(m) and model_retirement("openai-codex", m) is None]))
+    hints = [
+        *([default_model] if default_model else []),
+        *_read_cache_models(codex_home),
+        *DEFAULT_CODEX_MODELS,
+    ]
+    return CuratedFallbackModels(
+        _finalize_codex_models(
+            [
+                m
+                for m in hints
+                if not codex_model_requires_account_discovery(m)
+                and model_retirement("openai-codex", m) is None
+            ]
+        )
+    )

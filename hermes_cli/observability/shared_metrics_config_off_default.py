@@ -29,9 +29,13 @@ from typing import Any
 
 from . import shared_metrics_contract as contract
 
-_FORMER_DEFAULTS = Path(__file__).resolve().parents[1] / "data" / "former_config_defaults.json"
+_FORMER_DEFAULTS = (
+    Path(__file__).resolve().parents[1] / "data" / "former_config_defaults.json"
+)
 # Key paths (and everything under them) that Hermes writes itself: not user settings.
-_NOT_SETTINGS = frozenset({("telemetry",), ("onboarding",), ("monitoring", "install_id")})
+_NOT_SETTINGS = frozenset(
+    {("telemetry",), ("onboarding",), ("monitoring", "install_id")}
+)
 # A pathological config changing every setting still costs one bounded burst a day.
 MAX_ROWS = 200
 _ON = frozenset({"true", "yes", "on", "1"})
@@ -54,9 +58,14 @@ def _default_leaves() -> dict[str, tuple[tuple[str, ...], Any]]:
                 continue
             parts = (*prefix, key)
             path = ".".join(parts)
-            if parts in _NOT_SETTINGS or contract._metric_identifier(
-                path, max_length=contract.DESKTOP_SETTING_KEY_MAX_LENGTH,
-            ) != path:
+            if (
+                parts in _NOT_SETTINGS
+                or contract._metric_identifier(
+                    path,
+                    max_length=contract.DESKTOP_SETTING_KEY_MAX_LENGTH,
+                )
+                != path
+            ):
                 continue
             leaves[path] = (parts, value)
             if isinstance(value, dict) and value:
@@ -89,7 +98,9 @@ def _is_default(value: Any, default: Any) -> bool:
             word = value.strip().lower()
             return word in (_ON if default else _OFF)
         return isinstance(value, (bool, int)) and bool(value) is default
-    if default is None or default == "":  # unset: a blank key reads the same; [] or {} is a choice
+    if (
+        default is None or default == ""
+    ):  # unset: a blank key reads the same; [] or {} is a choice
         return value is None or value == ""
     if default in ([], {}):  # an empty collection: a blank key reads the same
         return value is None or value == default
@@ -107,7 +118,11 @@ def _origin(path: str, value: Any, default: Any) -> str | None:
         return "custom" if value is not None and not isinstance(value, dict) else None
     if _is_default(value, default):
         return None
-    return "former_default" if _canonical(value) in _former_defaults().get(path, ()) else "custom"
+    return (
+        "former_default"
+        if _canonical(value) in _former_defaults().get(path, ())
+        else "custom"
+    )
 
 
 def off_default_settings(config: Any) -> list[dict[str, str]]:

@@ -23,21 +23,42 @@ from hermes_cli.fallback_config import get_fallback_chain
 # ``interrupted`` / ``turn_exit_reason`` say WHY ``completed`` is false, so a pipeline can tell
 # an iteration-budget stop from a Ctrl-C without parsing stderr (#111770).
 _USAGE_KEYS = (
-    "estimated_cost_usd", "cost_status", "cost_source", "input_tokens", "output_tokens",
-    "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "total_tokens", "api_calls",
-    "model", "provider", "session_id", "completed", "partial", "interrupted", "turn_exit_reason",
+    "estimated_cost_usd",
+    "cost_status",
+    "cost_source",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "reasoning_tokens",
+    "total_tokens",
+    "api_calls",
+    "model",
+    "provider",
+    "session_id",
+    "completed",
+    "partial",
+    "interrupted",
+    "turn_exit_reason",
 )
 
 # Counters summed per auxiliary task (vision, compression, title_generation, ...) into the
 # ``auxiliary`` block of the report. The main-loop keys above stay main-loop-only (backward
 # compatible); ``total_including_auxiliary`` carries the grand total pipelines bill on (#112848).
 _AUX_COUNTERS = (
-    "api_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
-    "reasoning_tokens", "estimated_cost_usd",
+    "api_calls",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "reasoning_tokens",
+    "estimated_cost_usd",
 )
 
 
-def _auxiliary_usage(session_db, session_id: Optional[str], *, persistence=None) -> dict[str, dict]:
+def _auxiliary_usage(
+    session_db, session_id: Optional[str], *, persistence=None
+) -> dict[str, dict]:
     """Per-task aux usage recorded for *session_id*'s lineage, read through *persistence* (``{}`` without a
     handle / session)."""
     if persistence is None or not session_id:
@@ -45,20 +66,31 @@ def _auxiliary_usage(session_db, session_id: Optional[str], *, persistence=None)
     try:
         return {
             task: {
-                "api_calls": usage.api_call_count, "input_tokens": usage.tokens.input_tokens,
-                "output_tokens": usage.tokens.output_tokens, "cache_read_tokens": usage.tokens.cache_read_tokens,
+                "api_calls": usage.api_call_count,
+                "input_tokens": usage.tokens.input_tokens,
+                "output_tokens": usage.tokens.output_tokens,
+                "cache_read_tokens": usage.tokens.cache_read_tokens,
                 "cache_write_tokens": usage.tokens.cache_write_tokens,
-                "reasoning_tokens": usage.tokens.reasoning_tokens, "estimated_cost_usd": usage.estimated_cost_usd,
+                "reasoning_tokens": usage.tokens.reasoning_tokens,
+                "estimated_cost_usd": usage.estimated_cost_usd,
             }
-            for task, usage in persistence.usage.auxiliary_usage_by_task(session_id).items()
+            for task, usage in persistence.usage.auxiliary_usage_by_task(
+                session_id
+            ).items()
         }
     except Exception:
         logging.debug("oneshot: auxiliary usage read failed", exc_info=True)
         return {}
 
 
-def _attach_auxiliary_usage(result: dict, session_db, before: dict[str, dict],
-                            fallback_session_id: Optional[str] = None, *, persistence=None) -> None:
+def _attach_auxiliary_usage(
+    result: dict,
+    session_db,
+    before: dict[str, dict],
+    fallback_session_id: Optional[str] = None,
+    *,
+    persistence=None,
+) -> None:
     """Store this run's auxiliary usage on *result* as the delta against the pre-turn snapshot
     (a resumed session already carries earlier runs' aux rows). Waits (bounded) for the auto-title
     thread first: it bills from a daemon thread and can still be in flight when the turn returns.
@@ -66,11 +98,18 @@ def _attach_auxiliary_usage(result: dict, session_db, before: dict[str, dict],
     from agent.title_generator import wait_for_title_upgrades
 
     wait_for_title_upgrades()
-    after = _auxiliary_usage(session_db, result.get("session_id") or fallback_session_id, persistence=persistence)
+    after = _auxiliary_usage(
+        session_db,
+        result.get("session_id") or fallback_session_id,
+        persistence=persistence,
+    )
     by_task: dict[str, dict] = {}
     for task, counters in after.items():
         prior = before.get(task, {})
-        delta = {key: (counters.get(key) or 0) - (prior.get(key) or 0) for key in _AUX_COUNTERS}
+        delta = {
+            key: (counters.get(key) or 0) - (prior.get(key) or 0)
+            for key in _AUX_COUNTERS
+        }
         if any(delta.values()):
             by_task[task] = delta
     result["auxiliary_usage"] = by_task
@@ -78,15 +117,20 @@ def _attach_auxiliary_usage(result: dict, session_db, before: dict[str, dict],
 
 def _auxiliary_report(report: dict, by_task: dict[str, dict]) -> None:
     """Add the ``auxiliary`` breakdown and ``total_including_auxiliary`` to the ledger."""
-    totals = {key: sum(t.get(key) or 0 for t in by_task.values()) for key in _AUX_COUNTERS}
+    totals = {
+        key: sum(t.get(key) or 0 for t in by_task.values()) for key in _AUX_COUNTERS
+    }
     totals["total_tokens"] = totals["input_tokens"] + totals["output_tokens"]
     report["auxiliary"] = {**totals, "by_task": by_task}
     main_cost = report.get("estimated_cost_usd")
     report["total_including_auxiliary"] = {
-        "estimated_cost_usd": None if main_cost is None else main_cost + totals["estimated_cost_usd"],
+        "estimated_cost_usd": None
+        if main_cost is None
+        else main_cost + totals["estimated_cost_usd"],
         "total_tokens": (report.get("total_tokens") or 0) + totals["total_tokens"],
         "api_calls": (report.get("api_calls") or 0) + totals["api_calls"],
     }
+
 
 # Exit code for a turn stopped by an interrupt (SIGINT convention, same as ``chat -Q``).
 _INTERRUPTED_EXIT_CODE = 130
@@ -103,7 +147,11 @@ def _oneshot_exit_code(response: Optional[str], result: dict) -> int:
     """
     if result.get("interrupted"):
         return _INTERRUPTED_EXIT_CODE
-    if result.get("failed") or result.get("partial") or result.get("completed") is False:
+    if (
+        result.get("failed")
+        or result.get("partial")
+        or result.get("completed") is False
+    ):
         return 2
     if not (response or "").strip():
         return 1
@@ -115,11 +163,15 @@ def _normalize_toolsets(toolsets: object = None) -> list[str] | None:
     if not toolsets:
         return None
     items = toolsets if isinstance(toolsets, (list, tuple)) else [toolsets]
-    parts = [str(item).split(",") if isinstance(item, str) else [str(item)] for item in items]
+    parts = [
+        str(item).split(",") if isinstance(item, str) else [str(item)] for item in items
+    ]
     return [p.strip() for chunk in parts for p in chunk if p.strip()] or None
 
 
-def _write_usage_file(path: Optional[str], result: dict, failure: Optional[str] = None) -> None:
+def _write_usage_file(
+    path: Optional[str], result: dict, failure: Optional[str] = None
+) -> None:
     """Best-effort JSON usage report for pipelines (``-z --usage-file``).
 
     Written even on failure so callers can always account for spend. Never raises — a broken usage

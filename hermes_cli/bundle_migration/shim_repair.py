@@ -39,10 +39,16 @@ BundledCommandFn = Callable[[Path], Path]
 
 def _stale_source_shims(home: Path, platform: str) -> list[Path]:
     """Launchers this repair is authorized to remove (see ``is_repairable_managed_shim``)."""
-    return [shim for shim in _candidate_shim_paths(home, platform) if is_repairable_managed_shim(shim, home, platform)]
+    return [
+        shim
+        for shim in _candidate_shim_paths(home, platform)
+        if is_repairable_managed_shim(shim, home, platform)
+    ]
 
 
-def bundled_cli_unavailable_reason(platform: str, shim: Path, also_removing: tuple[str, ...] = ()) -> str | None:
+def bundled_cli_unavailable_reason(
+    platform: str, shim: Path, also_removing: tuple[str, ...] = ()
+) -> str | None:
     """``None`` when the bundled CLI replacing ``shim`` is available; otherwise why it is not."""
     name = shim.name
     stem = name[: -len(shim.suffix)] if platform == "win32" and shim.suffix else name
@@ -64,16 +70,24 @@ def bundled_cli_unavailable_reason(platform: str, shim: Path, also_removing: tup
             console = _new_console_environment()
             alias_name = _alias_name()
         except (ImportError, AttributeError, RuntimeError, ValueError, OSError) as exc:
-            return f"could not resolve this package's CLI alias for a new console: {exc}"
+            return (
+                f"could not resolve this package's CLI alias for a new console: {exc}"
+            )
         if not console:
             return "could not determine the environment of a new Windows console"
         # The package declares one alias per payload launcher; the main CLI may carry a channel name.
-        alias = app_execution_alias(alias_name if stem.lower() == "hermes" else stem, full_name, console)
+        alias = app_execution_alias(
+            alias_name if stem.lower() == "hermes" else stem, full_name, console
+        )
         if not alias:
-            return "LOCALAPPDATA is not set, so this package's CLI alias cannot be located"
+            return (
+                "LOCALAPPDATA is not set, so this package's CLI alias cannot be located"
+            )
         if not alias_present(alias):
             return f"this package's CLI alias {alias} is off or missing, so nothing would replace {name}"
-        if not alias_replaces_command(str(shim), alias, console, also_removing=also_removing):
+        if not alias_replaces_command(
+            str(shim), alias, console, also_removing=also_removing
+        ):
             return f"cannot verify that {stem} on PATH would start this package after removing {name}"
         return None
 
@@ -108,14 +122,18 @@ def _is_executable_command(path: Path) -> bool:
     return path.is_file() and os.access(path, os.X_OK)
 
 
-def _replace_posix_shim(shim: Path, command: Path, still_owned: Callable[[], bool]) -> str | None:
+def _replace_posix_shim(
+    shim: Path, command: Path, still_owned: Callable[[], bool]
+) -> str | None:
     """Atomically swap one stale POSIX launcher for a link to ``command``; return an error text on failure.
 
     The link is staged next to the launcher and renamed over it only after ownership and the
     command's executability are re-checked, so the CLI never goes missing and a failure leaves
     the stale launcher (the retry evidence) untouched.
     """
-    staged = shim.with_name(f".{shim.name}.hermes-repair-{os.getpid()}-{secrets.token_hex(4)}")
+    staged = shim.with_name(
+        f".{shim.name}.hermes-repair-{os.getpid()}-{secrets.token_hex(4)}"
+    )
     try:
         os.symlink(command, staged)
     except OSError as exc:
@@ -137,7 +155,9 @@ def _replace_posix_shim(shim: Path, command: Path, still_owned: Callable[[], boo
                 pass
 
 
-def _unlink_stale_shim(shim: Path, platform: str, home: Path, command: Path | None = None) -> str | None:
+def _unlink_stale_shim(
+    shim: Path, platform: str, home: Path, command: Path | None = None
+) -> str | None:
     """Remove (Windows) or replace (POSIX) one launcher after re-confirming the same ownership.
 
     Returns an error text on failure. On POSIX a launcher is only ever replaced by ``command``,
@@ -148,7 +168,9 @@ def _unlink_stale_shim(shim: Path, platform: str, home: Path, command: Path | No
     if platform != "win32":
         if command is None:
             return f"No bundled CLI to replace {shim}; kept it"
-        return _replace_posix_shim(shim, command, lambda: is_repairable_managed_shim(shim, home, platform))
+        return _replace_posix_shim(
+            shim, command, lambda: is_repairable_managed_shim(shim, home, platform)
+        )
     return _unlink_windows_shim(shim)
 
 
@@ -161,7 +183,9 @@ def _unlink_windows_shim(shim: Path) -> str | None:
             # A running .exe cannot be deleted but can be renamed out of the CLI's way.
             backup = shim.with_name(f"{shim.name}.migrated.{os.getpid()}")
             n = 0
-            while backup.exists() or backup.is_symlink():  # never overwrite an earlier backup
+            while (
+                backup.exists() or backup.is_symlink()
+            ):  # never overwrite an earlier backup
                 n += 1
                 backup = shim.with_name(f"{shim.name}.migrated.{os.getpid()}.{n}")
             try:
@@ -172,13 +196,17 @@ def _unlink_windows_shim(shim: Path) -> str | None:
         return f"Could not remove stale CLI launcher {shim}: {exc}"
 
 
-def desktop_launcher_blocker(shim: Path, home: Path, platform: str, pending: tuple[str, ...]) -> str | None:
+def desktop_launcher_blocker(
+    shim: Path, home: Path, platform: str, pending: tuple[str, ...]
+) -> str | None:
     """Discovery alone proves neither launcher ownership nor a usable replacement."""
     if not is_managed_source_shim(shim, home, platform):
         return f"Cannot verify ownership of {shim}"
     # An earlier .cmd fallback can survive publication of the .exe for the same command.
     siblings = tuple(
-        raw for raw in pending if platform == "win32" and Path(raw) != shim and Path(raw).stem == shim.stem
+        raw
+        for raw in pending
+        if platform == "win32" and Path(raw) != shim and Path(raw).stem == shim.stem
     )
     for raw in siblings:
         if not is_managed_source_shim(Path(raw), home, platform):
@@ -186,7 +214,9 @@ def desktop_launcher_blocker(shim: Path, home: Path, platform: str, pending: tup
     return bundled_cli_unavailable_reason(platform, shim, siblings)
 
 
-def switch_desktop_launcher(shim: Path, home: Path, platform: str, pending: tuple[str, ...]) -> str | None:
+def switch_desktop_launcher(
+    shim: Path, home: Path, platform: str, pending: tuple[str, ...]
+) -> str | None:
     # Service handoff may take time. Revalidate at the point of replacement as well.
     if reason := desktop_launcher_blocker(shim, home, platform, pending):
         return reason
@@ -196,7 +226,9 @@ def switch_desktop_launcher(shim: Path, home: Path, platform: str, pending: tupl
         command = bundled_posix_command(shim)
     except (OSError, ValueError, RuntimeError) as exc:
         return f"Cannot locate the replacement for {shim}: {exc}"
-    return _replace_posix_shim(shim, command, lambda: is_managed_source_shim(shim, home, platform))
+    return _replace_posix_shim(
+        shim, command, lambda: is_managed_source_shim(shim, home, platform)
+    )
 
 
 def repair_dangling_source_shims(
@@ -220,10 +252,21 @@ def repair_dangling_source_shims(
         with bundle_migration_lock(home):
             stale = _stale_source_shims(home, plat)
             if not stale:
-                return MigrationResult(ok=True, status="nothing_to_migrate", source_root=None, deleted_checkout=False)
+                return MigrationResult(
+                    ok=True,
+                    status="nothing_to_migrate",
+                    source_root=None,
+                    deleted_checkout=False,
+                )
             # These paths already passed the stricter dangling-shim ownership check under the lock.
-            check = cli_available_fn or partial(bundled_cli_unavailable_reason, also_removing=tuple(map(str, stale)))
-            unproven = {shim: reason for shim in stale if (reason := check(plat, shim)) is not None}
+            check = cli_available_fn or partial(
+                bundled_cli_unavailable_reason, also_removing=tuple(map(str, stale))
+            )
+            unproven = {
+                shim: reason
+                for shim in stale
+                if (reason := check(plat, shim)) is not None
+            }
             commands: dict[Path, Path] = {}
             if plat != "win32":
                 for shim in stale:
@@ -237,7 +280,8 @@ def repair_dangling_source_shims(
                 w
                 for shim in stale
                 if shim not in unproven
-                and (w := _unlink_stale_shim(shim, plat, home, commands.get(shim))) is not None
+                and (w := _unlink_stale_shim(shim, plat, home, commands.get(shim)))
+                is not None
             ]
             remaining = _stale_source_shims(home, plat)
             if plat != "win32":
@@ -246,11 +290,20 @@ def repair_dangling_source_shims(
                     s
                     for s, command in commands.items()
                     if s not in remaining
-                    and not (s.is_symlink() and Path(os.readlink(s)) == command and _is_executable_command(s))
+                    and not (
+                        s.is_symlink()
+                        and Path(os.readlink(s)) == command
+                        and _is_executable_command(s)
+                    )
                 ]
             removed = tuple(str(s) for s in stale if s not in remaining)
             if remaining:
-                parts = [f"{s} (bundled CLI not available: {unproven[s]})" if s in unproven else str(s) for s in remaining]
+                parts = [
+                    f"{s} (bundled CLI not available: {unproven[s]})"
+                    if s in unproven
+                    else str(s)
+                    for s in remaining
+                ]
                 return MigrationResult(
                     ok=False,
                     status="failed",

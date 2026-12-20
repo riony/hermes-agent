@@ -47,7 +47,11 @@ import time
 import urllib.error
 import urllib.request
 from collections import OrderedDict
-from concurrent.futures import CancelledError, Future, TimeoutError as FuturesTimeoutError
+from concurrent.futures import (
+    CancelledError,
+    Future,
+    TimeoutError as FuturesTimeoutError,
+)
 from typing import Any, Callable, Optional
 
 from hermes_cli._subprocess_compat import bounded_probe_run
@@ -93,7 +97,10 @@ class PrPreviewError(Exception):
 
 # Upstream budget (token buckets): (burst, refill per second).
 BUDGET_AUTH = (30.0, 10.0 / 60.0)  # at most 600/h of an authenticated 5,000/h
-BUDGET_ANON = (10.0, 1.0 / 120.0)  # at most 30/h of the unauthenticated 60/h per address
+BUDGET_ANON = (
+    10.0,
+    1.0 / 120.0,
+)  # at most 30/h of the unauthenticated 60/h per address
 # A rate-limit cooldown lasts until GitHub's reset, within these bounds.
 COOLDOWN_MIN_S = 60.0
 COOLDOWN_MAX_S = 3600.0
@@ -178,7 +185,14 @@ def _gh_path() -> Optional[str]:
 # ``gh`` reads these from its environment ahead of its config directory. The process environment is
 # the launch profile's, so they never reach a ``gh`` child as they are.
 _GH_CREDENTIAL_ENV = frozenset(
-    {"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_CONFIG_DIR", "GH_HOST"}
+    {
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        "GH_CONFIG_DIR",
+        "GH_HOST",
+    }
 )
 
 
@@ -187,7 +201,11 @@ def _gh_env() -> dict[str, str]:
     directory, plus the requesting profile's own ``GH_CONFIG_DIR`` when it has one. Tokens the
     profile owns are read by ``_env_token`` before ``gh`` runs, so a routed profile never
     authenticates as the launch profile."""
-    env = {key: value for key, value in os.environ.items() if key.upper() not in _GH_CREDENTIAL_ENV}
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() not in _GH_CREDENTIAL_ENV
+    }
     config_dir = _profile_secret("GH_CONFIG_DIR")
     if config_dir:
         env["GH_CONFIG_DIR"] = config_dir
@@ -200,7 +218,9 @@ def _read_gh_token() -> Optional[str]:
         return None
     try:
         proc = bounded_probe_run(
-            [gh, "auth", "token", "--hostname", "github.com"], timeout=GH_TIMEOUT_S, env=_gh_env()
+            [gh, "auth", "token", "--hostname", "github.com"],
+            timeout=GH_TIMEOUT_S,
+            env=_gh_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -329,7 +349,9 @@ def _retry_delay(headers: Any) -> float:
         seconds = _number(retry_after)
         if seconds is None:
             try:
-                seconds = email.utils.parsedate_to_datetime(retry_after).timestamp() - _wall()
+                seconds = (
+                    email.utils.parsedate_to_datetime(retry_after).timestamp() - _wall()
+                )
             except (TypeError, ValueError, IndexError, OverflowError):
                 seconds = None
         if seconds is not None:
@@ -343,7 +365,8 @@ def _rate_limit_cooldown(status: int, headers: Any) -> Optional[float]:
     if status == 429:
         return _retry_delay(headers)
     if status == 403 and (
-        _header(headers, "Retry-After") is not None or _header(headers, "X-RateLimit-Remaining") == "0"
+        _header(headers, "Retry-After") is not None
+        or _header(headers, "X-RateLimit-Remaining") == "0"
     ):
         return _retry_delay(headers)
     return None
@@ -378,7 +401,9 @@ def _rest_fetch(owner: str, repo: str, number: int, token: Optional[str]) -> dic
                 _start_cooldown(_budget_key(token), reserve)
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise _UpstreamError(exc.code, _rate_limit_cooldown(exc.code, exc.headers)) from None
+        raise _UpstreamError(
+            exc.code, _rate_limit_cooldown(exc.code, exc.headers)
+        ) from None
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         raise _UpstreamError(0) from None
 
@@ -430,7 +455,9 @@ def _fetch_raw(owner: str, repo: str, number: int, token: Optional[str]) -> dict
     failures never fan out."""
     if token:
         try:
-            return _upstream(_budget_key(token), lambda: _rest_fetch(owner, repo, number, token))
+            return _upstream(
+                _budget_key(token), lambda: _rest_fetch(owner, repo, number, token)
+            )
         except _UpstreamError as exc:
             if exc.status == 401 and not _env_token():
                 # A revoked gh token: forget it so the next lookup re-reads `gh auth token`.
@@ -542,7 +569,9 @@ def normalize_pr(owner: str, repo: str, number: int, raw: dict) -> dict:
         "baseRef": str(base.get("ref") or ""),
         "author": str(user.get("login") or ""),
         "bodyExcerpt": body_excerpt(raw.get("body")),
-        "url": str(raw.get("html_url") or f"https://github.com/{owner}/{repo}/pull/{number}"),
+        "url": str(
+            raw.get("html_url") or f"https://github.com/{owner}/{repo}/pull/{number}"
+        ),
         "isPrivate": bool(base_repo.get("private")),
         "additions": _int_or_none(raw.get("additions")),
         "deletions": _int_or_none(raw.get("deletions")),
@@ -571,7 +600,9 @@ _clock: Callable[[], float] = time.monotonic
 
 
 def _ttl_for(payload: dict) -> float:
-    return TTL_SETTLED_S if payload.get("state") in ("merged", "closed") else TTL_ACTIVE_S
+    return (
+        TTL_SETTLED_S if payload.get("state") in ("merged", "closed") else TTL_ACTIVE_S
+    )
 
 
 def _store(key: _CacheKey, value: Any, ttl: float) -> None:
@@ -630,7 +661,9 @@ def get_pr_preview(owner: Any, repo: Any, number: Any) -> dict:
             token = resolve_token()
             if not _admit(_budget_key(token)):
                 raise _UpstreamError(429, 0.0)
-            payload = normalize_pr(owner_s, repo_s, num, _fetch_raw(owner_s, repo_s, num, token))
+            payload = normalize_pr(
+                owner_s, repo_s, num, _fetch_raw(owner_s, repo_s, num, token)
+            )
             outcome: Any = payload
             _store(key, payload, _ttl_for(payload))
         except _UpstreamError as exc:
@@ -639,9 +672,16 @@ def get_pr_preview(owner: Any, repo: Any, number: Any) -> dict:
                 outcome = expired if expired is not None else _error_for(exc)
             else:
                 outcome = _error_for(exc)
-                _store(key, outcome, TTL_NOT_FOUND_S if exc.status == 404 else TTL_ERROR_S)
+                _store(
+                    key, outcome, TTL_NOT_FOUND_S if exc.status == 404 else TTL_ERROR_S
+                )
         except Exception:
-            logger.exception("Unexpected error resolving GitHub PR preview for %s/%s#%d", owner_s, repo_s, num)
+            logger.exception(
+                "Unexpected error resolving GitHub PR preview for %s/%s#%d",
+                owner_s,
+                repo_s,
+                num,
+            )
             outcome = PrPreviewError(502, "GitHub is unavailable")
             _store(key, outcome, TTL_ERROR_S)
     finally:

@@ -26,16 +26,28 @@ _SCAN_TIMEOUT_SECONDS = 5.0
 
 
 def _serves_this_home(item, home: Path, host) -> bool:
-    if not item.running and item.unit and item.scope and item.supervisor in ("systemd", "nix-systemd"):
+    if (
+        not item.running
+        and item.unit
+        and item.scope
+        and item.supervisor in ("systemd", "nix-systemd")
+    ):
         # A system unit must also name this home in its own `Environment=`: naming another home's backend is
         # worse than missing one (the planner refuses an `env` launcher that may set the home).
         if item.scope != "user" and not item.this_home:
             return False
         from hermes_cli.gateway_migrate_backends_plan import _for_this_home
+
         try:
             return _for_this_home(item, host)
-        except Exception:  # one unit that cannot be read must not hide another backend's notice
-            logger.debug("Old backend notice: ownership of %s could not be read", item.unit, exc_info=True)
+        except (
+            Exception
+        ):  # one unit that cannot be read must not hide another backend's notice
+            logger.debug(
+                "Old backend notice: ownership of %s could not be read",
+                item.unit,
+                exc_info=True,
+            )
             return False
     if item.this_home is not None:
         return bool(item.this_home)
@@ -45,8 +57,10 @@ def _serves_this_home(item, home: Path, host) -> bool:
         return False
     from hermes_cli.dashboard_procs import _normalized_home_for_compare
     from hermes_constants import _get_platform_default_hermes_home
-    return (_normalized_home_for_compare(str(home))
-            == _normalized_home_for_compare(str(_get_platform_default_hermes_home())))
+
+    return _normalized_home_for_compare(str(home)) == _normalized_home_for_compare(
+        str(_get_platform_default_hermes_home())
+    )
 
 
 def backends_serving_home(items, home: Path) -> list:
@@ -55,23 +69,35 @@ def backends_serving_home(items, home: Path) -> list:
     environment systemd would give it). Only reads."""
     from hermes_cli.backend_migration_marker import backend_retired_by_migration
     from hermes_cli.gateway_migrate_backends_host import SystemHost
+
     host = SystemHost(home)
     # A unit a migration stopped but could not make `disabled` (a `static` one) is not a backend left over.
     retired = backend_retired_by_migration(home)
-    return [item for item in items
-            if item.supervisor not in _DESKTOP_OWNED and (item.running or not retired)
-            and _serves_this_home(item, home, host)]
+    return [
+        item
+        for item in items
+        if item.supervisor not in _DESKTOP_OWNED
+        and (item.running or not retired)
+        and _serves_this_home(item, home, host)
+    ]
 
 
 def _describe(item) -> str:
     from hermes_cli.main_dashboard import _parse_dashboard_runtime
+
     runtime = _parse_dashboard_runtime(shlex.join(item.argv)) if item.argv else None
     command = f"hermes {runtime[0]}" if runtime else "hermes dashboard / hermes serve"
     where = []
     if item.unit:
-        where.append(f"{item.supervisor} {item.scope + ' ' if item.scope else ''}unit {item.unit}")
+        where.append(
+            f"{item.supervisor} {item.scope + ' ' if item.scope else ''}unit {item.unit}"
+        )
     else:
-        where.append({"manual": "started by hand", "detached": "running detached"}.get(item.supervisor, item.supervisor))
+        where.append(
+            {"manual": "started by hand", "detached": "running detached"}.get(
+                item.supervisor, item.supervisor
+            )
+        )
     where.append(f"PID {item.pid}" if item.pid else "installed, not running")
     if runtime:
         where.append(f"port {runtime[2]}")
@@ -82,6 +108,7 @@ def plan_command(home: Path) -> str:
     """The dry-run command for *home*, typed the way the migration prints its steps (``hermes_command``:
     ``hermes -p NAME``, with the root pinned when it is not the standard one; PowerShell on Windows)."""
     from hermes_cli.gateway_migrate_backends_plan import hermes_command
+
     return f"{hermes_command(str(home), powershell=os.name == 'nt')} {PLAN_ARGS}"
 
 
@@ -95,11 +122,21 @@ def _chats_relayed_to_gateway(home: Path) -> bool:
     from hermes_cli.config_backend import ConfigBackendUnavailable
     from hermes_cli.config_effective import load_user_config_effective
     from hermes_cli.web_server_session_relay import GATEWAY, sessions_mode
+
     try:
-        config = load_user_config_effective(Path(home) / "config.yaml", fail_closed=True, backup=False)
+        config = load_user_config_effective(
+            Path(home) / "config.yaml", fail_closed=True, backup=False
+        )
         return sessions_mode(lambda: config) == GATEWAY
-    except (Exception, ConfigBackendUnavailable):  # health: allow BLE001 -- the notice must never stop an update
-        logger.debug("Old backend notice: dashboard.sessions of %s could not be read", home, exc_info=True)
+    except (
+        Exception,
+        ConfigBackendUnavailable,
+    ):  # health: allow BLE001 -- the notice must never stop an update
+        logger.debug(
+            "Old backend notice: dashboard.sessions of %s could not be read",
+            home,
+            exc_info=True,
+        )
         return False
 
 
@@ -109,6 +146,7 @@ def old_backend_notice(home: Path | None = None) -> str | None:
     from hermes_cli.gateway_migrate_backends import collect_backends
     from hermes_cli.profiles_run_elsewhere import run_elsewhere_for_home
     from hermes_constants import get_hermes_home
+
     home = Path(home) if home is not None else get_hermes_home()
     if run_elsewhere_for_home(home) is not None:
         return None  # a plugin runs this profile elsewhere: a backend of its home is not one to move
@@ -116,27 +154,40 @@ def old_backend_notice(home: Path | None = None) -> str | None:
     if not found:
         return None
     what = "; ".join(_describe(item) for item in found)
-    noun = "an old Hermes backend" if len(found) == 1 else f"{len(found)} old Hermes backends"
+    noun = (
+        "an old Hermes backend"
+        if len(found) == 1
+        else f"{len(found)} old Hermes backends"
+    )
     if _chats_relayed_to_gateway(home):
-        chats = ("Chats from phones and browsers connected to it already run in the gateway: this old backend "
-                 "only passes them through, so moving it mainly changes which address serves what.")
+        chats = (
+            "Chats from phones and browsers connected to it already run in the gateway: this old backend "
+            "only passes them through, so moving it mainly changes which address serves what."
+        )
     else:
-        chats = ("Phones and browsers connected to it use a second copy "
-                 "of Hermes that runs its own chats, apart from the gateway.")
-    return (f"Found {noun} for this profile: {what}. {chats} Moving it to the gateway makes its "
-            "address serve the Webapp (the browser version of Hermes Desktop); the Web Dashboard's pages are "
-            "not served at that address. The dry run lists what changes. To see what moving it to the gateway "
-            f"would do (this changes nothing): {plan_command(home)}")
+        chats = (
+            "Phones and browsers connected to it use a second copy "
+            "of Hermes that runs its own chats, apart from the gateway."
+        )
+    return (
+        f"Found {noun} for this profile: {what}. {chats} Moving it to the gateway makes its "
+        "address serve the Webapp (the browser version of Hermes Desktop); the Web Dashboard's pages are "
+        "not served at that address. The dry run lists what changes. To see what moving it to the gateway "
+        f"would do (this changes nothing): {plan_command(home)}"
+    )
 
 
 def _sibling_profiles(plan) -> frozenset[str]:
     """The profiles the update's inventory names that are not this one (empty when this home is not a
     plain profile, so nothing is ruled out on a guess)."""
     from hermes_cli.profiles import get_active_profile_name
+
     mine = get_active_profile_name()
     if mine == "custom":
         return frozenset()
-    return frozenset(str(name) for name in getattr(plan, "profiles", None) or ()) - {mine}
+    return frozenset(str(name) for name in getattr(plan, "profiles", None) or ()) - {
+        mine
+    }
 
 
 def update_saw_old_backend(plan, restart) -> bool:
@@ -149,30 +200,48 @@ def update_saw_old_backend(plan, restart) -> bool:
         CLIENT_OWNED_SERVE_SUPERVISORS,
         _serve_unit_matches_profile,
     )
-    runtimes = [runtime for runtime in getattr(plan, "runtimes", None) or ()
-                if runtime.kind in _SERVE_KINDS and runtime.supervisor not in CLIENT_OWNED_SERVE_SUPERVISORS]
+
+    runtimes = [
+        runtime
+        for runtime in getattr(plan, "runtimes", None) or ()
+        if runtime.kind in _SERVE_KINDS
+        and runtime.supervisor not in CLIENT_OWNED_SERVE_SUPERVISORS
+    ]
     # A scope-qualified name (``user/hermes-dashboard``) is the same unit.
-    units = [name for name in (str(unit).rsplit("/", 1)[-1].removesuffix(".service") for unit in (
-        *getattr(restart, "restarted_services", ()), *getattr(restart, "failed_or_stale_units", ())))
-        if _is_serve_or_dashboard_unit(f"{name}.service")]
+    units = [
+        name
+        for name in (
+            str(unit).rsplit("/", 1)[-1].removesuffix(".service")
+            for unit in (
+                *getattr(restart, "restarted_services", ()),
+                *getattr(restart, "failed_or_stale_units", ()),
+            )
+        )
+        if _is_serve_or_dashboard_unit(f"{name}.service")
+    ]
     if not runtimes and not units:  # the common update: nothing else is resolved
         return False
     siblings = _sibling_profiles(plan)
-    return (any(runtime.profile not in siblings for runtime in runtimes)
-            or any(not any(_serve_unit_matches_profile(name, unit) for name in siblings) for unit in units))
+    return any(runtime.profile not in siblings for runtime in runtimes) or any(
+        not any(_serve_unit_matches_profile(name, unit) for name in siblings)
+        for unit in units
+    )
 
 
 def _run_with_deadline(fn, timeout: float):
     """Run *fn* on a daemon thread and return its result, or None on timeout or error."""
     from agent.memory_provider import spawn_context_thread
     from hermes_cli.update_cmd_common import _best_effort
+
     box: list = []
 
     def _target() -> None:
         with _best_effort("Old backend notice after update failed: %s"):
             box.append(fn())
 
-    worker = spawn_context_thread(_target, name="update-old-backend-notice", daemon=True)
+    worker = spawn_context_thread(
+        _target, name="update-old-backend-notice", daemon=True
+    )
     worker.start()
     worker.join(timeout)
     if worker.is_alive():
@@ -181,11 +250,16 @@ def _run_with_deadline(fn, timeout: float):
     return box[0] if box else None
 
 
-def print_old_backend_notice(plan, restart, *, timeout: float = _SCAN_TIMEOUT_SECONDS) -> None:
+def print_old_backend_notice(
+    plan, restart, *, timeout: float = _SCAN_TIMEOUT_SECONDS
+) -> None:
     """Print :func:`old_backend_notice` after an update that saw an old backend (``plan`` is the update's
     pre-update inventory, ``restart`` its restart outcome). Never raises, prints nothing on timeout or failure."""
     from hermes_cli.update_cmd_common import _best_effort
-    with _best_effort("Old backend notice after update failed: %s"):  # never fails a committed update
+
+    with _best_effort(
+        "Old backend notice after update failed: %s"
+    ):  # never fails a committed update
         if not update_saw_old_backend(plan, restart):
             return
         notice = _run_with_deadline(old_backend_notice, timeout)

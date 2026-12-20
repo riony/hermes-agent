@@ -28,7 +28,9 @@ class GatewayHolder:
     """This home's gateway, whose listener holds the requested port."""
 
     control_home: Path
-    api_origin: str  # the listener's loopback dial origin, from the gateway's ``identify``
+    api_origin: (
+        str  # the listener's loopback dial origin, from the gateway's ``identify``
+    )
     pid: Optional[int]
     webapp_state: str  # serving | unavailable | off | starting | unknown
     webapp_reason: Optional[str]
@@ -38,6 +40,7 @@ class GatewayHolder:
 def _webapp_status(control_home: Path) -> dict:
     """The gateway's own ``webapp-status`` answer, ``{}`` when it gives none."""
     from hermes_cli.webapp_launcher import GatewayUnreachable, _control
+
     try:
         response = _control(control_home, "webapp-status")
     except GatewayUnreachable:
@@ -48,9 +51,13 @@ def _webapp_status(control_home: Path) -> dict:
 
 def _gateway_pid(control_home: Path) -> Optional[int]:
     from gateway.status import live_gateway_pid_for_home
+
     try:
         return live_gateway_pid_for_home(control_home)
-    except (OSError, ValueError):  # an unreadable record only drops the PID from the message
+    except (
+        OSError,
+        ValueError,
+    ):  # an unreadable record only drops the PID from the message
         return None
 
 
@@ -67,6 +74,7 @@ def _live_endpoint(target: Path):
     from hermes_cli.gateway_runtime import _canonical_home, _endpoint
     from hermes_cli.gateway_runtime_discovery import DiscoveryError, query_identify
     from hermes_cli.gateway_runtime_multiplex import multiplexer_root_for
+
     home = Path(_canonical_home(target))
     for control_home in (home, multiplexer_root_for(home)):
         if control_home is None:
@@ -77,7 +85,9 @@ def _live_endpoint(target: Path):
             continue
         except (OSError, ValueError, TypeError, DiscoveryError):
             return None
-        owner = _endpoint(payload, home, control_home=None if control_home == home else control_home)
+        owner = _endpoint(
+            payload, home, control_home=None if control_home == home else control_home
+        )
         return owner.endpoint if owner.state == "ready" else None
     return None
 
@@ -94,16 +104,23 @@ def _listening_addresses(pid: Optional[int], port: int) -> list[str]:
         connections = psutil.Process(pid).net_connections(kind="inet")
     except (psutil.Error, OSError):
         return []
-    return [c.laddr.ip for c in connections if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port]
+    return [
+        c.laddr.ip
+        for c in connections
+        if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port
+    ]
 
 
 def _requested_address(host: str, port: int):
     """The address a bind of *host* (as ``_port_bind_conflict`` probes it) would take, or None."""
     import ipaddress
     import socket
+
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     try:
-        return ipaddress.ip_address(socket.getaddrinfo(host, port, family, socket.SOCK_STREAM)[0][4][0])
+        return ipaddress.ip_address(
+            socket.getaddrinfo(host, port, family, socket.SOCK_STREAM)[0][4][0]
+        )
     except (OSError, ValueError, IndexError):
         return None
 
@@ -114,6 +131,7 @@ def _binds_overlap(held: str, host: str, port: int) -> bool:
     Across families nothing is proven (the old command's bind probe sets no dual-stack option, and
     IPv6 binds IPv6 only on Windows), so it is no overlap; so is anything that cannot be parsed."""
     import ipaddress
+
     wanted = _requested_address(host, port)
     try:
         bound = ipaddress.ip_address(held.split("%", 1)[0])
@@ -124,8 +142,12 @@ def _binds_overlap(held: str, host: str, port: int) -> bool:
     return bound == wanted or bound.is_unspecified or wanted.is_unspecified
 
 
-def running_gateway(home: Optional[Path] = None, *, port: Optional[int] = None,
-                    host: Optional[str] = None) -> Optional[GatewayHolder]:
+def running_gateway(
+    home: Optional[Path] = None,
+    *,
+    port: Optional[int] = None,
+    host: Optional[str] = None,
+) -> Optional[GatewayHolder]:
     """This home's running gateway and what it says about the Webapp, or None.
 
     *home* defaults to the active Hermes home; a named profile served by the default multiplexer
@@ -137,23 +159,37 @@ def running_gateway(home: Optional[Path] = None, *, port: Optional[int] = None,
     it cannot prove (no gateway, one still starting, a refused or slow socket) is None.
     """
     from hermes_constants import get_hermes_home
+
     target = Path(home) if home is not None else get_hermes_home()
     endpoint = _live_endpoint(target)
-    if endpoint is None or (port is not None and urlsplit(endpoint.api_origin).port != port):
+    if endpoint is None or (
+        port is not None and urlsplit(endpoint.api_origin).port != port
+    ):
         return None
     control_home = Path(endpoint.control_home or target)
     pid = _gateway_pid(control_home)
-    if host is not None and port is not None and not any(
-            _binds_overlap(held, host, port) for held in _listening_addresses(pid, port)):
+    if (
+        host is not None
+        and port is not None
+        and not any(
+            _binds_overlap(held, host, port) for held in _listening_addresses(pid, port)
+        )
+    ):
         return None
     status = _webapp_status(control_home)
-    return GatewayHolder(control_home=control_home, api_origin=endpoint.api_origin, pid=pid,
-                         webapp_state=str(status.get("state") or "unknown"),
-                         webapp_reason=status.get("reason"), listener_address=status.get("address") or endpoint.api_origin)
+    return GatewayHolder(
+        control_home=control_home,
+        api_origin=endpoint.api_origin,
+        pid=pid,
+        webapp_state=str(status.get("state") or "unknown"),
+        webapp_reason=status.get("reason"),
+        listener_address=status.get("address") or endpoint.api_origin,
+    )
 
 
-def gateway_holding_port(port: int, home: Optional[Path] = None, *,
-                         host: Optional[str] = None) -> Optional[GatewayHolder]:
+def gateway_holding_port(
+    port: int, home: Optional[Path] = None, *, host: Optional[str] = None
+) -> Optional[GatewayHolder]:
     """This home's running gateway when its listener is bound to *port* (the listener's own bound
     origin, from the gateway's ``identify``), else None. With *host*, only when the gateway's live
     listener on *port* also takes *host*'s address (see :func:`running_gateway`). Port 0 (an
@@ -161,7 +197,9 @@ def gateway_holding_port(port: int, home: Optional[Path] = None, *,
     return running_gateway(home, port=port, host=host) if port else None
 
 
-def gateway_port_after_migration(port: int, home: Optional[Path] = None) -> Optional[GatewayHolder]:
+def gateway_port_after_migration(
+    port: int, home: Optional[Path] = None
+) -> Optional[GatewayHolder]:
     """This home's gateway on *port* when a backend migration retired the old backend here, else None.
 
     Whether a second bind on the gateway's port fails is the OS's call: Linux refuses ``127.0.0.1:P``
@@ -170,6 +208,7 @@ def gateway_port_after_migration(port: int, home: Optional[Path] = None) -> Opti
     the old command must not become a second session owner beside the gateway on its port, so the bind
     probe alone does not decide. Without a migration this returns None and nothing changes."""
     from hermes_cli.backend_migration_marker import backend_retired_by_migration
+
     if not port or not backend_retired_by_migration(home):
         return None
     return gateway_holding_port(port, home)
@@ -179,11 +218,16 @@ def _listener_serves_webapp(holder: GatewayHolder) -> bool:
     """The Webapp's listener is up: serving, or up with its bundle not built yet (the gateway reports
     that as ``unavailable`` but keeps the address)."""
     from gateway.webapp_listener import NOT_BUILT
+
     return holder.webapp_state == "serving" or (
-        holder.webapp_state == "unavailable" and str(holder.webapp_reason or "").startswith(NOT_BUILT))
+        holder.webapp_state == "unavailable"
+        and str(holder.webapp_reason or "").startswith(NOT_BUILT)
+    )
 
 
-def gateway_webapp_summary(host: str, port: int, home: Optional[Path] = None) -> Optional[str]:
+def gateway_webapp_summary(
+    host: str, port: int, home: Optional[Path] = None
+) -> Optional[str]:
     """One line for ``hermes dashboard --status`` when this home's gateway serves the Webapp on the
     concrete address *host*:*port* the status probe reached (its live listener takes that address),
     else None."""
@@ -191,8 +235,10 @@ def gateway_webapp_summary(host: str, port: int, home: Optional[Path] = None) ->
     if holder is None or not _listener_serves_webapp(holder):
         return None
     pid = f" (PID {holder.pid})" if holder.pid else ""
-    line = (f"The Hermes gateway{pid} serves the Webapp for this profile at "
-            f"{holder.listener_address}.")
+    line = (
+        f"The Hermes gateway{pid} serves the Webapp for this profile at "
+        f"{holder.listener_address}."
+    )
     if holder.webapp_state != "serving":
         line += f" {holder.webapp_reason}"
     return line
@@ -200,7 +246,11 @@ def gateway_webapp_summary(host: str, port: int, home: Optional[Path] = None) ->
 
 def launcher_examples(platform: str) -> str:
     """What usually starts an old backend on *platform* (``sys.platform``), for the hint above."""
-    return "Task Scheduler task or Startup-folder entry" if platform == "win32" else "systemd unit or launchd job"
+    return (
+        "Task Scheduler task or Startup-folder entry"
+        if platform == "win32"
+        else "systemd unit or launchd job"
+    )
 
 
 def _command_name(headless: Optional[bool]) -> str:
@@ -209,23 +259,32 @@ def _command_name(headless: Optional[bool]) -> str:
     return "hermes serve" if headless else "hermes dashboard"
 
 
-def describe_gateway_holder(holder: GatewayHolder, host: str, port: int, *,
-                            headless: Optional[bool] = None) -> list[str]:
+def describe_gateway_holder(
+    holder: GatewayHolder, host: str, port: int, *, headless: Optional[bool] = None
+) -> list[str]:
     """What to tell the person (or the log of the supervisor) that ran the old command."""
     command = _command_name(headless)
     pid = f" (PID {holder.pid})" if holder.pid else ""
     if _listener_serves_webapp(holder):
-        lines = [f"  Port {port} is held by this profile's Hermes gateway{pid}: the gateway serves the "
-                 "Webapp (the browser version of Hermes Desktop) at this address now, not the Web "
-                 "Dashboard's pages."]
+        lines = [
+            f"  Port {port} is held by this profile's Hermes gateway{pid}: the gateway serves the "
+            "Webapp (the browser version of Hermes Desktop) at this address now, not the Web "
+            "Dashboard's pages."
+        ]
         if holder.webapp_state != "serving":
             lines.append(f"  {holder.webapp_reason}")
-        lines.append(f"  Gateway listener: {holder.listener_address}. To open it, run hermes webapp "
-                     "with the same profile selection you used for the original command.")
-        lines.append(f"  `{command}` cannot start on this port while the gateway holds it. Stop whatever starts "
-                     f"it (for example its {launcher_examples(sys.platform)}), or pass --port <other> to run it "
-                     "beside the gateway.")
+        lines.append(
+            f"  Gateway listener: {holder.listener_address}. To open it, run hermes webapp "
+            "with the same profile selection you used for the original command."
+        )
+        lines.append(
+            f"  `{command}` cannot start on this port while the gateway holds it. Stop whatever starts "
+            f"it (for example its {launcher_examples(sys.platform)}), or pass --port <other> to run it "
+            "beside the gateway."
+        )
         return lines
-    return [f"  Port {port} is held by this profile's Hermes gateway{pid} (its listener at "
-            f"{holder.api_origin}). Retrying will not free it: pass --port <other> "
-            "(--port 0 picks a free ephemeral port), or stop the gateway (hermes gateway stop)."]
+    return [
+        f"  Port {port} is held by this profile's Hermes gateway{pid} (its listener at "
+        f"{holder.api_origin}). Retrying will not free it: pass --port <other> "
+        "(--port 0 picks a free ephemeral port), or stop the gateway (hermes gateway stop)."
+    ]

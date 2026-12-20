@@ -41,7 +41,12 @@ _READABLE_FILES = frozenset({"plugin.js", PACKAGE_MARKER, INSTALL_ORIGIN})
 #: Electron's ``PLUGIN_SOURCE_MAX_BYTES``: a plugin loads whole or not at all, never truncated.
 PLUGIN_SOURCE_MAX_BYTES = 16 * 1024 * 1024
 #: Never follow a final link where the OS can refuse one, and never block on a FIFO.
-_OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+_OPEN_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+    | getattr(os, "O_BINARY", 0)
+)
 
 
 def _inside_root(raw: str) -> tuple[Path, tuple[str, ...]]:
@@ -53,7 +58,9 @@ def _inside_root(raw: str) -> tuple[Path, tuple[str, ...]]:
     try:
         parts = Path(raw).relative_to(root).parts
     except ValueError:
-        raise HTTPException(status_code=404, detail="Not a desktop plugin path") from None
+        raise HTTPException(
+            status_code=404, detail="Not a desktop plugin path"
+        ) from None
     if len(parts) > 2 or ".." in parts:
         raise HTTPException(status_code=404, detail="Not a desktop plugin path")
     return root.joinpath(*parts), parts
@@ -64,7 +71,11 @@ def _list(raw: str) -> dict:
     if len(parts) > 1 or not target.is_dir():
         raise HTTPException(status_code=404, detail="Not a desktop plugin folder")
     entries = [
-        {"name": child.name, "path": str(target / child.name), "isDirectory": child.is_dir()}
+        {
+            "name": child.name,
+            "path": str(target / child.name),
+            "isDirectory": child.is_dir(),
+        }
         for child in sorted(target.iterdir(), key=lambda child: child.name)
     ]
     return {"entries": entries}
@@ -94,7 +105,11 @@ def _read(raw: str) -> dict:
             unchanged = entry.resolve(strict=True) == entry
         except OSError:
             raise not_found from None
-        if not (unchanged and stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) == (here.st_dev, here.st_ino)):
+        if not (
+            unchanged
+            and stat.S_ISREG(st.st_mode)
+            and (st.st_dev, st.st_ino) == (here.st_dev, here.st_ino)
+        ):
             raise not_found
         if st.st_size > PLUGIN_SOURCE_MAX_BYTES:
             raise HTTPException(status_code=413, detail="Plugin source exceeds 16 MiB")
@@ -102,7 +117,12 @@ def _read(raw: str) -> dict:
     if len(data) > PLUGIN_SOURCE_MAX_BYTES:
         raise HTTPException(status_code=413, detail="Plugin source exceeds 16 MiB")
     text = data.decode("utf-8-sig", errors="replace")
-    return {"byteSize": st.st_size, "path": str(target), "text": text, "truncated": False}
+    return {
+        "byteSize": st.st_size,
+        "path": str(target),
+        "text": text,
+        "truncated": False,
+    }
 
 
 def _root_reconciled() -> str:
@@ -124,7 +144,11 @@ async def reconcile_desktop_plugins() -> dict:
     """Electron's ``reconcileDesktopPluginsReport``: re-run the copy after an install, update or removal, and
     name each package whose desktop half it refused and no later profile published, so the install tab does not
     report it as installed."""
-    return await asyncio.to_thread(reconcile_desktop_halves_report, get_default_hermes_root(), desktop_plugins_root())
+    return await asyncio.to_thread(
+        reconcile_desktop_halves_report,
+        get_default_hermes_root(),
+        desktop_plugins_root(),
+    )
 
 
 class AdoptDesktopHalf(BaseModel):
@@ -138,7 +162,11 @@ async def adopt_desktop_plugin_half(body: AdoptDesktopHalf) -> dict:
     from that agent's installed package."""
     try:
         return await asyncio.to_thread(
-            adopt_desktop_half, get_default_hermes_root(), desktop_plugins_root(), body.profile, body.name
+            adopt_desktop_half,
+            get_default_hermes_root(),
+            desktop_plugins_root(),
+            body.profile,
+            body.name,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None

@@ -32,7 +32,9 @@ STATUS_COMMAND = "hermes gateway migrate --backends --status"
 #: How long a ``--detach`` caller waits for its background run to report whether it got the lock.
 ACK_WAIT_SECONDS = 60.0
 
-_HELD: Optional[IO[str]] = None  # this process's lock handle, kept open until the process ends
+_HELD: Optional[IO[str]] = (
+    None  # this process's lock handle, kept open until the process ends
+)
 
 
 def _dir(home: Path) -> Path:
@@ -59,6 +61,7 @@ def acquire(home: Path) -> bool:
     if _HELD is not None:
         return True
     from gateway.status import _try_acquire_file_lock
+
     # Held (open) until this process ends; only ever written through this handle.
     handle = open(_dir(home) / LOCK_NAME, "a+", encoding="utf-8")  # windows-footgun: ok
     if not _try_acquire_file_lock(handle):
@@ -81,6 +84,7 @@ def release() -> None:
     if _HELD is None:
         return
     from gateway.status import _release_file_lock
+
     _release_file_lock(_HELD)
     _HELD.close()
     _HELD = None
@@ -89,21 +93,36 @@ def release() -> None:
 def status_command(home: Path) -> str:
     """``--status`` for this home's profile (``hermes -p NAME ...``)."""
     from hermes_cli.gateway_migrate_backends_plan import hermes_command
-    return STATUS_COMMAND.replace("hermes", hermes_command(home, powershell=os.name == 'nt'), 1)
+
+    return STATUS_COMMAND.replace(
+        "hermes", hermes_command(home, powershell=os.name == "nt"), 1
+    )
 
 
 def busy_message(home: Path) -> str:
     pid = holder_pid(home)
     who = f" (pid {pid})" if pid else ""
-    return (f"A backend migration is already running for this home{who}; nothing changed. "
-            f"Watch it with: {status_command(home)}")
+    return (
+        f"A backend migration is already running for this home{who}; nothing changed. "
+        f"Watch it with: {status_command(home)}"
+    )
 
 
 def print_busy(home: Path, *, as_json: bool, mode: str) -> None:
     message = busy_message(home)
     if as_json:
-        print(json.dumps({"applied": False, "mode": mode, "error": "already_running", "message": message,
-                          "holder_pid": holder_pid(home), "status_command": status_command(home)}))
+        print(
+            json.dumps(
+                {
+                    "applied": False,
+                    "mode": mode,
+                    "error": "already_running",
+                    "message": message,
+                    "holder_pid": holder_pid(home),
+                    "status_command": status_command(home),
+                }
+            )
+        )
     else:
         print(f"✗ {message}")
 
@@ -124,9 +143,17 @@ def write_ack(home: Path, token: str, *, locked: bool) -> None:
     if not token.isalnum():
         return
     from utils import atomic_json_write
+
     _dir(home)
-    atomic_json_write(_ack_path(home, token), {"locked": locked, "pid": os.getpid(),
-                                               "holder_pid": None if locked else holder_pid(home)}, mode=0o600)
+    atomic_json_write(
+        _ack_path(home, token),
+        {
+            "locked": locked,
+            "pid": os.getpid(),
+            "holder_pid": None if locked else holder_pid(home),
+        },
+        mode=0o600,
+    )
 
 
 def prune_stale_acks(home: Path, now: Optional[float] = None) -> None:

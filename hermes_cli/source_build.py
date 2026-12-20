@@ -18,16 +18,32 @@ def source_product_current(project_root: Path, product: str, out: Path) -> bool:
     node, env = str(installed.binary), env_for("node")
     try:
         result = subprocess.run(
-            [node, str(project_root / "scripts/build/freshness.mjs"),
-             "--source", str(project_root), "--product", product, "--out", str(out)],
-            cwd=project_root, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
+            [
+                node,
+                str(project_root / "scripts/build/freshness.mjs"),
+                "--source",
+                str(project_root),
+                "--product",
+                product,
+                "--out",
+                str(out),
+            ],
+            cwd=project_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
         )
         return result.stdout.strip() == "true"
     except (OSError, subprocess.SubprocessError):
         return False
 
 
-def source_build_env(base_env: dict | None = None, *, explicit: bool = False, verify: bool = True) -> dict[str, str]:
+def source_build_env(
+    base_env: dict | None = None, *, explicit: bool = False, verify: bool = True
+) -> dict[str, str]:
     from pm import ensure
     from pm.environments import project_python, running_from_selected_environment
     from pm.packages import pnpm_env
@@ -38,9 +54,18 @@ def source_build_env(base_env: dict | None = None, *, explicit: bool = False, ve
     # activated in-process. Icon generation starts an isolated child, which needs
     # the selected venv executable rather than the store interpreter.
     root = repo_root()
-    python = str(project_python(root)) if running_from_selected_environment(root) else sys.executable
-    env = {**os.environ, **(base_env or {}), "CI": "1", "HERMES_PYTHON": python,
-           "PYTHON": python}
+    python = (
+        str(project_python(root))
+        if running_from_selected_environment(root)
+        else sys.executable
+    )
+    env = {
+        **os.environ,
+        **(base_env or {}),
+        "CI": "1",
+        "HERMES_PYTHON": python,
+        "PYTHON": python,
+    }
     # Electron's installer unpacks its binary with a native module that imports
     # VCRUNTIME140.dll, which a fresh Windows lacks. Our Python ships one, and
     # scripts/build/electron-runtime.mjs copies it beside that module.
@@ -55,7 +80,11 @@ def source_build_env(base_env: dict | None = None, *, explicit: bool = False, ve
         # set, even empty (as unset: ~/.npmrc), else the uppercase one, and never a mixed-case one.
         # So twins split the installers and an empty one hides the Hermes file. One variable naming
         # the file user_npmrc picked (a non-empty lowercase one first) replaces them.
-        env = {name: value for name, value in env.items() if name.upper() != "NPM_CONFIG_USERCONFIG"}
+        env = {
+            name: value
+            for name, value in env.items()
+            if name.upper() != "NPM_CONFIG_USERCONFIG"
+        }
         env["NPM_CONFIG_USERCONFIG"] = str(npmrc)
     # pnpm reads the npmrc that user_npmrc selects (an explicit userconfig, else Hermes's, else
     # ~/.npmrc) only for its registry and auth. npm also handed every other key to the processes it
@@ -82,8 +111,11 @@ def _npmrc_script_settings(npmrc: Path, env: dict) -> list[tuple[str, str]]:
     from pm.index_config import read_npmrc
 
     settings = read_npmrc(npmrc, env)
-    return [(key, value) for key, value in settings.items()
-            if _NPMRC_SETTING.fullmatch(key) and key.lower() not in _NPMRC_SECRETS]
+    return [
+        (key, value)
+        for key, value in settings.items()
+        if _NPMRC_SETTING.fullmatch(key) and key.lower() not in _NPMRC_SECRETS
+    ]
 
 
 def run_in_custody(project_root: Path, command: list, label: str, **kwargs):
@@ -99,8 +131,14 @@ def run_in_custody(project_root: Path, command: list, label: str, **kwargs):
         return run_contained(argv, label, **kwargs, **custody)
 
 
-def run_source_script(project_root: Path, script: str, *args: str, env: dict, label: str) -> None:
-    command = [shutil.which("node", path=env["PATH"]), str(project_root / script), *args]
+def run_source_script(
+    project_root: Path, script: str, *args: str, env: dict, label: str
+) -> None:
+    command = [
+        shutil.which("node", path=env["PATH"]),
+        str(project_root / script),
+        *args,
+    ]
     run_in_custody(project_root, command, label, indent="  ", cwd=project_root, env=env)
 
 
@@ -110,23 +148,41 @@ def _install_args(explicit: bool) -> tuple[str, ...]:
     return () if explicit or lazy_installs_allowed() else ("--no-install",)
 
 
-def prepare_source_dependencies(project_root: Path, workspaces: tuple[str, ...], *, env: dict,
-                                explicit: bool = False, reinstall: bool = False) -> None:
+def prepare_source_dependencies(
+    project_root: Path,
+    workspaces: tuple[str, ...],
+    *,
+    env: dict,
+    explicit: bool = False,
+    reinstall: bool = False,
+) -> None:
     """``reinstall`` installs even over a matching receipt (``hermes desktop --force-build``)."""
     run_source_script(
-        project_root, "scripts/build/node-deps.mjs", "--source", str(project_root), "--reuse",
-        *(("--reinstall",) if reinstall else ()), *_install_args(explicit),
-        *(arg for workspace in workspaces for arg in ("--workspace", workspace)), env=env,
+        project_root,
+        "scripts/build/node-deps.mjs",
+        "--source",
+        str(project_root),
+        "--reuse",
+        *(("--reinstall",) if reinstall else ()),
+        *_install_args(explicit),
+        *(arg for workspace in workspaces for arg in ("--workspace", workspace)),
+        env=env,
         label="Preparing Node dependencies",
     )
 
 
 def prepare_launch_dependencies(project_root: Path, *, env: dict) -> None:
     """A launch rebuild must not prune another installed source frontend."""
-    from hermes_cli.main_desktop import _desktop_dist_exists, _desktop_packaged_executable
+    from hermes_cli.main_desktop import (
+        _desktop_dist_exists,
+        _desktop_packaged_executable,
+    )
 
     desktop_dir = project_root / "apps/desktop"
-    desktop = _desktop_dist_exists(desktop_dir) or _desktop_packaged_executable(desktop_dir) is not None
+    desktop = (
+        _desktop_dist_exists(desktop_dir)
+        or _desktop_packaged_executable(desktop_dir) is not None
+    )
     workspaces = ("ui-tui", "web") + (("apps/desktop",) if desktop else ())
     # Someone is waiting for this launch, which falls back to the previous build when it fails:
     # offline, pnpm's default retries spend ~70 s before failing, one retry ~10 s.
@@ -151,8 +207,15 @@ def _fetch_retries_configured(project_root: Path, env: dict) -> bool:
     pnpm = found[0]
     try:
         answer = subprocess.run(
-            [pnpm, "config", "get", "fetchRetries", "--json"], cwd=project_root, env=env,
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=True,
+            [pnpm, "config", "get", "fetchRetries", "--json"],
+            cwd=project_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=True,
         )
     except (OSError, subprocess.SubprocessError):
         return True
@@ -160,10 +223,14 @@ def _fetch_retries_configured(project_root: Path, env: dict) -> bool:
 
 
 def build_source_tui(project_root: Path, *, env: dict) -> None:
-    run_source_script(project_root, "scripts/build/tui.mjs", env=env, label="Building the TUI")
+    run_source_script(
+        project_root, "scripts/build/tui.mjs", env=env, label="Building the TUI"
+    )
 
 
-def build_source_web(project_root: Path, *, env: dict, icons: Path | None = None) -> None:
+def build_source_web(
+    project_root: Path, *, env: dict, icons: Path | None = None
+) -> None:
     # Bounded build (#63338): the Vite/Rolldown dashboard build saturates small
     # hosts; cap the V8 heap and the native bundler's rayon thread pool.
     from hermes_cli.web_build_limits import apply_web_build_limits
@@ -171,22 +238,42 @@ def build_source_web(project_root: Path, *, env: dict, icons: Path | None = None
     apply_web_build_limits(env)
     # Default-brand icons are committed; installs never render them.
     icons = icons or project_root
-    run_source_script(project_root, "scripts/build/web.mjs", "--source", str(project_root),
-                      "--icons", str(icons), "--out", str(project_root / "hermes_cli/web_dist"), env=env,
-                      label="Building the web UI")
+    run_source_script(
+        project_root,
+        "scripts/build/web.mjs",
+        "--source",
+        str(project_root),
+        "--icons",
+        str(icons),
+        "--out",
+        str(project_root / "hermes_cli/web_dist"),
+        env=env,
+        label="Building the web UI",
+    )
 
 
-def build_source_webapp(project_root: Path, *, env: dict, explicit: bool = False) -> None:
+def build_source_webapp(
+    project_root: Path, *, env: dict, explicit: bool = False
+) -> None:
     """Browser renderer; its dependencies live in a private workspace, never the checkout's."""
-    run_source_script(project_root, "apps/desktop/scripts/build-webapp.mjs", *_install_args(explicit),
-                      env=env, label="Building the Webapp renderer")
+    run_source_script(
+        project_root,
+        "apps/desktop/scripts/build-webapp.mjs",
+        *_install_args(explicit),
+        env=env,
+        label="Building the Webapp renderer",
+    )
 
 
 def source_frontends(project_root: Path) -> tuple[str, ...]:
     """The frontend workspaces this checkout carries. A source slice without them
     (python-only installs, the installer's acceptance fixture) has no products
     to build; it still publishes commands and runs the maintenance tail."""
-    return tuple(name for name in ("ui-tui", "web") if (project_root / name / "package.json").is_file())
+    return tuple(
+        name
+        for name in ("ui-tui", "web")
+        if (project_root / name / "package.json").is_file()
+    )
 
 
 class ProductBuildError(RuntimeError):
@@ -194,7 +281,9 @@ class ProductBuildError(RuntimeError):
 
     def __init__(self, failures: list[tuple[str, BaseException]]):
         self.failures = failures
-        super().__init__("; ".join(f"{name}: {_failure_text(exc)}" for name, exc in failures))
+        super().__init__(
+            "; ".join(f"{name}: {_failure_text(exc)}" for name, exc in failures)
+        )
 
 
 def _failure_text(exc: BaseException) -> str:
@@ -204,10 +293,14 @@ def _failure_text(exc: BaseException) -> str:
 
 
 def _headless_linux() -> bool:
-    return sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return sys.platform.startswith("linux") and not (
+        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    )
 
 
-def build_update_products(project_root: Path, *, desktop: bool, after_dependencies=None) -> None:
+def build_update_products(
+    project_root: Path, *, desktop: bool, after_dependencies=None
+) -> None:
     """Prepare the selected union once, attempting every independent product.
 
     A failed product never skips the next one (a broken web build must not leave the TUI or the
@@ -232,7 +325,10 @@ def build_update_products(project_root: Path, *, desktop: bool, after_dependenci
             failures.append((name, exc))
             return False
 
-    attempt("feature dependencies", lambda: _install_configured_features_missing_deps(project_root))
+    attempt(
+        "feature dependencies",
+        lambda: _install_configured_features_missing_deps(project_root),
+    )
     frontends = source_frontends(project_root)
     if not frontends and after_dependencies is not None:
         after_dependencies()
@@ -257,15 +353,19 @@ def build_update_products(project_root: Path, *, desktop: bool, after_dependenci
             # whose compiler cannot build them must still get the TUI and web UI it runs.
             print("  → Retrying Node dependencies without the desktop app")
             failed = failures.pop()
-            prepared = desktop_skipped = attempt("Node dependencies", lambda: node_dependencies(frontends))
+            prepared = desktop_skipped = attempt(
+                "Node dependencies", lambda: node_dependencies(frontends)
+            )
             if desktop_skipped:
                 failures.append(("desktop dependencies", failed[1]))
         if after_dependencies is not None:
             after_dependencies()
         desktop_reason = failures[-1][0] if failures else ""
         if desktop and (desktop_skipped or _headless_linux()):
-            print("  ⓘ If this host never runs the desktop app, `hermes uninstall --gui` removes it "
-                  "and future updates stop building it.")
+            print(
+                "  ⓘ If this host never runs the desktop app, `hermes uninstall --gui` removes it "
+                "and future updates stop building it."
+            )
         if prepared:
             # An update that changed no TUI/web input reuses the receipted output, as the
             # launch path already does; recompiling it produces the same bytes. Desktop
@@ -273,19 +373,30 @@ def build_update_products(project_root: Path, *, desktop: bool, after_dependenci
             # commit), so it is reused only when HEAD did not move: "Already up to date",
             # a retried tail, a takeover re-entry.
             if "ui-tui" in frontends:
-                if source_product_current(project_root, "tui", project_root / "ui-tui/dist"):
+                if source_product_current(
+                    project_root, "tui", project_root / "ui-tui/dist"
+                ):
                     print("  ✓ TUI is up to date")
                 else:
                     publish_stage("Building the TUI")
-                    attempt("TUI build", lambda: build_source_tui(project_root, env=env))
+                    attempt(
+                        "TUI build", lambda: build_source_tui(project_root, env=env)
+                    )
             if "web" in frontends:
-                if source_product_current(project_root, "web", project_root / "hermes_cli/web_dist"):
+                if source_product_current(
+                    project_root, "web", project_root / "hermes_cli/web_dist"
+                ):
                     print("  ✓ Web UI is up to date")
                 else:
                     publish_stage("Building the web UI")
-                    attempt("web UI build", lambda: build_source_web(project_root, env=env))
+                    attempt(
+                        "web UI build", lambda: build_source_web(project_root, env=env)
+                    )
             if desktop and not desktop_skipped:
-                desktop_built = attempt("desktop app build", lambda: _build_desktop_product(project_root, env, publish_stage))
+                desktop_built = attempt(
+                    "desktop app build",
+                    lambda: _build_desktop_product(project_root, env, publish_stage),
+                )
                 desktop_reason = failures[-1][0] if not desktop_built else ""
         if desktop and not desktop_built:
             # One whole line the Desktop hand-off scripts match: the follow-up text is truncated
@@ -293,7 +404,9 @@ def build_update_products(project_root: Path, *, desktop: bool, after_dependenci
             print(f"  Desktop app build owed: {desktop_reason} failed")
     if (project_root / "apps/desktop/scripts/build-webapp.mjs").is_file():
         # Its dependencies live in a private workspace, so it never waits on the union above.
-        attempt("Webapp build", lambda: _rebuild_served_webapp(project_root, publish_stage))
+        attempt(
+            "Webapp build", lambda: _rebuild_served_webapp(project_root, publish_stage)
+        )
     # A configured memory provider that no longer ships in core is installed from the
     # catalog for every profile home sharing this venv (config, data and tool names
     # unchanged). The update must finish even if the migration blows up.
@@ -306,7 +419,9 @@ def build_update_products(project_root: Path, *, desktop: bool, after_dependenci
     # Same for a gateway platform / toolset that left core (Home Assistant): every home that used
     # it gets its catalog plugin (hermes_cli/left_core_migration/).
     try:
-        from hermes_cli.left_core_migration import migrate_all_homes as migrate_left_core
+        from hermes_cli.left_core_migration import (
+            migrate_all_homes as migrate_left_core,
+        )
 
         migrate_left_core()
     except Exception as exc:  # health: allow BLE001 -- post-commit boundary: printed as ⚠, never fails the committed update; every later update/tail re-runs it
@@ -333,7 +448,9 @@ def _rebuild_served_webapp(project_root: Path, publish_stage) -> None:
     except BaseException:
         try:
             if mark_webapp_stale(project_root):
-                print("  ⓘ The Webapp stays unavailable until `hermes webapp` rebuilds it.")
+                print(
+                    "  ⓘ The Webapp stays unavailable until `hermes webapp` rebuilds it."
+                )
         except OSError as exc:
             print(f"  ⚠ Could not mark the Webapp out of date: {exc}")
         raise
@@ -342,13 +459,18 @@ def _rebuild_served_webapp(project_root: Path, publish_stage) -> None:
 def _build_desktop_product(project_root: Path, env: dict, publish_stage) -> None:
     from hermes_cli.desktop_build_reuse import packaged_desktop_reusable
     from hermes_cli.main_desktop import (
-        _packaged_desktop_current_for_head, _refresh_installed_desktop_apps, build_prepared_desktop)
+        _packaged_desktop_current_for_head,
+        _refresh_installed_desktop_apps,
+        build_prepared_desktop,
+    )
 
     desktop_dir = project_root / "apps/desktop"
     if _packaged_desktop_current_for_head(desktop_dir, project_root):
         print("  ✓ Desktop app is up to date")
     elif built_from := packaged_desktop_reusable(desktop_dir, project_root, env):
-        print(f"  ✓ Desktop app is up to date: no desktop build input changed since {built_from[:12]}")
+        print(
+            f"  ✓ Desktop app is up to date: no desktop build input changed since {built_from[:12]}"
+        )
     else:
         publish_stage("Building the desktop app")
         # The desktop build mutates checkout-scoped node_modules and
@@ -362,8 +484,11 @@ def _build_desktop_product(project_root: Path, env: dict, publish_stage) -> None
         build_lock.acquire(wait=True)
         try:
             build_prepared_desktop(
-                desktop_dir, source_mode=False,
-                pnpm=shutil.which("pnpm", path=env["PATH"]), env=env, icons=project_root,
+                desktop_dir,
+                source_mode=False,
+                pnpm=shutil.which("pnpm", path=env["PATH"]),
+                env=env,
+                icons=project_root,
             )
         finally:
             build_lock.release()

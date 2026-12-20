@@ -21,9 +21,14 @@ def _single_query_clarify_callback(questions: list) -> dict:
     ``agent.clarify_timeout`` while the caller sees a silent hang. Answer immediately
     instead (#94943).
     """
-    return {"answers": {}, "outcome": "undelivered", "notice": (
-        "single-query mode: no user available to answer. Pick the best choices using your own "
-        "judgment, or make the most reasonable assumption you can, and continue.")}
+    return {
+        "answers": {},
+        "outcome": "undelivered",
+        "notice": (
+            "single-query mode: no user available to answer. Pick the best choices using your own "
+            "judgment, or make the most reasonable assumption you can, and continue."
+        ),
+    }
 
 
 def _current_runtime(cli) -> dict:
@@ -38,21 +43,30 @@ def _current_runtime(cli) -> dict:
         "api_mode": cli.api_mode,
         "command": cli.acp_command,
         "args": list(cli.acp_args or []),
-        "credential_pool": getattr(cli, "_credential_pool", None)}
+        "credential_pool": getattr(cli, "_credential_pool", None),
+    }
 
 
 def _route_signature(model, runtime: dict) -> tuple:
     """Hashable identity of (model, routing) used to detect when the agent must be rebuilt."""
     return (
-        model, runtime.get("provider"), runtime.get("requested_provider"), runtime.get("base_url"),
-        runtime.get("api_mode"), runtime.get("command"), tuple(runtime.get("args") or ()))
+        model,
+        runtime.get("provider"),
+        runtime.get("requested_provider"),
+        runtime.get("base_url"),
+        runtime.get("api_mode"),
+        runtime.get("command"),
+        tuple(runtime.get("args") or ()),
+    )
 
 
 def _cooldown_cause(entry) -> str:
     """Why a benched (exhausted) row is cooling down, from what the pool recorded: a rate-limit or
     quota response, a failed token refresh, or another HTTP failure."""
     reason = (entry.last_error_reason or "").lower()
-    if entry.last_error_code in (402, 429) or any(k in reason for k in ("rate", "quota", "insufficient")):
+    if entry.last_error_code in (402, 429) or any(
+        k in reason for k in ("rate", "quota", "insufficient")
+    ):
         return t("cli.startup.cooldown_cause_rate_limit")
     if entry.last_error_code is None or "refresh" in reason:
         return t("cli.startup.cooldown_cause_token_refresh")
@@ -65,6 +79,7 @@ def _credential_pool_notice(provider: str) -> tuple:
     time; a dead (quarantined) sign-in adds a line naming the re-login."""
     import time
     from agent.credential_pool import STATUS_DEAD, STATUS_EXHAUSTED, load_pool
+
     try:
         pool = load_pool(provider)
         if not pool.has_credentials() or pool.has_available():
@@ -77,12 +92,29 @@ def _credential_pool_notice(provider: str) -> tuple:
     if next_at is not None:
         minutes = max(1, int((next_at - time.time() + 59) // 60))
         benched = [e for e in entries if e.last_status == STATUS_EXHAUSTED]
-        cause = _cooldown_cause(benched[0]) if benched else t("cli.startup.cooldown_cause_failed_request")
-        lines.append(t("cli.startup.credential_cooling_down", provider=provider, cause=cause, minutes=minutes))
+        cause = (
+            _cooldown_cause(benched[0])
+            if benched
+            else t("cli.startup.cooldown_cause_failed_request")
+        )
+        lines.append(
+            t(
+                "cli.startup.credential_cooling_down",
+                provider=provider,
+                cause=cause,
+                minutes=minutes,
+            )
+        )
     dead = [e for e in entries if e.last_status == STATUS_DEAD]
     if dead:
-        reason = dead[0].last_error_message or dead[0].last_error_reason or t("cli.startup.sign_in_lost")
-        lines.append(t("cli.startup.sign_in_was_lost", provider=provider, reason=reason))
+        reason = (
+            dead[0].last_error_message
+            or dead[0].last_error_reason
+            or t("cli.startup.sign_in_lost")
+        )
+        lines.append(
+            t("cli.startup.sign_in_was_lost", provider=provider, reason=reason)
+        )
     return next_at is not None, lines
 
 
@@ -98,7 +130,8 @@ def _keyless_custom_base(base_url) -> bool:
     return bool(
         isinstance(base_url, str)
         and base_url
-        and not base_url_host_matches(base_url, "openrouter.ai"))
+        and not base_url_host_matches(base_url, "openrouter.ai")
+    )
 
 
 def _compression_descendant(session_db, session_id):
@@ -127,13 +160,18 @@ def _gateway_open(session_db, session_id):
     from hermes_cli.gateway_client import GatewayRPCError
     from hermes_cli.gateway_connection import RESUME_GONE
     from hermes_cli.gateway_session_store import GatewaySessionStore
+
     if not isinstance(session_db, GatewaySessionStore):
         return session_id, None
     try:
-        return session_db.attach(session_id).get("stored_session_id") or session_id, None
+        return session_db.attach(session_id).get(
+            "stored_session_id"
+        ) or session_id, None
     except GatewayRPCError as exc:
         return session_id, (str(exc) if str(exc) in RESUME_GONE else None)
-    except Exception:  # health: allow BLE001 -- no answer: the turn reports the lost connection itself
+    except (
+        Exception
+    ):  # health: allow BLE001 -- no answer: the turn reports the lost connection itself
         return session_id, None
 
 
@@ -143,7 +181,8 @@ def _user_display_text(content) -> str:
         return " ".join(
             part.get("text", "") if part.get("type") == "text" else "[image]"
             for part in content
-            if isinstance(part, dict) and part.get("type") in ("text", "image_url"))
+            if isinstance(part, dict) and part.get("type") in ("text", "image_url")
+        )
     return "" if content is None else str(content)
 
 
@@ -156,7 +195,11 @@ def _tool_calls_summary(tool_calls) -> str:
         if name not in names:
             names.append(name)
     names_str = ", ".join(names[:4]) + (", ..." if len(names) > 4 else "")
-    key = "cli.resume.tool_calls_one" if len(tool_calls) == 1 else "cli.resume.tool_calls_other"
+    key = (
+        "cli.resume.tool_calls_one"
+        if len(tool_calls) == 1
+        else "cli.resume.tool_calls_other"
+    )
     return t(key, count=len(tool_calls), names=names_str)
 
 
@@ -166,7 +209,9 @@ _RESUME_EVENT_KEYS = {
     "model_switch": "cli.resume.event_model_changed",
     "async_delegation_complete": "cli.resume.event_delegation_completed",
     "process_complete": "cli.resume.event_process_finished",
-    "auto_continue": "cli.resume.event_resumed_interrupted"}
+    "auto_continue": "cli.resume.event_resumed_interrupted",
+}
+
 
 def _collect_resume_entries(display_history, disp: dict, clean_assistant):
     """Displayable ``(role, text)`` recap entries from stored history, truncated per the
@@ -178,8 +223,13 @@ def _collect_resume_entries(display_history, disp: dict, clean_assistant):
     visible output are skipped, as are tool-call-only rows when ``resume_skip_tool_only``.
     """
     from session_rules.turns import (
-        STEER_DISPLAY_KIND, project_compaction_message_for_display, steer_display_text, withheld_prompt_text)
+        STEER_DISPLAY_KIND,
+        project_compaction_message_for_display,
+        steer_display_text,
+        withheld_prompt_text,
+    )
     from utils.text import sanitize_display_text as _sanitize_display_text
+
     max_user_len = int(disp.get("resume_max_user_chars", 300))
     max_asst_len = int(disp.get("resume_max_assistant_chars", 200))
     max_asst_lines = int(disp.get("resume_max_assistant_lines", 3))
@@ -196,8 +246,19 @@ def _collect_resume_entries(display_history, disp: dict, clean_assistant):
             continue
         if display_kind in _RESUME_EVENT_KEYS:
             metadata = msg.get("display_metadata") or {}
-            label = metadata.get("display_text") if display_kind in ("async_delegation_complete", "process_complete") else None
-            entries.append(("event", _sanitize_display_text(label or t(_RESUME_EVENT_KEYS[display_kind]))))
+            label = (
+                metadata.get("display_text")
+                if display_kind in ("async_delegation_complete", "process_complete")
+                else None
+            )
+            entries.append(
+                (
+                    "event",
+                    _sanitize_display_text(
+                        label or t(_RESUME_EVENT_KEYS[display_kind])
+                    ),
+                )
+            )
             continue
         if role == "user":
             # What the user typed: a compaction carrier shows only the ask it carries, never its handoff or frame.
@@ -205,8 +266,12 @@ def _collect_resume_entries(display_history, disp: dict, clean_assistant):
                 continue
             content = shown.get("content")
             # A mid-turn steer shows the user's words, not the model-facing marker.
-            steer = steer_display_text(msg) if display_kind == STEER_DISPLAY_KIND else None
-            text = _sanitize_display_text(withheld_prompt_text(msg) or steer or _user_display_text(content))
+            steer = (
+                steer_display_text(msg) if display_kind == STEER_DISPLAY_KIND else None
+            )
+            text = _sanitize_display_text(
+                withheld_prompt_text(msg) or steer or _user_display_text(content)
+            )
             if len(text) > max_user_len:
                 text = text[:max_user_len] + "..."
             entries.append(("user", text))
@@ -234,16 +299,22 @@ def _collect_resume_entries(display_history, disp: dict, clean_assistant):
 
 # (skin key, fallback) for recap panel colors: body text, session label, border, assistant label.
 _RESUME_SKIN_COLORS = (
-    ("banner_text", "#FFF8DC"), ("session_label", "#DAA520"), ("session_border", "#8B8682"),
-    ("ui_ok", "#8FBC8F"))
+    ("banner_text", "#FFF8DC"),
+    ("session_label", "#DAA520"),
+    ("session_border", "#8B8682"),
+    ("ui_ok", "#8FBC8F"),
+)
 
 
 def _resume_panel_colors() -> tuple:
     """Active-skin colors for ``_RESUME_SKIN_COLORS`` (fallbacks when no skin loads)."""
     try:
         from hermes_cli.skin_engine import get_active_skin
+
         _skin = get_active_skin()
-        return tuple(_skin.get_color(key, default) for key, default in _RESUME_SKIN_COLORS)
+        return tuple(
+            _skin.get_color(key, default) for key, default in _RESUME_SKIN_COLORS
+        )
     except Exception:
         return tuple(default for _, default in _RESUME_SKIN_COLORS)
 
@@ -267,7 +338,11 @@ class CLIAgentSetupMixin:
         False on auth failure."""
         from cli import ChatConsole, logger
         from hermes_cli.runtime_provider import (
-            deferred_token_mint, format_runtime_provider_error, resolve_runtime_provider)
+            deferred_token_mint,
+            format_runtime_provider_error,
+            resolve_runtime_provider,
+        )
+
         _primary_exc = None
         runtime = None
         _model_at_entry = self.model
@@ -282,8 +357,11 @@ class CLIAgentSetupMixin:
                 # or `hermes -m mimo-v2.5 --provider opencode-go` resolves an api_mode/base_url the
                 # sent model cannot use (#112600).
                 runtime = resolve_runtime_provider(
-                    requested=self.requested_provider, explicit_api_key=self._explicit_api_key,
-                    explicit_base_url=self._explicit_base_url, target_model=self.model or None)
+                    requested=self.requested_provider,
+                    explicit_api_key=self._explicit_api_key,
+                    explicit_base_url=self._explicit_base_url,
+                    target_model=self.model or None,
+                )
             except Exception as exc:
                 _primary_exc = exc
             if _primary_exc is not None and allow_fallback:
@@ -292,13 +370,24 @@ class CLIAgentSetupMixin:
                     _primary_exc = None
         if runtime is None:
             from hermes_cli.auth import AuthError, is_rate_limited_auth_error
-            self._credentials_rate_limited = bool(_primary_exc) and is_rate_limited_auth_error(_primary_exc)
+
+            self._credentials_rate_limited = bool(
+                _primary_exc
+            ) and is_rate_limited_auth_error(_primary_exc)
             # Only an explicit re-authentication requirement is terminal. Unknown
             # resolver/network failures must not acquire the sticky Kanban block.
-            self._credentials_terminal = isinstance(_primary_exc, AuthError) and _primary_exc.relogin_required
-            message = format_runtime_provider_error(_primary_exc) if _primary_exc else t("cli.startup.provider_resolution_failed")
+            self._credentials_terminal = (
+                isinstance(_primary_exc, AuthError) and _primary_exc.relogin_required
+            )
+            message = (
+                format_runtime_provider_error(_primary_exc)
+                if _primary_exc
+                else t("cli.startup.provider_resolution_failed")
+            )
             if getattr(self, "tool_progress_mode", "full") == "off":
-                print(message, file=sys.stderr)  # quiet/stream-json: stdout is machine-readable
+                print(
+                    message, file=sys.stderr
+                )  # quiet/stream-json: stdout is machine-readable
             else:
                 ChatConsole().print(f"[bold red]{message}[/]")
             return False
@@ -306,8 +395,11 @@ class CLIAgentSetupMixin:
         base_url = runtime.get("base_url")
         resolved_provider = runtime.get("provider", "openrouter")
         resolved_routing = (
-            resolved_provider, runtime.get("api_mode", self.api_mode), runtime.get("command"),
-            list(runtime.get("args") or []))
+            resolved_provider,
+            runtime.get("api_mode", self.api_mode),
+            runtime.get("command"),
+            list(runtime.get("args") or []),
+        )
         # A callable api_key is a bearer-token provider (Azure Entra ID): the OpenAI SDK
         # invokes it per request, so skip string validation / placeholder substitution.
         if not callable(api_key) and not (isinstance(api_key, str) and api_key):
@@ -317,11 +409,15 @@ class CLIAgentSetupMixin:
                 logger.debug(
                     "No API key for custom endpoint %s (source=%s), "
                     "using placeholder — local servers typically ignore auth",
-                    base_url, runtime.get("source", ""))
+                    base_url,
+                    runtime.get("source", ""),
+                )
             else:
                 _prov = (resolved_provider or self.requested_provider or "").strip()
                 if _prov and _prov != "auto":
-                    print(f"\n{t('cli.startup.no_api_key_for_provider', provider=_prov)}")
+                    print(
+                        f"\n{t('cli.startup.no_api_key_for_provider', provider=_prov)}"
+                    )
                 else:
                     print(f"\n{t('cli.startup.no_provider_configured')}")
                 print(f"   {t('cli.startup.run_model_or_setup')}")
@@ -330,7 +426,12 @@ class CLIAgentSetupMixin:
             print(f"\n{t('cli.startup.empty_base_url')}")
             return False
         credentials_changed = api_key != self.api_key or base_url != self.base_url
-        routing_changed = resolved_routing != (self.provider, self.api_mode, self.acp_command, self.acp_args)
+        routing_changed = resolved_routing != (
+            self.provider,
+            self.api_mode,
+            self.acp_command,
+            self.acp_args,
+        )
         self.provider, self.api_mode, self.acp_command, self.acp_args = resolved_routing
         self._credential_pool = runtime.get("credential_pool")
         self._provider_source = runtime.get("source")
@@ -341,8 +442,15 @@ class CLIAgentSetupMixin:
         # is just the provider slug/display name (`hermes chat --model <provider-name>`
         # would otherwise send the provider name as the model string -> 400).
         runtime_model = runtime.get("model")
-        if runtime_model and isinstance(runtime_model, str) and (
-            not self.model or self.model == self.provider or self.model == runtime.get("name")):
+        if (
+            runtime_model
+            and isinstance(runtime_model, str)
+            and (
+                not self.model
+                or self.model == self.provider
+                or self.model == runtime.get("name")
+            )
+        ):
             self.model = runtime_model
 
         # Still empty (e.g. `hermes auth add` without `hermes model`): fall back to the
@@ -350,12 +458,15 @@ class CLIAgentSetupMixin:
         if not self.model and resolved_provider:
             try:
                 from hermes_cli.models import get_default_model_for_provider
+
                 _default = get_default_model_for_provider(resolved_provider)
                 if _default:
                     self.model = _default
                     logger.info(
                         "No model configured — defaulting to %s for provider %s",
-                        _default, resolved_provider)
+                        _default,
+                        resolved_provider,
+                    )
             except Exception:
                 pass
 
@@ -368,13 +479,23 @@ class CLIAgentSetupMixin:
         # per-model contract the lazily built agent would otherwise miss (an always-thinking model
         # 400s on the primary's effort). Same chokepoint as /model, /new and --resume; an explicit
         # --reasoning is the user's intent for this run and outranks the new model's config.
-        if self.model != _model_at_entry and getattr(self, "_explicit_reasoning_config", None) is None:
+        if (
+            self.model != _model_at_entry
+            and getattr(self, "_explicit_reasoning_config", None) is None
+        ):
             from hermes_cli.cli_model_switch_mixin import _resolve_cli_reasoning
+
             _resolve_cli_reasoning(self)
-            logger.info("Model moved to %s: reasoning_config resolved: %s", self.model, self.reasoning_config)
+            logger.info(
+                "Model moved to %s: reasoning_config resolved: %s",
+                self.model,
+                self.reasoning_config,
+            )
 
         # AIAgent/OpenAI client holds auth at init, so rebuild on key/routing/model change.
-        if (credentials_changed or routing_changed or model_changed) and self.agent is not None:
+        if (
+            credentials_changed or routing_changed or model_changed
+        ) and self.agent is not None:
             _retire_agent(self)
             self._active_agent_route_signature = None
         return True
@@ -386,9 +507,12 @@ class CLIAgentSetupMixin:
         from cli import _cprint, logger
         from hermes_cli.auth import AuthError, primary_failure_wording
         from hermes_cli.runtime_provider import resolve_runtime_provider
+
         if not isinstance(primary_exc, AuthError):
             return None
-        _fb_chain = self._fallback_model if isinstance(self._fallback_model, list) else []
+        _fb_chain = (
+            self._fallback_model if isinstance(self._fallback_model, list) else []
+        )
         for _fb in _fb_chain:
             _fb_provider = (_fb.get("provider") or "").strip().lower()
             _fb_model = (_fb.get("model") or "").strip()
@@ -396,17 +520,33 @@ class CLIAgentSetupMixin:
                 continue
             try:
                 from hermes_cli.fallback_config import fallback_entry_runtime_kwargs
+
                 # target_model: the fallback entry names the model that will be sent; without it the
                 # ladder keys off config `default` (see _ensure_runtime_credentials, #112600).
                 runtime = resolve_runtime_provider(**fallback_entry_runtime_kwargs(_fb))
-                _why_log, _why = primary_failure_wording(primary_exc)  # #117482: quota is not auth
+                _why_log, _why = primary_failure_wording(
+                    primary_exc
+                )  # #117482: quota is not auth
                 logger.warning(
                     "Primary provider %s (%s). Falling through to fallback: %s/%s",
-                    _why_log, primary_exc, _fb_provider, _fb_model)
+                    _why_log,
+                    primary_exc,
+                    _fb_provider,
+                    _fb_model,
+                )
                 from gateway.warning_notifications import render_notification
+
                 render_notification(
-                    lambda: _cprint(t("cli.startup.switching_to_fallback", reason=_why, provider=_fb_provider, model=_fb_model)),
-                    platform="cli")
+                    lambda: _cprint(
+                        t(
+                            "cli.startup.switching_to_fallback",
+                            reason=_why,
+                            provider=_fb_provider,
+                            model=_fb_model,
+                        )
+                    ),
+                    platform="cli",
+                )
                 self.requested_provider = _fb_provider
                 self.model = _fb_model
                 # reasoning_config follows the swap in _ensure_runtime_credentials (the only caller).
@@ -429,12 +569,18 @@ class CLIAgentSetupMixin:
         """``(ready, error)``: *error* is the exception that stopped resolution — raised, or
         swallowed by the "auto" ladder and stamped on a keyless fallback — ``None`` when a provider
         resolved (usable or merely keyless). Never prints or mutates CLI state."""
-        from hermes_cli.runtime_provider import deferred_token_mint, resolve_runtime_provider
+        from hermes_cli.runtime_provider import (
+            deferred_token_mint,
+            resolve_runtime_provider,
+        )
+
         try:
             with deferred_token_mint():  # a readiness probe never needs a live token
                 runtime = resolve_runtime_provider(
-                    requested=self.requested_provider, explicit_api_key=self._explicit_api_key,
-                    explicit_base_url=self._explicit_base_url)
+                    requested=self.requested_provider,
+                    explicit_api_key=self._explicit_api_key,
+                    explicit_base_url=self._explicit_base_url,
+                )
         except Exception as exc:
             return False, exc
         if not isinstance(runtime, dict):
@@ -464,10 +610,15 @@ class CLIAgentSetupMixin:
         """
         from cli import _cprint
         from hermes_cli.auth import format_auth_error
+
         if error is None or getattr(error, "code", None) == "no_provider_configured":
             return False
         provider = getattr(error, "provider", None) or self.requested_provider
-        cooling, lines = _credential_pool_notice(provider) if provider and provider != "auto" else (False, [])
+        cooling, lines = (
+            _credential_pool_notice(provider)
+            if provider and provider != "auto"
+            else (False, [])
+        )
         _cprint("")
         if cooling:
             # A live cooldown is a wait, not a lost login: lead with it and skip the re-auth hint.
@@ -484,6 +635,7 @@ class CLIAgentSetupMixin:
         startup, TTY). Runs the same flow as ``hermes model`` so onboarding has a single
         source of truth. True when a provider was configured."""
         from cli import _cprint, logger
+
         _cprint("")
         _cprint(t("cli.startup.first_run_no_provider"))
         _cprint(f"  {t('cli.startup.first_run_pick_provider')}")
@@ -497,7 +649,10 @@ class CLIAgentSetupMixin:
             return False
         try:
             from hermes_cli.main import select_provider_and_model
-            from hermes_cli.observability.shared_metrics_setup import provider_setup_surface
+            from hermes_cli.observability.shared_metrics_setup import (
+                provider_setup_surface,
+            )
+
             with provider_setup_surface("cli_setup"):
                 select_provider_and_model()
         except (KeyboardInterrupt, EOFError, SystemExit):
@@ -513,15 +668,24 @@ class CLIAgentSetupMixin:
         # Re-sync CLI state from what the picker persisted so the next turn uses it without a restart.
         try:
             from hermes_cli.config import load_config
-            _model_cfg = (load_config().get("model") or {})
+
+            _model_cfg = load_config().get("model") or {}
             if isinstance(_model_cfg, dict):
-                self.requested_provider = (_model_cfg.get("provider") or "").strip() or self.requested_provider
-                _new_model = (_model_cfg.get("default") or _model_cfg.get("model") or "").strip()
+                self.requested_provider = (
+                    _model_cfg.get("provider") or ""
+                ).strip() or self.requested_provider
+                _new_model = (
+                    _model_cfg.get("default") or _model_cfg.get("model") or ""
+                ).strip()
                 self.model = _new_model or self.model
                 # The picker's model has its own per-model reasoning contract (see
                 # _resolve_cli_reasoning); an explicit --reasoning stays the user's intent.
-                if _new_model and getattr(self, "_explicit_reasoning_config", None) is None:
+                if (
+                    _new_model
+                    and getattr(self, "_explicit_reasoning_config", None) is None
+                ):
                     from hermes_cli.cli_model_switch_mixin import _resolve_cli_reasoning
+
                     _resolve_cli_reasoning(self)
         except Exception as exc:
             logger.debug("first-run config re-sync failed: %s", exc)
@@ -540,14 +704,23 @@ class CLIAgentSetupMixin:
         auto/cold tiers are applied per request by agent.fast_mode instead."""
         from agent.fast_mode import STATIC_TIERS
         from hermes_cli.models import resolve_fast_mode_overrides
+
         runtime = _current_runtime(self)
-        route = {"model": self.model, "runtime": runtime, "signature": _route_signature(self.model, runtime)}
+        route = {
+            "model": self.model,
+            "runtime": runtime,
+            "signature": _route_signature(self.model, runtime),
+        }
         overrides = None
         tier = getattr(self, "service_tier", None)
         if tier in STATIC_TIERS:
             try:
                 overrides = resolve_fast_mode_overrides(
-                    route["model"], provider=runtime["provider"], base_url=runtime["base_url"], tier=tier)
+                    route["model"],
+                    provider=runtime["provider"],
+                    base_url=runtime["base_url"],
+                    tier=tier,
+                )
             except Exception:
                 pass
         route["request_overrides"] = overrides
@@ -589,6 +762,7 @@ class CLIAgentSetupMixin:
         _preload_resumed_session() (called from run()) did not already populate it.
         False when the resume must abort (missing session / over the safe-resume limit)."""
         from cli import ChatConsole, _DIM, _RST, _accent_hex, _cprint
+
         session_meta = self._session_db.get_session(self.session_id)
         # Quiet mode (tool_progress_mode == "off") routes resume status lines to
         # stderr so stdout stays machine-readable for `$(hermes chat -Q --resume ...)`.
@@ -600,6 +774,7 @@ class CLIAgentSetupMixin:
                 print(plain, file=sys.stderr)
             else:
                 ChatConsole().print(rich)
+
         if not session_meta:
             hint = t("cli.resume.session_id_hint")
             not_found = t("cli.resume.session_not_found", session_id=self.session_id)
@@ -613,7 +788,9 @@ class CLIAgentSetupMixin:
         session_meta = self._follow_compression_chain(
             session_meta,
             lambda rid: ChatConsole().print(
-                f"[dim]{_escape(t('cli.resume.compressed_into', session_id=self.session_id, descendant=rid))}[/dim]"))
+                f"[dim]{_escape(t('cli.resume.compressed_into', session_id=self.session_id, descendant=rid))}[/dim]"
+            ),
+        )
         if getattr(self, "_resume_history_error", None):
             return False
         # Only the TIP session's rows are loaded here (no ancestors), so use the
@@ -623,32 +800,49 @@ class CLIAgentSetupMixin:
             self._resume_history_error = resume_limit_error
             _say(
                 t("cli.resume.cannot_resume", error=resume_limit_error),
-                f"[bold red]{_escape(t('cli.resume.cannot_resume_prefix'))}[/] {_escape(resume_limit_error)}")
+                f"[bold red]{_escape(t('cli.resume.cannot_resume_prefix'))}[/] {_escape(resume_limit_error)}",
+            )
             return False
-        restored = self._session_db.get_messages_as_conversation(self._resume_read_id, repair_alternation=True)
+        restored = self._session_db.get_messages_as_conversation(
+            self._resume_read_id, repair_alternation=True
+        )
         if restored:
             restored = [m for m in restored if m.get("role") != "session_meta"]
             self.conversation_history = restored
             msg_count = len([m for m in restored if m.get("role") == "user"])
-            title_part = f" \"{session_meta['title']}\"" if session_meta.get("title") else ""
+            title_part = (
+                f' "{session_meta["title"]}"' if session_meta.get("title") else ""
+            )
             counts = _resume_counts(msg_count, len(restored))
             _say(
                 f"{t('cli.resume.resumed_session')} {self.session_id}{title_part} {counts}",
                 f"[bold {_accent_hex()}]{_escape(t('cli.resume.resumed_session'))}[/] [bold]{_escape(self.session_id)}[/]"
-                f"[bold {_accent_hex()}]{_escape(title_part)}[/] {counts}")
+                f"[bold {_accent_hex()}]{_escape(title_part)}[/] {counts}",
+            )
             self._restore_session_state(session_meta, quiet=_quiet_mode)
         else:
-            no_messages = t("cli.resume.session_no_messages", session_id=self.session_id)
+            no_messages = t(
+                "cli.resume.session_no_messages", session_id=self.session_id
+            )
             _say(no_messages, f"[bold {_accent_hex()}]{_escape(no_messages)}[/]")
         self._reopen_session()
         return True
 
-    def _init_agent(self, *, model_override: str | None = None, runtime_override: dict | None = None,
-                    request_overrides: dict | None = None, allow_fallback: bool = True) -> bool:
+    def _init_agent(
+        self,
+        *,
+        model_override: str | None = None,
+        runtime_override: dict | None = None,
+        request_overrides: dict | None = None,
+        allow_fallback: bool = True,
+    ) -> bool:
         """Build the agent on first use; when resuming, restore history from SQLite.
         Returns True on success."""
         from cli import ChatConsole, _cprint, logger
-        from hermes_cli.gateway_agent import GatewayAgent as AIAgent  # the gateway runs the turn
+        from hermes_cli.gateway_agent import (
+            GatewayAgent as AIAgent,
+        )  # the gateway runs the turn
+
         if self.agent is not None:
             return True
 
@@ -657,30 +851,49 @@ class CLIAgentSetupMixin:
         self.finalize_preloaded_skills()
         # No deferred plugin discovery either: the gateway that runs the turn loads the plugins (PLG-7).
         self._install_tool_callbacks()
-        credentials_ready = (self._ensure_runtime_credentials() if allow_fallback
-                             else self._ensure_runtime_credentials(allow_fallback=False))
+        credentials_ready = (
+            self._ensure_runtime_credentials()
+            if allow_fallback
+            else self._ensure_runtime_credentials(allow_fallback=False)
+        )
         if not credentials_ready:
             return False
         # No MCP discovery here: the gateway session that runs the turn owns its MCP servers.
         from hermes_cli.cli_chat_error_copy import agent_init_failure_message
+
         if self._session_db is None:
             try:
                 from hermes_cli.gateway_session_store import session_store
+
                 self._session_db = session_store()
             except Exception as e:
-                logger.warning("SQLite session store not available — session will NOT be indexed: %s", e)
+                logger.warning(
+                    "SQLite session store not available — session will NOT be indexed: %s",
+                    e,
+                )
         try:
             self._ensure_gateway_session()
         except Exception as e:  # health: allow BLE001 -- any session.create/resume failure is main's agent-init failure copy, never a traceback
             from hermes_cli.gateway_owner_restart import exit_on_stopped_wait
-            exit_on_stopped_wait(self, e)  # -q: Ctrl+C during a gateway restart exits 130, not init-failure 1
+
+            exit_on_stopped_wait(
+                self, e
+            )  # -q: Ctrl+C during a gateway restart exits 130, not init-failure 1
             from hermes_cli.gateway_chat import exit_on_resume_refusal
-            exit_on_resume_refusal(e)  # -q: a changed flag on --resume is interactive startup's `Error:` + exit 2
-            ChatConsole().print(f"[bold red]{_escape(agent_init_failure_message(e))}[/]")
+
+            exit_on_resume_refusal(
+                e
+            )  # -q: a changed flag on --resume is interactive startup's `Error:` + exit 2
+            ChatConsole().print(
+                f"[bold red]{_escape(agent_init_failure_message(e))}[/]"
+            )
             return False
         if (
-            self._resumed and self._session_db and not self.conversation_history
-            and not self._load_resumed_history_late()):
+            self._resumed
+            and self._session_db
+            and not self.conversation_history
+            and not self._load_resumed_history_late()
+        ):
             return False
         try:
             runtime = runtime_override or _current_runtime(self)
@@ -696,55 +909,96 @@ class CLIAgentSetupMixin:
                 # See #94943.
                 _single_query_clarify_callback
                 if single_query_mode
-                else self._clarify_callback)
-            connection_callback = None if single_query_mode else self._connection_callback
+                else self._clarify_callback
+            )
+            connection_callback = (
+                None if single_query_mode else self._connection_callback
+            )
             self.agent = AIAgent(
-                model=effective_model, api_key=runtime.get("api_key"),
-                base_url=runtime.get("base_url"), provider=runtime.get("provider"),
+                model=effective_model,
+                api_key=runtime.get("api_key"),
+                base_url=runtime.get("base_url"),
+                provider=runtime.get("provider"),
                 requested_provider=runtime.get("requested_provider"),
-                api_mode=runtime.get("api_mode"), acp_command=runtime.get("command"),
-                acp_args=runtime.get("args"), credential_pool=runtime.get("credential_pool"),
+                api_mode=runtime.get("api_mode"),
+                acp_command=runtime.get("command"),
+                acp_args=runtime.get("args"),
+                credential_pool=runtime.get("credential_pool"),
                 max_iterations=self.max_turns,
                 run_budget_seconds=getattr(self, "run_budget_seconds", None),
-                enabled_toolsets=self.enabled_toolsets, disabled_toolsets=self.disabled_toolsets,
-                verbose_logging=self.verbose, quiet_mode=not self.verbose,
+                enabled_toolsets=self.enabled_toolsets,
+                disabled_toolsets=self.disabled_toolsets,
+                verbose_logging=self.verbose,
+                quiet_mode=not self.verbose,
                 tool_progress_mode=getattr(self, "tool_progress_mode", "all"),
-                ephemeral_system_prompt=self.system_prompt if self.system_prompt else None,
+                ephemeral_system_prompt=self.system_prompt
+                if self.system_prompt
+                else None,
                 prefill_messages=self.prefill_messages or None,
-                reasoning_config=self.reasoning_config, service_tier=self.service_tier,
+                reasoning_config=self.reasoning_config,
+                service_tier=self.service_tier,
                 # A --once level rides the admission; a session /reasoning is committed by the next rebuild.
-                push_reasoning=getattr(self, "_reasoning_user_set", False) and not one_turn,
-                request_overrides=request_overrides, providers_allowed=self._providers_only,
-                providers_ignored=self._providers_ignore, providers_order=self._providers_order,
+                push_reasoning=getattr(self, "_reasoning_user_set", False)
+                and not one_turn,
+                request_overrides=request_overrides,
+                providers_allowed=self._providers_only,
+                providers_ignored=self._providers_ignore,
+                providers_order=self._providers_order,
                 provider_sort=self._provider_sort,
                 provider_require_parameters=self._provider_require_params,
                 provider_data_collection=self._provider_data_collection,
                 openrouter_min_coding_score=self._openrouter_min_coding_score,
-                session_id=self.session_id, platform="cli", session_db=self._session_db,
+                session_id=self.session_id,
+                platform="cli",
+                session_db=self._session_db,
                 persistence=getattr(self._session_db, "persistence", None),
-                clarify_callback=clarify_callback, connection_callback=connection_callback,
-                connection_update_callback=None if single_query_mode else self._connection_on_change,
+                clarify_callback=clarify_callback,
+                connection_callback=connection_callback,
+                connection_update_callback=None
+                if single_query_mode
+                else self._connection_on_change,
                 # The gateway's model-guard refusal is asked like main's own guard; -q cannot answer it.
-                model_confirm_callback=None if single_query_mode else self._confirm_owner_model_switch,
+                model_confirm_callback=None
+                if single_query_mode
+                else self._confirm_owner_model_switch,
                 # Another viewer answering the gateway's clarify/sudo/secret request closes this modal.
-                modal_withdraw_callback=None if single_query_mode else self._withdraw_gateway_modal,
+                modal_withdraw_callback=None
+                if single_query_mode
+                else self._withdraw_gateway_modal,
                 one_turn=one_turn,
-                one_turn_reasoning=(pending_one_turn or {}).get("one_turn_reasoning") if one_turn else None,
-                one_turn_alias=(pending_one_turn or {}).get("one_turn_alias", "") if one_turn else "",
+                one_turn_reasoning=(pending_one_turn or {}).get("one_turn_reasoning")
+                if one_turn
+                else None,
+                one_turn_alias=(pending_one_turn or {}).get("one_turn_alias", "")
+                if one_turn
+                else "",
                 reasoning_callback=self._current_reasoning_callback(),
-                fallback_model=self._fallback_model, thinking_callback=self._on_thinking,
+                fallback_model=self._fallback_model,
+                thinking_callback=self._on_thinking,
                 checkpoints_enabled=self.checkpoints_enabled,
                 checkpoint_max_snapshots=self.checkpoint_max_snapshots,
                 checkpoint_max_total_size_mb=self.checkpoint_max_total_size_mb,
                 checkpoint_max_file_size_mb=self.checkpoint_max_file_size_mb,
-                pass_session_id=self.pass_session_id, skip_context_files=self.ignore_rules,
-                skip_memory=self.ignore_rules, tool_progress_callback=self._on_tool_progress,
-                tool_start_callback=self._on_tool_start if self._inline_diffs_enabled else None,
-                tool_complete_callback=self._on_tool_complete if self._inline_diffs_enabled else None,
-                stream_delta_callback=self._stream_delta if self.streaming_enabled else None,
-                tool_gen_callback=self._on_tool_gen_start if self.streaming_enabled else None,
-                notice_callback=self._on_notice, notice_clear_callback=self._on_notice_clear,
-                reaction_callback=self._on_reaction)
+                pass_session_id=self.pass_session_id,
+                skip_context_files=self.ignore_rules,
+                skip_memory=self.ignore_rules,
+                tool_progress_callback=self._on_tool_progress,
+                tool_start_callback=self._on_tool_start
+                if self._inline_diffs_enabled
+                else None,
+                tool_complete_callback=self._on_tool_complete
+                if self._inline_diffs_enabled
+                else None,
+                stream_delta_callback=self._stream_delta
+                if self.streaming_enabled
+                else None,
+                tool_gen_callback=self._on_tool_gen_start
+                if self.streaming_enabled
+                else None,
+                notice_callback=self._on_notice,
+                notice_clear_callback=self._on_notice_clear,
+                reaction_callback=self._on_reaction,
+            )
             # Reference for atexit memory-provider shutdown: ``_run_cleanup`` in cli.py
             # reads ``cli._active_agent_ref``, so this MUST write the ``cli`` module's
             # global — a ``global`` statement here would bind this module's namespace.
@@ -752,13 +1006,19 @@ class CLIAgentSetupMixin:
             # extraction into this mixin a ``global`` here would bind *this module's* namespace, leaving
             # ``cli._active_agent_ref`` None forever — so memory shutdown never ran on /exit (#49287).
             import cli as _cli
+
             _cli_mod: Any = _cli
             _cli_mod._active_agent_ref = self.agent
             self.agent.control_update_callback = self._mark_automation_stale
             from hermes_cli.gateway_tools_notify import paint_viewer_turn
-            self.agent.viewer_turn_callback = lambda event: paint_viewer_turn(self, event)
+
+            self.agent.viewer_turn_callback = lambda event: paint_viewer_turn(
+                self, event
+            )
             # Direct, like the cache repaint timer: -q and partial hosts have no app to repaint.
-            self.agent.usage_update_callback = lambda: (app := getattr(self, "_app", None)) and app.invalidate()
+            self.agent.usage_update_callback = lambda: (
+                (app := getattr(self, "_app", None)) and app.invalidate()
+            )
             # The suggestion lands while the prompt already shows: its placeholder repaints from the loop thread.
             self.agent.prompt_suggestion_callback = self.agent.usage_update_callback
             # Seed the agent's once-per-lifecycle auto_load cache with the bytes the preload
@@ -773,15 +1033,21 @@ class CLIAgentSetupMixin:
             self.agent._print_fn = self._agent_status_print
             self.agent._finite = single_query_mode  # -q/-Q: a finite gateway admission (headless clarify)
             from hermes_cli.gateway_tools import bind
-            bind(self.agent)  # main's dock / status bar / /stop read this session's gateway processes
+
+            bind(
+                self.agent
+            )  # main's dock / status bar / /stop read this session's gateway processes
             # Hydrate credits notices at session OPEN (parity with the TUI) so a depletion
             # warning shows before the first message. Idempotent + fail-open in the helper.
             try:
                 from agent.credits_tracker import seed_credits_at_session_start
+
                 seed_credits_at_session_start(self.agent)
             except Exception:
                 pass
-            self._active_agent_route_signature = _route_signature(effective_model, runtime)
+            self._active_agent_route_signature = _route_signature(
+                effective_model, runtime
+            )
             if getattr(self.agent, "reasoning_pushed", False):
                 # The session holds the pick now; later rebuilds (/fast, /personality, a route change)
                 # must not re-commit it (a resume, a prepare+commit, a receipt, an agent eviction each).
@@ -792,8 +1058,12 @@ class CLIAgentSetupMixin:
                 try:
                     self.agent._ensure_db_session()
                     if self.agent._session_db_created:
-                        self._session_db.set_session_title(self.session_id, self._pending_title)
-                        _cprint(f"  {t('cli.resume.title_applied', title=self._pending_title)}")
+                        self._session_db.set_session_title(
+                            self.session_id, self._pending_title
+                        )
+                        _cprint(
+                            f"  {t('cli.resume.title_applied', title=self._pending_title)}"
+                        )
                         self._pending_title = None
                     # else: row creation failed transiently — keep _pending_title for retry
                 except Exception as e:
@@ -803,8 +1073,10 @@ class CLIAgentSetupMixin:
         except Exception as e:
             console = ChatConsole()
             from hermes_cli.cli_chat_error_copy import agent_init_failure_message
+
             console.print(f"[bold red]{_escape(agent_init_failure_message(e))}[/]")
             from hermes_constants import partial_update_hint
+
             for line in partial_update_hint(e):
                 console.print(line)
             return False
@@ -819,18 +1091,23 @@ class CLIAgentSetupMixin:
             return None
         from cli import logger
         from persistence.conversation.messages import ResumeTooLarge
+
         try:
             safety_check = getattr(self._session_db, "assert_resume_safe", None)
             if not callable(safety_check):
                 return None
-            safety_check(getattr(self, "_resume_read_id", None) or self.session_id,
-                         **({"tip_only": True} if tip_only else {}))
+            safety_check(
+                getattr(self, "_resume_read_id", None) or self.session_id,
+                **({"tip_only": True} if tip_only else {}),
+            )
         except ResumeTooLarge as exc:
             return str(exc)
         except Exception as exc:
             logger.warning(
                 "Resume safety check failed for %s (proceeding without guard): %s",
-                self.session_id, exc)
+                self.session_id,
+                exc,
+            )
         return None
 
     def _preload_resumed_session(self) -> bool:
@@ -838,49 +1115,69 @@ class CLIAgentSetupMixin:
         it can be displayed; ``_init_agent()`` then skips its own DB round-trip. Sets
         ``self.conversation_history`` and prints the status line. True if history loaded."""
         from cli import _accent_hex
+
         if not self._resumed or not self._session_db:
             return False
         session_meta = self._session_db.get_session(self.session_id)
         if not session_meta:
-            self._console_print(f"[bold red]{_escape(t('cli.resume.session_not_found', session_id=self.session_id))}[/]")
+            self._console_print(
+                f"[bold red]{_escape(t('cli.resume.session_not_found', session_id=self.session_id))}[/]"
+            )
             self._console_print(f"[dim]{_escape(t('cli.resume.session_id_hint'))}[/]")
             return False
         session_meta = self._follow_compression_chain(
             session_meta,
             lambda rid: self._console_print(
-                f"[dim]{_escape(t('cli.resume.compressed_into', session_id=self.session_id, descendant=rid))}[/]"))
+                f"[dim]{_escape(t('cli.resume.compressed_into', session_id=self.session_id, descendant=rid))}[/]"
+            ),
+        )
         # A Kanban worker transcript resumes only through a dispatcher-owned run (#68779) —
         # an ordinary CLI resume would be a live writer the board cannot observe. Refuse AND
         # fall back to a fresh session id, so this process never appends to the worker row.
         from hermes_cli.kanban_resume_guard import kanban_resume_refusal
-        if (kanban_refusal := kanban_resume_refusal(self._session_db, self._resume_read_id)):
+
+        if kanban_refusal := kanban_resume_refusal(
+            self._session_db, self._resume_read_id
+        ):
             self._console_print(f"[bold red]{_escape(kanban_refusal)}[/]")
             self._resumed = False
             from session_rules.session_ids import new_session_id
+
             self.session_id = new_session_id(self.session_start)
             return False
         resume_limit_error = self._resume_history_limit_error()
         if resume_limit_error:
             self._resume_history_error = resume_limit_error
-            self._console_print(f"[bold red]{_escape(t('cli.resume.cannot_resume_prefix'))}[/] {resume_limit_error}")
+            self._console_print(
+                f"[bold red]{_escape(t('cli.resume.cannot_resume_prefix'))}[/] {resume_limit_error}"
+            )
             return False
-        restored, display_history = self._session_db.get_resume_conversations(self._resume_read_id)
+        restored, display_history = self._session_db.get_resume_conversations(
+            self._resume_read_id
+        )
         accent_color = _accent_hex()
         if not restored:
             self._console_print(
-                f"[{accent_color}]{_escape(t('cli.resume.session_no_messages', session_id=self.session_id))}[/]")
+                f"[{accent_color}]{_escape(t('cli.resume.session_no_messages', session_id=self.session_id))}[/]"
+            )
             return False
         restored = [m for m in restored if m.get("role") != "session_meta"]
         self.conversation_history = restored
-        self._resume_display_history = [m for m in display_history if m.get("role") != "session_meta"]
+        self._resume_display_history = [
+            m for m in display_history if m.get("role") != "session_meta"
+        ]
         from agent.context_compressor import is_user_originated_turn
+
         # Count only user-originated turns: legacy compaction handoffs are durable
         # role=user rows without display_kind.
-        msg_count = len([m for m in self._resume_display_history if is_user_originated_turn(m)])
+        msg_count = len(
+            [m for m in self._resume_display_history if is_user_originated_turn(m)]
+        )
         title_part = f' "{session_meta["title"]}"' if session_meta.get("title") else ""
         self._console_print(
             f"[{accent_color}]{_escape(t('cli.resume.resumed_session'))} [bold]{self.session_id}[/bold]"
-            f"{title_part} {_resume_counts(msg_count, len(restored))}[/]")
+            f"{title_part} {_resume_counts(msg_count, len(restored))}[/]"
+        )
         self._restore_session_state(session_meta)
         self._reopen_session()
         return True
@@ -888,14 +1185,25 @@ class CLIAgentSetupMixin:
     def _display_resumed_history(self):
         """Render a dim Rich-panel recap of the previous conversation, capped at the last
         ``resume_exchanges`` user/assistant exchanges with a hidden-count indicator."""
-        from cli import CLI_CONFIG, _record_output_history_entry, _strip_reasoning_tags, _suspend_output_history
+        from cli import (
+            CLI_CONFIG,
+            _record_output_history_entry,
+            _strip_reasoning_tags,
+            _suspend_output_history,
+        )
         from utils.text import sanitize_display_text as _sanitize_display_text
-        display_history = getattr(self, "_resume_display_history", self.conversation_history)
+
+        display_history = getattr(
+            self, "_resume_display_history", self.conversation_history
+        )
         if not display_history or self.resume_display == "minimal":
             return
         _disp = CLI_CONFIG.get("display", {})
         entries, _last_asst_idx, _last_asst_full = _collect_resume_entries(
-            display_history, _disp, lambda t: _sanitize_display_text(_strip_reasoning_tags(t)))
+            display_history,
+            _disp,
+            lambda t: _sanitize_display_text(_strip_reasoning_tags(t)),
+        )
         if not entries:
             return
         skipped = max(0, len(entries) - int(_disp.get("resume_exchanges", 10)) * 2)
@@ -907,35 +1215,63 @@ class CLIAgentSetupMixin:
                 entries[adj_idx] = ("assistant_last", _last_asst_full)
         from rich.panel import Panel
         from rich.text import Text
+
         _history_text_c, _session_label_c, _session_border_c, _assistant_label_c = (
-            _resume_panel_colors())
+            _resume_panel_colors()
+        )
 
         # role -> (label, label style, body style, continuation indent)
         you_label = f"  {t('cli.resume.label_you')} "
         assistant_label = f"  {t('cli.resume.label_assistant', agent_name='Hermes')} "
         role_styles = {
-            "user": (you_label, f"dim bold {_session_label_c}", "dim", " " * len(you_label)),
-            "assistant": (assistant_label, f"dim bold {_assistant_label_c}", "dim", " " * len(assistant_label)),
-            "assistant_last": (assistant_label, f"bold {_assistant_label_c}", "", " " * len(assistant_label)),  # full, non-dim
+            "user": (
+                you_label,
+                f"dim bold {_session_label_c}",
+                "dim",
+                " " * len(you_label),
+            ),
+            "assistant": (
+                assistant_label,
+                f"dim bold {_assistant_label_c}",
+                "dim",
+                " " * len(assistant_label),
+            ),
+            "assistant_last": (
+                assistant_label,
+                f"bold {_assistant_label_c}",
+                "",
+                " " * len(assistant_label),
+            ),  # full, non-dim
         }
         lines = Text()
         if skipped:
-            lines.append(f"  {t('cli.resume.earlier_messages', count=skipped)}\n\n", style="dim italic")
+            lines.append(
+                f"  {t('cli.resume.earlier_messages', count=skipped)}\n\n",
+                style="dim italic",
+            )
         for i, (role, text) in enumerate(entries):
             if role == "event":
                 lines.append(f"  ◈ {text}\n", style="dim italic")
             else:
                 label, label_style, body_style, indent = role_styles[role]
                 lines.append(label, style=label_style)
-                first, *rest = text.splitlines() or [""]  # first line inline, rest indented
+                first, *rest = text.splitlines() or [
+                    ""
+                ]  # first line inline, rest indented
                 lines.append(first + "\n", style=body_style)
                 for ml in rest:
                     lines.append(f"{indent}{ml}\n", style=body_style)
             if i < len(entries) - 1:
                 lines.append("")  # small gap
         panel = Panel(
-            lines, title=f"[dim {_session_label_c}]{_escape(t('cli.resume.panel_title'))}[/]",
-            border_style=f"dim {_session_border_c}", padding=(0, 1), style=_history_text_c)
-        _record_output_history_entry(lambda: self._render_resume_history_panel_lines(panel))
+            lines,
+            title=f"[dim {_session_label_c}]{_escape(t('cli.resume.panel_title'))}[/]",
+            border_style=f"dim {_session_border_c}",
+            padding=(0, 1),
+            style=_history_text_c,
+        )
+        _record_output_history_entry(
+            lambda: self._render_resume_history_panel_lines(panel)
+        )
         with _suspend_output_history():
             self._console_print(panel)

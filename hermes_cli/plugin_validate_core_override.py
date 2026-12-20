@@ -31,15 +31,30 @@ from hermes_cli._startup_fast import project_root_str
 
 from hermes_agent.compat.moves import MOVES
 
-_SKIP_DIRS = frozenset({"tests", "test", "node_modules", ".git", "__pycache__", ".venv", "venv", "site-packages"})
+_SKIP_DIRS = frozenset(
+    {
+        "tests",
+        "test",
+        "node_modules",
+        ".git",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+    }
+)
 
 
 @lru_cache(maxsize=1)
 def _hermes_top_level() -> frozenset:
     """Top-level importable names shipped by this Hermes checkout (packages and root modules)."""
     root = Path(project_root_str())
-    names = {p.name for p in root.iterdir() if p.is_dir() and (p / "__init__.py").is_file()}
-    names |= {p.stem for p in root.glob("*.py")} | {name.split(".")[0] for name in MOVES}
+    names = {
+        p.name for p in root.iterdir() if p.is_dir() and (p / "__init__.py").is_file()
+    }
+    names |= {p.stem for p in root.glob("*.py")} | {
+        name.split(".")[0] for name in MOVES
+    }
     # ``hermes_plugins.*`` is where the loader imports plugins (bundled platform adapters included):
     # rebinding another plugin's module is the same collision as rebinding core.
     return frozenset((names | {"hermes_plugins"}) - {"setup", "conftest"})
@@ -47,7 +62,9 @@ def _hermes_top_level() -> frozenset:
 
 def _is_test_file(rel: Path) -> bool:
     name = rel.name
-    return name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
+    return (
+        name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
+    )
 
 
 def _python_files(plugin_dir: Path) -> Iterable[tuple[Path, Path]]:
@@ -58,7 +75,9 @@ def _python_files(plugin_dir: Path) -> Iterable[tuple[Path, Path]]:
         yield path, rel
 
 
-def _runtime_files(plugin_dir: Path, files: dict[Path, ast.AST], local: set[str]) -> set[Path]:
+def _runtime_files(
+    plugin_dir: Path, files: dict[Path, ast.AST], local: set[str]
+) -> set[Path]:
     """The import closure of what Hermes loads: ``__init__.py`` (``register``) and ``dashboard/*.py``
     (dashboard plugin API). Benchmarks, CI and smoke scripts shipped beside them never run inside
     Hermes, so a stub they install into ``sys.modules`` is not a runtime override."""
@@ -76,18 +95,33 @@ def _runtime_files(plugin_dir: Path, files: dict[Path, ast.AST], local: set[str]
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom):
             if node.level:
-                base = rel.parent.parts[: len(rel.parent.parts) - (node.level - 1)] if node.level > 1 else rel.parent.parts
-                prefix = ".".join(base + tuple((node.module or "").split("."))).strip(".")
+                base = (
+                    rel.parent.parts[: len(rel.parent.parts) - (node.level - 1)]
+                    if node.level > 1
+                    else rel.parent.parts
+                )
+                prefix = ".".join(base + tuple((node.module or "").split("."))).strip(
+                    "."
+                )
                 names = [prefix] + [f"{prefix}.{a.name}".strip(".") for a in node.names]
             elif node.module:
                 names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
         found: set[Path] = set()
         for name in names:
-            if name.split(".")[0] in local or isinstance(node, ast.ImportFrom) and node.level:
+            if (
+                name.split(".")[0] in local
+                or isinstance(node, ast.ImportFrom)
+                and node.level
+            ):
                 found |= by_module.get(name, set())
         return found
 
-    roots = {rel for rel in files if rel == Path("__init__.py") or (len(rel.parts) == 2 and rel.parts[0] == "dashboard")}
+    roots = {
+        rel
+        for rel in files
+        if rel == Path("__init__.py")
+        or (len(rel.parts) == 2 and rel.parts[0] == "dashboard")
+    }
     seen: set[Path] = set()
     stack = list(roots)
     while stack:
@@ -131,17 +165,55 @@ def _call_name(node: ast.Call) -> str:
 # Constructors whose result is a plain container, never the plugin's own helper object (unless
 # the module rebinds the name: ``from .factory import make_recorder as set``).
 _CONTAINER_CTORS = frozenset({"set", "dict", "list", "frozenset"})
-_CONTAINER_DISPLAYS = (ast.Dict, ast.List, ast.Set, ast.DictComp, ast.ListComp, ast.SetComp)
+_CONTAINER_DISPLAYS = (
+    ast.Dict,
+    ast.List,
+    ast.Set,
+    ast.DictComp,
+    ast.ListComp,
+    ast.SetComp,
+)
 # Names / attributes that reach a namespace dynamically (``globals()["rec"] = ...``, frame locals,
 # ``builtins.set = ...``): a plugin using any of them gets no receiver-name exemption at all.
-_NAMESPACE_ESCAPES = frozenset({
-    "globals", "locals", "vars", "exec", "eval", "builtins", "__builtins__", "__dict__", "__setattr__",
-    "__globals__", "_getframe", "currentframe", "f_locals", "f_globals", "ctypes"})
-_TYPE_PARAMS = tuple(getattr(ast, n) for n in ("TypeVar", "ParamSpec", "TypeVarTuple") if hasattr(ast, n))
+_NAMESPACE_ESCAPES = frozenset(
+    {
+        "globals",
+        "locals",
+        "vars",
+        "exec",
+        "eval",
+        "builtins",
+        "__builtins__",
+        "__dict__",
+        "__setattr__",
+        "__globals__",
+        "_getframe",
+        "currentframe",
+        "f_locals",
+        "f_globals",
+        "ctypes",
+    }
+)
+_TYPE_PARAMS = tuple(
+    getattr(ast, n) for n in ("TypeVar", "ParamSpec", "TypeVarTuple") if hasattr(ast, n)
+)
 
 # Methods that change a list / dict / set in place.
-_MUTATORS = frozenset({
-    "append", "extend", "insert", "remove", "pop", "clear", "update", "setdefault", "add", "discard", "popitem"})
+_MUTATORS = frozenset(
+    {
+        "append",
+        "extend",
+        "insert",
+        "remove",
+        "pop",
+        "clear",
+        "update",
+        "setdefault",
+        "add",
+        "discard",
+        "popitem",
+    }
+)
 
 
 def _render(node: ast.AST) -> str:
@@ -159,7 +231,11 @@ def _has_mutator_call(node: ast.AST) -> bool:
     """Whether the chain already holds a mutator call (``m._hooks.setdefault(k, []).append``):
     that inner call is the finding, the outer one would repeat it."""
     while isinstance(node, (ast.Attribute, ast.Subscript, ast.Call)):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _MUTATORS:
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in _MUTATORS
+        ):
             return True
         node = node.func if isinstance(node, ast.Call) else node.value
     return False
@@ -179,11 +255,19 @@ class _Analysis:
         self.core_roots = core_roots - local
         self.core_returners: set[str] = set()
         self.param_patchers: dict[str, set[int]] = {}
-        self.param_mutators: dict[str, set[int]] = {}  # helpers mutating a parameter's private state
-        self.aliases: dict[str, str] = {}  # ``from .compat import server as gateway_server``
+        self.param_mutators: dict[
+            str, set[int]
+        ] = {}  # helpers mutating a parameter's private state
+        self.aliases: dict[
+            str, str
+        ] = {}  # ``from .compat import server as gateway_server``
         self.constants: dict[str, str] = {}  # module-level ``NAME = "module.path"``
-        self.rebound_ctors: frozenset = frozenset()  # container constructors the current module rebinds
-        self.containers: frozenset = frozenset()  # names every binding in the current module makes a container
+        self.rebound_ctors: frozenset = (
+            frozenset()
+        )  # container constructors the current module rebinds
+        self.containers: frozenset = (
+            frozenset()
+        )  # names every binding in the current module makes a container
 
     def _func_key(self, call: ast.Call) -> str:
         name = _call_name(call).split(".")[-1]
@@ -194,7 +278,10 @@ class _Analysis:
         if isinstance(node, _CONTAINER_DISPLAYS):
             return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            return node.func.id in _CONTAINER_CTORS and node.func.id not in self.rebound_ctors
+            return (
+                node.func.id in _CONTAINER_CTORS
+                and node.func.id not in self.rebound_ctors
+            )
         return False
 
     def helper_indices(self, table: dict[str, set[int]], call: ast.Call) -> set[int]:
@@ -204,7 +291,10 @@ class _Analysis:
         not a same-named plugin helper."""
         func = call.func
         if isinstance(func, ast.Attribute) and (
-                self.is_container(func.value) or isinstance(func.value, ast.Name) and func.value.id in self.containers):
+            self.is_container(func.value)
+            or isinstance(func.value, ast.Name)
+            and func.value.id in self.containers
+        ):
             return set()
         return table.get(self._func_key(call), set())
 
@@ -226,7 +316,10 @@ class _Analysis:
             if calls and self.is_core(node.func, tainted, calls):
                 return True
             name = _call_name(node)
-            if name in ("importlib.import_module", "import_module", "__import__") and node.args:
+            if (
+                name in ("importlib.import_module", "import_module", "__import__")
+                and node.args
+            ):
                 return self._lookup_is_core(node.args[0])
             if name == "sys.modules.get" and node.args:
                 return self._lookup_is_core(node.args[0])
@@ -243,7 +336,11 @@ class _Analysis:
         A name computed some other way (the plugin locating its own package) is not judged."""
         if isinstance(arg, ast.Name):
             arg = ast.Constant(self.constants.get(arg.id))
-        if isinstance(arg, ast.JoinedStr) and arg.values and isinstance(arg.values[0], ast.Constant):
+        if (
+            isinstance(arg, ast.JoinedStr)
+            and arg.values
+            and isinstance(arg.values[0], ast.Constant)
+        ):
             head = str(arg.values[0].value)
             return "." in head and self._core_module_name(head)
         return isinstance(arg, ast.Constant) and self._core_module_name(arg.value)
@@ -256,21 +353,40 @@ class _Analysis:
         assignment or delete, on a private receiver chain."""
         if isinstance(node, ast.Call):
             func = node.func
-            if isinstance(func, ast.Attribute) and func.attr in _MUTATORS \
-                    and self._private_core_state(func.value, derived) and not _has_mutator_call(func.value):
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr in _MUTATORS
+                and self._private_core_state(func.value, derived)
+                and not _has_mutator_call(func.value)
+            ):
                 return [f"{_render(func)}(...)"]
             name = _call_name(node)
-            return [f"{name}({_dotted(node.args[i]) or '<core>'}, ...)"
-                    for i in sorted(self.helper_indices(self.param_mutators, node))
-                    if i < len(node.args) and self.is_core(node.args[i], derived, calls=True)]
-        targets = node.targets if isinstance(node, (ast.Assign, ast.Delete)) else \
-            [node.target] if isinstance(node, (ast.AugAssign, ast.AnnAssign)) else []
-        return [_render(t) for target in targets
-                for t in (target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target])
-                if isinstance(t, ast.Subscript) and self._private_core_state(t, derived)]
+            return [
+                f"{name}({_dotted(node.args[i]) or '<core>'}, ...)"
+                for i in sorted(self.helper_indices(self.param_mutators, node))
+                if i < len(node.args)
+                and self.is_core(node.args[i], derived, calls=True)
+            ]
+        targets = (
+            node.targets
+            if isinstance(node, (ast.Assign, ast.Delete))
+            else [node.target]
+            if isinstance(node, (ast.AugAssign, ast.AnnAssign))
+            else []
+        )
+        return [
+            _render(t)
+            for target in targets
+            for t in (
+                target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target]
+            )
+            if isinstance(t, ast.Subscript) and self._private_core_state(t, derived)
+        ]
 
     # -- per-scope taint --------------------------------------------------------------------------
-    def scope_taint(self, nodes: list[ast.AST], inherited: set[str], calls: bool = False) -> set[str]:
+    def scope_taint(
+        self, nodes: list[ast.AST], inherited: set[str], calls: bool = False
+    ) -> set[str]:
         tainted = set(inherited)
         for _ in range(4):
             before = len(tainted)
@@ -279,23 +395,38 @@ class _Analysis:
                     for alias in node.names:
                         if self._core_module_name(alias.name):
                             tainted.add((alias.asname or alias.name).split(".")[0])
-                elif isinstance(node, ast.ImportFrom) and node.level == 0 and self._core_module_name(node.module):
+                elif (
+                    isinstance(node, ast.ImportFrom)
+                    and node.level == 0
+                    and self._core_module_name(node.module)
+                ):
                     tainted.update(a.asname or a.name for a in node.names)
-                elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                elif (
+                    isinstance(node, (ast.Assign, ast.AnnAssign))
+                    and node.value is not None
+                ):
                     if self.is_core(node.value, tainted, calls):
-                        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                        targets = (
+                            node.targets
+                            if isinstance(node, ast.Assign)
+                            else [node.target]
+                        )
                         tainted.update(_bound_names(targets))
                 elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
                     if self.is_core(node.iter, tainted, calls):
                         tainted.update(_bound_names([node.target]))
-                elif isinstance(node, ast.NamedExpr) and self.is_core(node.value, tainted, calls):
+                elif isinstance(node, ast.NamedExpr) and self.is_core(
+                    node.value, tainted, calls
+                ):
                     tainted.add(node.target.id)
             if len(tainted) == before:
                 break
         return tainted
 
     # -- sinks ------------------------------------------------------------------------------------
-    def rebinds(self, node: ast.AST, tainted: set[str], derived: set[str] | None = None) -> list[str]:
+    def rebinds(
+        self, node: ast.AST, tainted: set[str], derived: set[str] | None = None
+    ) -> list[str]:
         """``derived``: the scope's taint with core-function returns included (``scope_taint(calls=True)``)."""
         hits: list[str] = []
         targets: Sequence[ast.expr] = []
@@ -306,38 +437,72 @@ class _Analysis:
         elif isinstance(node, ast.Delete):
             targets = node.targets
         for target in targets:
-            for t in (target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target]):
+            for t in (
+                target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target]
+            ):
                 if isinstance(t, ast.Attribute) and self.is_core(t.value, tainted):
                     hits.append(_dotted(t) or t.attr)
                 elif isinstance(t, ast.Subscript) and _dotted(t.value) == "sys.modules":
-                    if isinstance(t.slice, ast.Constant) and self._core_module_name(t.slice.value):
+                    if isinstance(t.slice, ast.Constant) and self._core_module_name(
+                        t.slice.value
+                    ):
                         hits.append(f"sys.modules[{t.slice.value!r}]")
-                elif isinstance(t, ast.Subscript) and isinstance(t.value, ast.Attribute) \
-                        and self.is_core(t.value.value, tainted):
+                elif (
+                    isinstance(t, ast.Subscript)
+                    and isinstance(t.value, ast.Attribute)
+                    and self.is_core(t.value.value, tainted)
+                ):
                     hits.append(f"{_dotted(t.value) or t.value.attr}[...]")
         if isinstance(node, ast.Call):
             name = _call_name(node)
-            if name in ("setattr", "delattr") and node.args and self.is_core(node.args[0], tainted):
+            if (
+                name in ("setattr", "delattr")
+                and node.args
+                and self.is_core(node.args[0], tainted)
+            ):
                 hits.append(f"{name}({_dotted(node.args[0]) or '<core>'}, ...)")
-            elif name.endswith("patch.object") and node.args and self.is_core(node.args[0], tainted):
+            elif (
+                name.endswith("patch.object")
+                and node.args
+                and self.is_core(node.args[0], tainted)
+            ):
                 hits.append(f"patch.object({_dotted(node.args[0])}, ...)")
-            elif name.split(".")[-1] == "patch" and node.args and isinstance(node.args[0], ast.Constant) \
-                    and self._core_module_name(node.args[0].value):
+            elif (
+                name.split(".")[-1] == "patch"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and self._core_module_name(node.args[0].value)
+            ):
                 hits.append(f"patch({node.args[0].value!r})")
             else:
                 for index in sorted(self.helper_indices(self.param_patchers, node)):
-                    if index < len(node.args) and self.is_core(node.args[index], tainted):
-                        hits.append(f"{name}({_dotted(node.args[index]) or '<core>'}, ...)")
-        return hits + [h for h in self.private_mutations(node, tainted if derived is None else derived)
-                       if h not in hits]
+                    if index < len(node.args) and self.is_core(
+                        node.args[index], tainted
+                    ):
+                        hits.append(
+                            f"{name}({_dotted(node.args[index]) or '<core>'}, ...)"
+                        )
+        return hits + [
+            h
+            for h in self.private_mutations(
+                node, tainted if derived is None else derived
+            )
+            if h not in hits
+        ]
 
 
 def _def_time_parts(func: ast.AST) -> list[ast.AST]:
     """What a ``def`` statement evaluates in the enclosing scope: decorators, defaults, annotations."""
     args = func.args
-    parts = [*func.decorator_list, *args.defaults, *(d for d in args.kw_defaults if d is not None)]
+    parts = [
+        *func.decorator_list,
+        *args.defaults,
+        *(d for d in args.kw_defaults if d is not None),
+    ]
     params = [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg]
-    parts += [a.annotation for a in params if a is not None and a.annotation is not None]
+    parts += [
+        a.annotation for a in params if a is not None and a.annotation is not None
+    ]
     return parts + ([func.returns] if func.returns is not None else [])
 
 
@@ -354,7 +519,9 @@ def _walk_scope(stmt: ast.AST, class_bodies: bool = True):
         elif isinstance(node, ast.ClassDef) and not class_bodies:
             stack.extend([*node.decorator_list, *node.bases, *node.keywords])
         else:
-            stack.extend(c for c in ast.iter_child_nodes(node) if not isinstance(c, ast.Lambda))
+            stack.extend(
+                c for c in ast.iter_child_nodes(node) if not isinstance(c, ast.Lambda)
+            )
 
 
 def _bound_names(targets: Iterable[ast.AST]) -> set[str]:
@@ -370,14 +537,34 @@ def _bound_names(targets: Iterable[ast.AST]) -> set[str]:
 def _local_bindings(nodes: list[ast.AST]) -> set[str]:
     """Every name a scope binds (any binding form): a local shadows the enclosing scope's name.
     A comprehension's target is the comprehension's own, so it shadows nothing here."""
-    comp_targets = {id(n) for node in nodes if isinstance(node, ast.comprehension)
-                    for n in ast.walk(node.target)}
-    names = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))
-             and id(n) not in comp_targets}
+    comp_targets = {
+        id(n)
+        for node in nodes
+        if isinstance(node, ast.comprehension)
+        for n in ast.walk(node.target)
+    }
+    names = {
+        n.id
+        for n in nodes
+        if isinstance(n, ast.Name)
+        and isinstance(n.ctx, (ast.Store, ast.Del))
+        and id(n) not in comp_targets
+    }
     for node in nodes:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names.update((a.asname or a.name).split(".")[0] for a in node.names)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)) and node.name:
+        elif (
+            isinstance(
+                node,
+                (
+                    ast.FunctionDef,
+                    ast.AsyncFunctionDef,
+                    ast.ClassDef,
+                    ast.ExceptHandler,
+                ),
+            )
+            and node.name
+        ):
             names.add(node.name)
     return names
 
@@ -390,12 +577,22 @@ class _Scope:
         self.func, self.is_method, self.parent = func, is_method, parent
         self.nodes = [n for stmt in func.body for n in _walk_scope(stmt)]
         args = func.args
-        self.params = [a.arg for a in args.posonlyargs + args.args + args.kwonlyargs] + \
-            [a.arg for a in (args.vararg, args.kwarg) if a is not None]
-        self.globals = {n for node in self.nodes if isinstance(node, ast.Global) for n in node.names}
-        self.nonlocals = {n for node in self.nodes if isinstance(node, ast.Nonlocal) for n in node.names}
+        self.params = [
+            a.arg for a in args.posonlyargs + args.args + args.kwonlyargs
+        ] + [a.arg for a in (args.vararg, args.kwarg) if a is not None]
+        self.globals = {
+            n for node in self.nodes if isinstance(node, ast.Global) for n in node.names
+        }
+        self.nonlocals = {
+            n
+            for node in self.nodes
+            if isinstance(node, ast.Nonlocal)
+            for n in node.names
+        }
         own = [n for stmt in func.body for n in _walk_scope(stmt, class_bodies=False)]
-        self.locals = (_local_bindings(own) | set(self.params)) - self.globals - self.nonlocals
+        self.locals = (
+            (_local_bindings(own) | set(self.params)) - self.globals - self.nonlocals
+        )
         self.children: list[_Scope] = []
 
 
@@ -413,6 +610,7 @@ def _scopes(tree: ast.AST) -> list[_Scope]:
                 visit(child, True, parent)
             else:
                 visit(child, in_class, parent)
+
     visit(tree, False, None)
     by_func = {scope.func: scope for scope in found}
     for scope in found:
@@ -443,16 +641,23 @@ class _Module:
             taints: dict = {}
             for scope in self.scopes:
                 outer = taints[scope.parent] if scope.parent is not None else module
-                inherited = (outer - scope.locals - scope.globals) | (module & scope.globals) \
+                inherited = (
+                    (outer - scope.locals - scope.globals)
+                    | (module & scope.globals)
                     | to_func.get(scope.func, set())
+                )
                 taints[scope.func] = analysis.scope_taint(scope.nodes, inherited, calls)
             if not self.declares:
                 return module, taints
-            new_module = to_module | {n for s in self.scopes for n in taints[s.func] & s.globals}
+            new_module = to_module | {
+                n for s in self.scopes for n in taints[s.func] & s.globals
+            }
             new_func = {k: set(v) for k, v in to_func.items()}
             for scope in self.scopes:
                 if scope.parent is not None and taints[scope.func] & scope.nonlocals:
-                    new_func.setdefault(scope.parent, set()).update(taints[scope.func] & scope.nonlocals)
+                    new_func.setdefault(scope.parent, set()).update(
+                        taints[scope.func] & scope.nonlocals
+                    )
             if new_module == to_module and new_func == to_func:
                 break
             to_module, to_func = new_module, new_func
@@ -475,22 +680,41 @@ def _bindings(tree: ast.AST) -> list[tuple[str, ast.AST | None]]:
     found: list[tuple[str, ast.AST | None]] = []
     plain: set[int] = set()
     for node in ast.walk(tree):
-        pairs = [(t, node.value) for t in node.targets] if isinstance(node, ast.Assign) else \
-            [(node.target, node.value)] if isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value else []
+        pairs = (
+            [(t, node.value) for t in node.targets]
+            if isinstance(node, ast.Assign)
+            else [(node.target, node.value)]
+            if isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value
+            else []
+        )
         for target, value in pairs:
             if isinstance(target, ast.Name):
                 plain.add(id(target))
                 found.append((target.id, value))
     for node in ast.walk(tree):
         name = None
-        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load) and id(node) not in plain:
+        if (
+            isinstance(node, ast.Name)
+            and not isinstance(node.ctx, ast.Load)
+            and id(node) not in plain
+        ):
             name = node.id  # unpacking, for / with / comprehension targets, augassign, del, bare annotation
         elif isinstance(node, ast.arg):
             name = node.arg
         elif isinstance(node, ast.alias):
             name = (node.asname or node.name).split(".")[0]
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler,
-                               ast.MatchAs, ast.MatchStar, *_TYPE_PARAMS)):
+        elif isinstance(
+            node,
+            (
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.ClassDef,
+                ast.ExceptHandler,
+                ast.MatchAs,
+                ast.MatchStar,
+                *_TYPE_PARAMS,
+            ),
+        ):
             name = node.name
         elif isinstance(node, ast.MatchMapping):
             name = node.rest
@@ -508,13 +732,22 @@ def _namespace_escapes(modules: list[_Module]) -> tuple[bool, set[str]]:
     written: set[str] = set()
     for module in modules:
         for node in ast.walk(module.tree):
-            if isinstance(node, ast.Name) and node.id in _NAMESPACE_ESCAPES \
-                    or isinstance(node, ast.Attribute) and node.attr in _NAMESPACE_ESCAPES \
-                    or isinstance(node, ast.alias) and node.name.split(".")[0] in _NAMESPACE_ESCAPES:
+            if (
+                isinstance(node, ast.Name)
+                and node.id in _NAMESPACE_ESCAPES
+                or isinstance(node, ast.Attribute)
+                and node.attr in _NAMESPACE_ESCAPES
+                or isinstance(node, ast.alias)
+                and node.name.split(".")[0] in _NAMESPACE_ESCAPES
+            ):
                 return True, written
             if isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
                 written.add(node.attr)
-            elif isinstance(node, ast.Call) and _call_name(node) in ("setattr", "delattr") and len(node.args) > 1:
+            elif (
+                isinstance(node, ast.Call)
+                and _call_name(node) in ("setattr", "delattr")
+                and len(node.args) > 1
+            ):
                 if not isinstance(node.args[1], ast.Constant):
                     return True, written
                 written.add(str(node.args[1].value))
@@ -531,43 +764,64 @@ def _vet_containers(analysis: _Analysis, modules: list[_Module]) -> None:
         bindings = _bindings(module.tree)
         names = {name for name, _value in bindings}
         star = dynamic or "*" in names
-        module.rebound_ctors = _CONTAINER_CTORS if star else _CONTAINER_CTORS & (names | written)
+        module.rebound_ctors = (
+            _CONTAINER_CTORS if star else _CONTAINER_CTORS & (names | written)
+        )
         if star:
             continue
         analysis.rebound_ctors = module.rebound_ctors
-        bad = {name for name, value in bindings if value is None or not analysis.is_container(value)}
+        bad = {
+            name
+            for name, value in bindings
+            if value is None or not analysis.is_container(value)
+        }
         module.containers = frozenset(names - bad - written)
 
 
 def _enter_module(analysis: _Analysis, module: _Module) -> None:
-    analysis.rebound_ctors, analysis.containers = module.rebound_ctors, module.containers
+    analysis.rebound_ctors, analysis.containers = (
+        module.rebound_ctors,
+        module.containers,
+    )
 
 
 def _summarise_helpers(analysis: _Analysis, modules: list[_Module]) -> None:
     """Fixpoint over the whole plugin: which helpers return core values, rebind a parameter, or
     mutate a parameter's private state."""
     for _ in range(4):
-        before = (len(analysis.core_returners), sum(len(v) for v in analysis.param_patchers.values()),
-                  sum(len(v) for v in analysis.param_mutators.values()))
+        before = (
+            len(analysis.core_returners),
+            sum(len(v) for v in analysis.param_patchers.values()),
+            sum(len(v) for v in analysis.param_mutators.values()),
+        )
         for module in modules:
             _enter_module(analysis, module)
             _module_taint, taints = module.taints(analysis)
             for scope in module.scopes:
                 func = scope.func
-                if any(isinstance(n, ast.Return) and n.value is not None and analysis.is_core(n.value, taints[func])
-                       for n in scope.nodes):
+                if any(
+                    isinstance(n, ast.Return)
+                    and n.value is not None
+                    and analysis.is_core(n.value, taints[func])
+                    for n in scope.nodes
+                ):
                     analysis.core_returners.add(func.name)
                 params = [a.arg for a in func.args.posonlyargs + func.args.args]
                 # A method is called as ``obj.bind(module, ...)``: its call-site args start after ``self``.
                 offset = 1 if scope.is_method else 0
                 for index, param in enumerate(params[offset:]):
-                    nodes = _closure_nodes(scope, param) if scope.children else scope.nodes
+                    nodes = (
+                        _closure_nodes(scope, param) if scope.children else scope.nodes
+                    )
                     if any(analysis.rebinds(n, {param}, set()) for n in nodes):
                         analysis.param_patchers.setdefault(func.name, set()).add(index)
                     if any(analysis.private_mutations(n, {param}) for n in nodes):
                         analysis.param_mutators.setdefault(func.name, set()).add(index)
-        after = (len(analysis.core_returners), sum(len(v) for v in analysis.param_patchers.values()),
-                 sum(len(v) for v in analysis.param_mutators.values()))
+        after = (
+            len(analysis.core_returners),
+            sum(len(v) for v in analysis.param_patchers.values()),
+            sum(len(v) for v in analysis.param_mutators.values()),
+        )
         if after == before:
             break
 
@@ -578,7 +832,9 @@ def core_override_findings(plugin_dir: Path) -> list[str]:
     parsed: dict[Path, ast.AST] = {}
     for path, rel in _python_files(plugin_dir):
         try:
-            parsed[rel] = ast.parse(path.read_text(encoding="utf-8-sig", errors="replace"))
+            parsed[rel] = ast.parse(
+                path.read_text(encoding="utf-8-sig", errors="replace")
+            )
         except (SyntaxError, ValueError):
             continue
     local = _local_names(plugin_dir)
@@ -587,12 +843,21 @@ def core_override_findings(plugin_dir: Path) -> list[str]:
     analysis = _Analysis(_hermes_top_level(), local)
     for module in modules:
         for node in ast.walk(module.tree):
-            if isinstance(node, ast.ImportFrom) and (node.level or (node.module or "").split(".")[0] in local):
-                analysis.aliases.update({a.asname: a.name for a in node.names if a.asname})
+            if isinstance(node, ast.ImportFrom) and (
+                node.level or (node.module or "").split(".")[0] in local
+            ):
+                analysis.aliases.update(
+                    {a.asname: a.name for a in node.names if a.asname}
+                )
         for node in module.tree.body:
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) \
-                    and isinstance(node.value.value, str):
-                analysis.constants.update({n: node.value.value for n in _bound_names(node.targets)})
+            if (
+                isinstance(node, ast.Assign)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            ):
+                analysis.constants.update(
+                    {n: node.value.value for n in _bound_names(node.targets)}
+                )
 
     _vet_containers(analysis, modules)
     _summarise_helpers(analysis, modules)
@@ -607,7 +872,9 @@ def core_override_findings(plugin_dir: Path) -> list[str]:
         for nodes, taint, derived_taint in scopes:
             for node in nodes:
                 for target in analysis.rebinds(node, taint, derived_taint):
-                    findings.append((module.rel.as_posix(), getattr(node, "lineno", 0), target))
+                    findings.append(
+                        (module.rel.as_posix(), getattr(node, "lineno", 0), target)
+                    )
     return [f"{target} ({rel}:{line})" for rel, line, target in sorted(set(findings))]
 
 
@@ -615,8 +882,11 @@ def check_core_override(report, plugin_dir: Path) -> None:
     """Fail the report when the plugin's Python rebinds Hermes core at runtime."""
     hits = core_override_findings(plugin_dir)
     report.add(
-        "no core override", not hits,
+        "no core override",
+        not hits,
         "rebinds Hermes core at runtime (use a public hook, middleware or provider profile): "
-        + "; ".join(hits[:8]) + (f" (+{len(hits) - 8} more)" if len(hits) > 8 else "")
-        if hits else "no runtime rebinds of Hermes core",
+        + "; ".join(hits[:8])
+        + (f" (+{len(hits) - 8} more)" if len(hits) > 8 else "")
+        if hits
+        else "no runtime rebinds of Hermes core",
     )

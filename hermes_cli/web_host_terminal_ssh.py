@@ -3,6 +3,7 @@
 The serving Webapp owns the PTY and its retention. Remote ``serve --isolated`` stays headless,
 with no host-terminal endpoint; the shell rides the same SSH master as native Desktop's terminal.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +17,14 @@ from hermes_cli.web_host_terminal_sessions import HostOwner, TerminalExpired
 
 
 def _entry(path: Path, connection_id: str) -> dict | None:
-    return next((c for c in store.read_registry(path)["connections"] if c["id"] == connection_id), None)
+    return next(
+        (
+            c
+            for c in store.read_registry(path)["connections"]
+            if c["id"] == connection_id
+        ),
+        None,
+    )
 
 
 def _profile(ws: WebSocket) -> str:
@@ -35,13 +43,20 @@ class SshOwner(HostOwner):
             current = _entry(self.store_path, self.connection["id"])
         except (store.ConnectionStoreError, store.ConnectionStoreBusy):
             return False  # An unreadable registry cannot authorize more input to the old host.
-        return (super().current() and current is not None
-                and not store.connection_dial_fields_changed(self.connection, current))
+        return (
+            super().current()
+            and current is not None
+            and not store.connection_dial_fields_changed(self.connection, current)
+        )
 
     def matches(self, ws: WebSocket) -> bool:
         selected = getattr(ws.state, "ssh_terminal", None)
-        return (selected is not None and selected[0]["id"] == self.connection["id"]
-                and selected[1] == self.store_path and _profile(ws) == self.profile)
+        return (
+            selected is not None
+            and selected[0]["id"] == self.connection["id"]
+            and selected[1] == self.store_path
+            and _profile(ws) == self.profile
+        )
 
 
 def warm_tunnel(ws: WebSocket) -> None:
@@ -76,7 +91,11 @@ async def serve_ssh_terminal(ws: WebSocket, connection_id: str, admitted: str) -
     """After relay admission, serve an SSH terminal; False leaves other transports to the relay."""
     from hermes_cli.web_host_terminal import request_allowed
     from hermes_cli.web_host_terminal_sessions import host_terminal
-    from hermes_cli.web_server_chat import _PTY_BRIDGE_AVAILABLE, PtyUnavailableError, _pty_fail
+    from hermes_cli.web_server_chat import (
+        _PTY_BRIDGE_AVAILABLE,
+        PtyUnavailableError,
+        _pty_fail,
+    )
     from hermes_cli.web_server_surface import policy
     from hermes_cli.web_session_sockets import track
 
@@ -94,8 +113,13 @@ async def serve_ssh_terminal(ws: WebSocket, connection_id: str, admitted: str) -
     track(ws, admitted)
     await ws.accept()
     if not _PTY_BRIDGE_AVAILABLE:
-        await _pty_fail(ws, PtyUnavailableError("Pseudo-terminal support is not installed on this host."),
-                        surface="Terminal")
+        await _pty_fail(
+            ws,
+            PtyUnavailableError(
+                "Pseudo-terminal support is not installed on this host."
+            ),
+            surface="Terminal",
+        )
     else:
         await host_terminal(ws)
     return True

@@ -57,7 +57,9 @@ def api_module_names(name: str, dashboard_dir: Any) -> list[str]:
     except (OSError, RuntimeError):
         return [own] if own in sys.modules else []
     names = []
-    for module_name, module in list(sys.modules.items()):  # snapshot: imports run concurrently
+    for module_name, module in list(
+        sys.modules.items()
+    ):  # snapshot: imports run concurrently
         if module_name != own and not module_name.startswith(own + "_"):
             continue
         origin = getattr(module, "__file__", None)
@@ -82,18 +84,30 @@ def _build_routes(plugin: dict, enabled_set: set, disabled_set: set) -> Optional
     previous modules are back in ``sys.modules`` whenever this returns None."""
     from fastapi import FastAPI
     from hermes_cli.web_server_dashboard import _mount_one_plugin_api
+
     name, dashboard_dir = plugin["name"], plugin["_dir"]
     if not _hosted_update_loads(plugin):
         return None
-    previous = {n: sys.modules.pop(n) for n in api_module_names(name, dashboard_dir) if n in sys.modules}
+    previous = {
+        n: sys.modules.pop(n)
+        for n in api_module_names(name, dashboard_dir)
+        if n in sys.modules
+    }
     previous_revision = _mounted_revisions.get(name)
     scratch = FastAPI()
     try:
         mounted = _mount_one_plugin_api(scratch, plugin, enabled_set, disabled_set)
-    except (Exception, SystemExit):  # health: allow BLE001 -- third-party plugin code; preserve old routes
+    except (
+        Exception,
+        SystemExit,
+    ):  # health: allow BLE001 -- third-party plugin code; preserve old routes
         _log.warning("Plugin %s: API remount failed", name, exc_info=True)
         mounted = False
-    fresh = [r for r in scratch.router.routes if _is_plugin_route(r, name)] if mounted else []
+    fresh = (
+        [r for r in scratch.router.routes if _is_plugin_route(r, name)]
+        if mounted
+        else []
+    )
     if fresh:
         return fresh
     for module_name in api_module_names(name, dashboard_dir):
@@ -115,15 +129,27 @@ def _hosted_update_loads(plugin: dict) -> bool:
     updated dashboard API (it then serves it; a failure leaves it on the version it had). True without
     asking when the plugin runs in this process. Call after the trust gates passed: it runs the code."""
     from hermes_cli import plugin_isolation
-    if plugin.get("source") in ("bundled", "project") or plugin_isolation.isolation_mode() != plugin_isolation.ISOLATION_HOST:
+
+    if (
+        plugin.get("source") in ("bundled", "project")
+        or plugin_isolation.isolation_mode() != plugin_isolation.ISOLATION_HOST
+    ):
         return True
     name, dashboard_dir = plugin["name"], str(plugin["_dir"])
     try:
         plugin_isolation.requested_plugin_host().asgi_load(
-            name, dashboard_dir, str(plugin["_api_file"]), source_digest(dashboard_dir),
-            timeout=_HOSTED_LOAD_TIMEOUT_SECS)
+            name,
+            dashboard_dir,
+            str(plugin["_api_file"]),
+            source_digest(dashboard_dir),
+            timeout=_HOSTED_LOAD_TIMEOUT_SECS,
+        )
     except Exception:  # health: allow BLE001 -- the host runs third-party code; any failure keeps the old version
-        _log.warning("Plugin %s: its plugin host could not load the updated API", name, exc_info=True)
+        _log.warning(
+            "Plugin %s: its plugin host could not load the updated API",
+            name,
+            exc_info=True,
+        )
         return False
     return True
 
@@ -131,13 +157,18 @@ def _hosted_update_loads(plugin: dict) -> bool:
 def _remount_one(app: Any, plugin: dict, enabled_set: set, disabled_set: set) -> bool:
     """Swap plugin's live routes for freshly built ones. Caller holds ``_plugin_api_mount_lock``."""
     from hermes_cli.web_server_dashboard import _plugin_api_hot_mount
+
     name = plugin["name"]
     fresh = _build_routes(plugin, enabled_set, disabled_set)
     if fresh is None:
         return False
     routes = app.router.routes
-    stale = {id(r) for r in routes
-             if _is_plugin_route(r, name) and getattr(r, "endpoint", None) is not _plugin_api_hot_mount}
+    stale = {
+        id(r)
+        for r in routes
+        if _is_plugin_route(r, name)
+        and getattr(r, "endpoint", None) is not _plugin_api_hot_mount
+    }
     at = next((i for i, r in enumerate(routes) if id(r) in stale), len(routes))
     kept = [r for r in routes if id(r) not in stale]
     # One slice assignment: a request iterating the list on the loop thread sees the old table or
@@ -161,16 +192,22 @@ def remount_updated_plugin_apis() -> dict[str, list[str]]:
         from hermes_cli import web_server_dashboard as dashboard
         from hermes_cli.plugins_cmd import _get_disabled_set, _get_enabled_set
         from hermes_cli.web_server import _get_dashboard_plugins, app
+
         with dashboard._launch_profile_scope(), dashboard._plugin_api_mount_lock:
             enabled_set, disabled_set = _get_enabled_set(), _get_disabled_set()
             for plugin in _get_dashboard_plugins(force_rescan=True):
                 name = plugin.get("name", "")
                 recorded = _mounted_revisions.get(name)
-                if (recorded is None or not plugin.get("_api_file")
-                        or not dashboard._plugin_api_mounted(app, name)
-                        or source_digest(plugin["_dir"]) == recorded
-                        # Refused now (disabled since its mount): the runtime gate already answers for it.
-                        or dashboard._plugin_api_mount_skip_reason(plugin, enabled_set, disabled_set)):
+                if (
+                    recorded is None
+                    or not plugin.get("_api_file")
+                    or not dashboard._plugin_api_mounted(app, name)
+                    or source_digest(plugin["_dir"]) == recorded
+                    # Refused now (disabled since its mount): the runtime gate already answers for it.
+                    or dashboard._plugin_api_mount_skip_reason(
+                        plugin, enabled_set, disabled_set
+                    )
+                ):
                     continue
                 done = _remount_one(app, plugin, enabled_set, disabled_set)
                 result["remounted" if done else "failed"].append(name)

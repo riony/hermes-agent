@@ -25,7 +25,11 @@ class SelfIdentity:
     def matches(self, machine: dict) -> bool:
         if self.machine_id and machine.get("id") == self.machine_id:
             return True
-        return url_key(machine.get("dashboardUrl")) in self.urls if machine.get("dashboardUrl") else False
+        return (
+            url_key(machine.get("dashboardUrl")) in self.urls
+            if machine.get("dashboardUrl")
+            else False
+        )
 
 
 def own_identity(app_state: Any = None) -> SelfIdentity:
@@ -35,7 +39,12 @@ def own_identity(app_state: Any = None) -> SelfIdentity:
     from hermes_cli.dashboard_auth.prefix import resolve_public_url
     from hermes_constants import get_hermes_home
 
-    urls = {url_key(resolve_public_url(None)), url_key(webapp_settings(get_hermes_home()).public_url)}
+    urls = {
+        url_key(resolve_public_url(None)),
+        url_key(webapp_settings(get_hermes_home()).public_url),
+    }
     if app_state is not None:
         urls.add(url_key(resolve_public_url(app_state)))
-    return SelfIdentity(machine_id=own_cloud_machine_id(), urls=frozenset(u for u in urls if u))
+    return SelfIdentity(
+        machine_id=own_cloud_machine_id(), urls=frozenset(u for u in urls if u)
+    )

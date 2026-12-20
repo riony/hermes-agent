@@ -19,12 +19,18 @@ UPGRADE_TIMED_OUT = "That sign-in link has expired. Start again whenever you're 
 UPGRADE_NOT_COMPLETED = "Sign-in didn't finish. Try again whenever you're ready."
 # The account service was busy or unreachable mid sign-in (an ``anon_*`` code from
 # ``anon_auth.classify_mint_exception``): nothing was saved, so the copy reassures before the way forward.
-UPGRADE_SERVICE_BUSY = ("Signing in couldn't finish because the Nous service is busy. "
-                        "Try again in {wait}. Your session is still here in the meantime.")
-UPGRADE_SERVICE_UNREACHABLE = ("The Nous service couldn't be reached to finish signing you in. "
-                               "Check your internet connection and try again. Your session is still here.")
+UPGRADE_SERVICE_BUSY = (
+    "Signing in couldn't finish because the Nous service is busy. "
+    "Try again in {wait}. Your session is still here in the meantime."
+)
+UPGRADE_SERVICE_UNREACHABLE = (
+    "The Nous service couldn't be reached to finish signing you in. "
+    "Check your internet connection and try again. Your session is still here."
+)
 
-UPGRADE_NO_DEFAULT_TERMINAL = "No default model is set yet; run `hermes model` to pick one."
+UPGRADE_NO_DEFAULT_TERMINAL = (
+    "No default model is set yet; run `hermes model` to pick one."
+)
 UPGRADE_NO_DEFAULT_CHAT = "No default model is set yet; run /model to pick one."
 UPGRADE_WAITING = "Waiting for sign-in..."
 UPGRADE_WAITING_UP_TO = "Waiting for sign-in, up to {minutes}."
@@ -32,14 +38,17 @@ UPGRADE_CANCELLED = "\nSign-in cancelled."
 LOGIN_COMMAND = "/login"
 LOGIN_STARTING = "Starting sign-in..."
 LOGIN_DM_ONLY = "Sign in from a direct message with Hermes."
-LOGIN_BUSY_ELSEWHERE = "Another sign-in is already running on this Hermes. Try again in a few minutes."
+LOGIN_BUSY_ELSEWHERE = (
+    "Another sign-in is already running on this Hermes. Try again in a few minutes."
+)
 LOGIN_NOT_ALLOWED = "Only an operator of this Hermes can sign it in."
 # The card form (a surface with its own buttons) and the chat form (names `hermes model` and /login).
 # No refresh time: the allowance is several limits at once, so the soonest reset does not mean
 # the next message gets through.
 FREE_TIER_RATE_LIMIT_CARD = (
     "You've used up the free allowance for chatting without an account. "
-    "Sign in or sign up for Nous Portal to keep going, or connect a different provider.")
+    "Sign in or sign up for Nous Portal to keep going, or connect a different provider."
+)
 
 
 def free_tier_provider_door() -> str:
@@ -49,13 +58,17 @@ def free_tier_provider_door() -> str:
 
 
 def free_tier_rate_limit_chat() -> str:
-    return f"{FREE_TIER_RATE_LIMIT_CARD} {free_tier_provider_door()} To sign in: /login."
+    return (
+        f"{FREE_TIER_RATE_LIMIT_CARD} {free_tier_provider_door()} To sign in: /login."
+    )
 
 
 def format_wait_line(expires_in: int) -> str:
     """The honest "up to N minutes" line; N = ceil(expires_in / 60), singular at 1."""
     n = max(1, math.ceil(max(0, int(expires_in)) / 60))
-    return UPGRADE_WAITING_UP_TO.format(minutes=f"{n} minute" if n == 1 else f"{n} minutes")
+    return UPGRADE_WAITING_UP_TO.format(
+        minutes=f"{n} minute" if n == 1 else f"{n} minutes"
+    )
 
 
 # --- Sign-in states -----------------------------------------------------------------------------
@@ -71,8 +84,8 @@ class SignInState:
     """One step of a sign-in. Every state carries its own user copy; renderers never map."""
 
     kind: ClassVar[str] = ""
-    terminal: ClassVar[bool] = True     # False only for Code and Waiting
-    ok: ClassVar[bool] = False          # exit-code 0 / "this ended well"
+    terminal: ClassVar[bool] = True  # False only for Code and Waiting
+    ok: ClassVar[bool] = False  # exit-code 0 / "this ended well"
     precondition: ClassVar[bool] = False  # True only for AlreadySignedIn
 
     @property
@@ -132,9 +145,14 @@ class Completed(SignInState):
     ok: ClassVar[bool] = True
 
     def _lines(self, no_default: str) -> str:
-        lines = [f"Signed in as {self.email}." if self.email else "Signed in.", *self.handoff]
+        lines = [
+            f"Signed in as {self.email}." if self.email else "Signed in.",
+            *self.handoff,
+        ]
         if self.model_changed:
-            lines.append(f"Default model is now {self.model}." if self.model else no_default)
+            lines.append(
+                f"Default model is now {self.model}." if self.model else no_default
+            )
         return "\n".join(lines)
 
     @property
@@ -183,15 +201,22 @@ class Failed(SignInState):
     @property
     def retryable(self) -> bool:
         from hermes_cli import anon_auth as _core
-        return bool(self.reason.startswith("anon_") and self.reason not in _core.ANON_TERMINAL_CODES)
+
+        return bool(
+            self.reason.startswith("anon_")
+            and self.reason not in _core.ANON_TERMINAL_CODES
+        )
 
     @property
     def copy(self) -> str:
         from hermes_cli import anon_auth as _core
+
         if self.reason in _core.ANON_UNREACHABLE_CODES:
             return UPGRADE_SERVICE_UNREACHABLE
         if self.reason in (_core.ANON_RATE_LIMITED, _core.ANON_GATE_PAUSED):
-            return UPGRADE_SERVICE_BUSY.format(wait=_core.friendly_wait(self.retry_after or 60))
+            return UPGRADE_SERVICE_BUSY.format(
+                wait=_core.friendly_wait(self.retry_after or 60)
+            )
         if self.reason in _core.ANON_FAILURE_COPY:
             return _core.anon_failure_copy(self.reason, retry_after=self.retry_after)
         return UPGRADE_NOT_COMPLETED
@@ -200,7 +225,9 @@ class Failed(SignInState):
     def copy_terminal(self) -> str:
         if self.reason and self.copy != UPGRADE_NOT_COMPLETED:
             return self.copy
-        return f"Sign-in failed: {self.detail}" if self.detail else UPGRADE_NOT_COMPLETED
+        return (
+            f"Sign-in failed: {self.detail}" if self.detail else UPGRADE_NOT_COMPLETED
+        )
 
 
 @dataclass(frozen=True)
@@ -219,45 +246,61 @@ def _failed_from_exception(exc: BaseException) -> Failed:
     ``AuthError`` carries, or the wire's shape for a transport error. The raw detail never reaches a
     chat; ``copy_terminal`` may show it when nothing better is known."""
     from hermes_cli import anon_auth as _core
+
     err = _core.classify_mint_exception(exc)
     reason = str(err.code or "")
     if reason == _core.ANON_SERVER_ERROR and not isinstance(exc, _core.AuthError):
         # An unnamed local failure (a bad CA bundle, a lock timeout): keep the generic copy and its
         # terminal detail rather than blaming the service.
         return Failed(reason="", detail=str(exc))
-    return Failed(reason=reason, detail=str(exc), retry_after=float(err.retry_after or 0.0))
+    return Failed(
+        reason=reason, detail=str(exc), retry_after=float(err.retry_after or 0.0)
+    )
 
 
-def _default_persist_guard(is_cancelled: Callable[[], bool]) -> Callable[[], ContextManager[bool]]:
+def _default_persist_guard(
+    is_cancelled: Callable[[], bool],
+) -> Callable[[], ContextManager[bool]]:
     """The persist guard used when a surface brings none: proceed unless the attempt was stopped."""
+
     @contextlib.contextmanager
     def _guard():
         yield not is_cancelled()
+
     return _guard
 
 
 def _account_email(account_state: dict[str, Any], fallback: Optional[str]) -> str:
     """The signed-in account's email, read from its own access token."""
     from hermes_cli.auth_constants import _decode_jwt_claims
+
     email = _decode_jwt_claims(account_state.get("access_token")).get("email")
     return str(email or fallback or "").strip()
 
 
 def _handoff_lines(results: list[dict[str, Any]]) -> tuple[str, ...]:
     from hermes_cli.guest_handoff import result_lines
+
     return tuple(line for view in results for line in result_lines(view))
 
 
-def _handoff_status(results: list[dict[str, Any]], replaced: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+def _handoff_status(
+    results: list[dict[str, Any]], replaced: Optional[dict[str, Any]]
+) -> Optional[dict[str, Any]]:
     """The handoff a completed sign-in reports (``guest_handoff.wire_status`` form): the latest record its
     own run attempted, else the replaced free tier's saved record (another process held it), else
     None when it replaced no free tier. Read under the scope."""
     from hermes_cli import anon_auth as _core
     from hermes_cli.guest_handoff import record_status, wire_status
+
     if results:
         return wire_status(results[-1])
     anon_token = replaced.get("anon_token") if _core.is_guest_state(replaced) else None
-    status = record_status(anon_token) if isinstance(anon_token, str) and anon_token else None
+    status = (
+        record_status(anon_token)
+        if isinstance(anon_token, str) and anon_token
+        else None
+    )
     return wire_status(status) if status else None
 
 
@@ -272,8 +315,14 @@ def holds_signed_in_account(state: Any) -> bool:
     """
     from hermes_cli import anon_auth as _core
     from hermes_cli.auth_nous import _terminal_quarantine_marker, nous_grant_expiring
-    return (isinstance(state, dict) and bool(state) and not _core.is_guest_state(state)
-            and _terminal_quarantine_marker(state) is None and not nous_grant_expiring(state))
+
+    return (
+        isinstance(state, dict)
+        and bool(state)
+        and not _core.is_guest_state(state)
+        and _terminal_quarantine_marker(state) is None
+        and not nous_grant_expiring(state)
+    )
 
 
 def run_sign_in(
@@ -283,7 +332,9 @@ def run_sign_in(
     replace_account: bool = False,
     persist_guard: Optional[Callable[[], ContextManager[bool]]] = None,
     scope: Optional[Callable[[], ContextManager[Any]]] = None,
-    client_factory: Optional[Callable[[float, Any], ContextManager[httpx.Client]]] = None,
+    client_factory: Optional[
+        Callable[[float, Any], ContextManager[httpx.Client]]
+    ] = None,
 ) -> Iterator[SignInState]:
     """Sign in with a Nous account: the plain device-code login. Yields :class:`SignInState`s.
 
@@ -309,7 +360,11 @@ def run_sign_in(
     from hermes_cli.auth import PROVIDER_REGISTRY, _resolve_verify
     from hermes_cli.auth_device_flow import DeviceFlowCancelled, _request_device_code
     from hermes_cli.auth_error_copy import is_device_code_expired
-    from hermes_cli.auth_nous import _nous_http_client, _nous_portal_base_url, nous_install_scope
+    from hermes_cli.auth_nous import (
+        _nous_http_client,
+        _nous_portal_base_url,
+        nous_install_scope,
+    )
     from hermes_cli.guest_handoff import drain
 
     is_cancelled = cancelled or (lambda: False)
@@ -341,20 +396,36 @@ def run_sign_in(
             expires_in = int(device["expires_in"])
             interval = int(device.get("interval") or 5)
             deadline = time.monotonic() + max(1, expires_in)
-            yield Code(link=str(device["verification_uri_complete"]), code=str(device["user_code"]),
-                       expires_in=expires_in, interval=interval)
+            yield Code(
+                link=str(device["verification_uri_complete"]),
+                code=str(device["user_code"]),
+                expires_in=expires_in,
+                interval=interval,
+            )
             if is_cancelled():
                 yield Cancelled()
                 return
             yield Waiting()
             token_data = _core._poll_for_token(
-                client=client, portal_base_url=portal, client_id=client_id,
-                device_code=str(device["device_code"]), expires_in=max(1, int(deadline - time.monotonic())),
-                poll_interval=interval, cancelled=is_cancelled)
-        with open_scope():  # the inference URL allowlist reads the profile's NOUS_INFERENCE_BASE_URL
+                client=client,
+                portal_base_url=portal,
+                client_id=client_id,
+                device_code=str(device["device_code"]),
+                expires_in=max(1, int(deadline - time.monotonic())),
+                poll_interval=interval,
+                cancelled=is_cancelled,
+            )
+        with (
+            open_scope()
+        ):  # the inference URL allowlist reads the profile's NOUS_INFERENCE_BASE_URL
             account_state = _core._account_state_from_token(
-                token_data, portal_base_url=portal, client_id=client_id, scope=scope_str,
-                verify=verify, timeout_seconds=timeout_seconds)
+                token_data,
+                portal_base_url=portal,
+                client_id=client_id,
+                scope=scope_str,
+                verify=verify,
+                timeout_seconds=timeout_seconds,
+            )
     except DeviceFlowCancelled:
         yield Cancelled()
         return
@@ -366,7 +437,11 @@ def run_sign_in(
         return
     except Exception as exc:
         # The token endpoint's own ``expired_token`` answer is the same timeout as running out the clock.
-        yield TimedOut(detail=str(exc)) if is_device_code_expired(exc) else _failed_from_exception(exc)
+        yield (
+            TimedOut(detail=str(exc))
+            if is_device_code_expired(exc)
+            else _failed_from_exception(exc)
+        )
         return
 
     guard = persist_guard or _default_persist_guard(is_cancelled)
@@ -386,13 +461,17 @@ def run_sign_in(
         # must not escape next(gen).
         yield Failed(reason="", detail=str(exc))
         return
-    if not may_persist:                  # yielded outside the scope, never across it
+    if not may_persist:  # yielded outside the scope, never across it
         yield Cancelled()
         return
 
     yield Completed(
-        email=_account_email(account_state, next((v["account_email"] for v in handoff if v["account_email"]), None)),
+        email=_account_email(
+            account_state,
+            next((v["account_email"] for v in handoff if v["account_email"]), None),
+        ),
         model=str(settled.get("model") or ""),
         model_changed=bool(settled.get("changed")),
         handoff=_handoff_lines(handoff),
-        handoff_status=handoff_status)
+        handoff_status=handoff_status,
+    )

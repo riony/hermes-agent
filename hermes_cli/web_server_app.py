@@ -28,9 +28,12 @@ def _unlink_pty_markers(app: FastAPI) -> None:
 @asynccontextmanager
 async def standalone_lifespan(app: "FastAPI"):
     from hermes_cli.web_server import (
-        _eager_reconcile_own_session_db, _warm_gateway_module,
-        _start_desktop_cron_ticker, _dashboard_selftest_loop,
-        _auto_archive_ticker_loop, _terminate_desktop_managed_gateway,
+        _eager_reconcile_own_session_db,
+        _warm_gateway_module,
+        _start_desktop_cron_ticker,
+        _dashboard_selftest_loop,
+        _auto_archive_ticker_loop,
+        _terminate_desktop_managed_gateway,
     )
     from hermes_cli.web_server_chat import PTY_REGISTRY
 
@@ -108,6 +111,7 @@ async def standalone_lifespan(app: "FastAPI"):
     # gateway running the scheduler. Server `hermes dashboard` is unaffected —
     # it relies on its own gateway.
     from hermes_cli.process_identity import is_desktop_owned_backend
+
     cron_stop: threading.Event | None = None
     cron_thread: threading.Thread | None = None
     desktop_owned = is_desktop_owned_backend()
@@ -157,7 +161,9 @@ async def standalone_lifespan(app: "FastAPI"):
         except Exception as exc:
             logging.getLogger(__name__).warning("local runtime boot failed: %s", exc)
 
-    threading.Thread(target=_boot_local_runtime, daemon=True, name="local-runtime-boot").start()
+    threading.Thread(
+        target=_boot_local_runtime, daemon=True, name="local-runtime-boot"
+    ).start()
 
     # Records who carries inference for setup.status / free_tier.status and broadcasts `setup.ready`
     # (no identity is created at boot). Off-thread; the desktop's first setup.status waits on the
@@ -175,7 +181,9 @@ async def standalone_lifespan(app: "FastAPI"):
         yield
     finally:
         if session_relay is not None:
-            await session_relay.stop()  # releases the gateway; one it auto-started idle-exits on its own
+            await (
+                session_relay.stop()
+            )  # releases the gateway; one it auto-started idle-exits on its own
         try:
             tui_gateway.server.clear_tui_message_injector()
         except Exception:
@@ -239,9 +247,12 @@ async def http_lifespan(app: FastAPI):
             if policy(app.state).gateway_connections:
                 from hermes_cli import gateway_connections_ssh
                 from hermes_cli.gateway_connections_watch import watch_store
+
                 # Registered first so it runs last: the watcher stops, then every SSH tunnel this
                 # listener opened (and the remote serve it owns) is closed, never orphaned.
-                surface.push_async_callback(asyncio.to_thread, gateway_connections_ssh.close_all)
+                surface.push_async_callback(
+                    asyncio.to_thread, gateway_connections_ssh.close_all
+                )
                 await surface.enter_async_context(watch_store())
             yield
     finally:

@@ -4,6 +4,7 @@ Extracted from ``hermes_cli/gateway.py``. Bodies read facade helpers through ``_
 binding on ``hermes_cli.gateway``) so the seams tests and callers patch on the facade keep
 intercepting the moved code.
 """
+
 from __future__ import annotations
 
 import shutil
@@ -15,6 +16,7 @@ from hermes_cli.gateway_service_owner import separate_service_operations
 
 def _gw():
     from hermes_cli import gateway  # late: the facade imports this module
+
     return gateway
 
 
@@ -22,7 +24,10 @@ def _gw():
 # SMS, etc. live in plugins/platforms/<name>/ and are discovered via the platform registry.
 _PLATFORMS = [
     {
-        "key": "mattermost", "label": "Mattermost", "emoji": "💬", "token_var": "MATTERMOST_TOKEN",
+        "key": "mattermost",
+        "label": "Mattermost",
+        "emoji": "💬",
+        "token_var": "MATTERMOST_TOKEN",
         "setup_instructions": [
             "1. In Mattermost: Integrations → Bot Accounts → Add Bot Account",
             "   (System Console → Integrations → Bot Accounts must be enabled)",
@@ -32,25 +37,42 @@ _PLATFORMS = [
             "   Admins: System Console → User Management → Users → open your user.",
             "   Anyone: while logged in, open <server>/api/v4/users/me in a browser tab.",
             "   With the bot token: GET <server>/api/v4/users/username/<your-username>.",
-            "   Copy the \"id\" field. /users/me with the bot token returns the bot's ID.",
+            '   Copy the "id" field. /users/me with the bot token returns the bot\'s ID.',
             "   ⚠ This is NOT your username — it's a 26-character alphanumeric ID.",
             "5. To get a channel ID: click the channel name → View Info → copy the ID",
         ],
         "vars": [
-            {"name": "MATTERMOST_URL", "prompt": "Server URL (e.g. https://mm.example.com)",
-             "password": False, "help": "Your Mattermost server URL. Works with any self-hosted instance."},
-            {"name": "MATTERMOST_TOKEN", "prompt": "Bot token", "password": True,
-             "help": "Paste the bot token from step 2 above."},
-            {"name": "MATTERMOST_ALLOWED_USERS", "prompt": "Allowed user IDs (comma-separated)",
-             "password": False, "is_allowlist": True,
-             "help": "Your user ID from step 4 above (26 characters, not your @username)."},
-            {"name": "MATTERMOST_HOME_CHANNEL",
-             "prompt": "Home channel ID (for cron/notification delivery, or empty to set later with /sethome)",
-             "password": False, "help": "Channel ID where Hermes delivers cron results and notifications."},
-            {"name": "MATTERMOST_REPLY_MODE",
-             "prompt": "Reply mode — 'off' for flat messages, 'thread' for threaded replies (default: off)",
-             "password": False,
-             "help": "off = flat channel messages, thread = replies nest under your message."},
+            {
+                "name": "MATTERMOST_URL",
+                "prompt": "Server URL (e.g. https://mm.example.com)",
+                "password": False,
+                "help": "Your Mattermost server URL. Works with any self-hosted instance.",
+            },
+            {
+                "name": "MATTERMOST_TOKEN",
+                "prompt": "Bot token",
+                "password": True,
+                "help": "Paste the bot token from step 2 above.",
+            },
+            {
+                "name": "MATTERMOST_ALLOWED_USERS",
+                "prompt": "Allowed user IDs (comma-separated)",
+                "password": False,
+                "is_allowlist": True,
+                "help": "Your user ID from step 4 above (26 characters, not your @username).",
+            },
+            {
+                "name": "MATTERMOST_HOME_CHANNEL",
+                "prompt": "Home channel ID (for cron/notification delivery, or empty to set later with /sethome)",
+                "password": False,
+                "help": "Channel ID where Hermes delivers cron results and notifications.",
+            },
+            {
+                "name": "MATTERMOST_REPLY_MODE",
+                "prompt": "Reply mode — 'off' for flat messages, 'thread' for threaded replies (default: off)",
+                "password": False,
+                "help": "off = flat channel messages, thread = replies nest under your message.",
+            },
         ],
     },
 ]
@@ -65,12 +87,17 @@ def _all_platforms(catalog: bool = False) -> list[dict]:
     installs it first. Status summaries leave it off: a row that is not installed is no progress."""
     try:
         from hermes_cli.catalog_platform_listing import refresh_platform_plugins
+
         refresh_platform_plugins()  # a plugin installed since the menu last drew (background default install)
     except Exception as e:
         _gw().logger.debug("plugin discovery failed during platform enumeration: %s", e)
 
     hide_matrix = sys.platform == "win32"
-    platforms = [dict(p) for p in _gw()._PLATFORMS if not (hide_matrix and p.get("key") == "matrix")]
+    platforms = [
+        dict(p)
+        for p in _gw()._PLATFORMS
+        if not (hide_matrix and p.get("key") == "matrix")
+    ]
     by_key = {p["key"]: p for p in platforms}
 
     try:
@@ -84,17 +111,33 @@ def _all_platforms(catalog: bool = False) -> list[dict]:
         platforms.append(_registry_row(entry))
     if catalog:
         from hermes_cli.catalog_platform_listing import available_catalog_platforms
-        provided = {name for p in platforms for name in (p["key"], getattr(p.get("_registry_entry"), "plugin_name", ""))}
-        platforms += [{"key": row.name, "label": row.title, "emoji": "📦", "token_var": "", "_catalog_platform": row}
-                      for row in available_catalog_platforms(provided)]
+
+        provided = {
+            name
+            for p in platforms
+            for name in (p["key"], getattr(p.get("_registry_entry"), "plugin_name", ""))
+        }
+        platforms += [
+            {
+                "key": row.name,
+                "label": row.title,
+                "emoji": "📦",
+                "token_var": "",
+                "_catalog_platform": row,
+            }
+            for row in available_catalog_platforms(provided)
+        ]
     return platforms
 
 
 def _registry_row(entry) -> dict:
     return {
-        "key": entry.name, "label": entry.label, "emoji": entry.emoji,
+        "key": entry.name,
+        "label": entry.label,
+        "emoji": entry.emoji,
         "token_var": entry.required_env[0] if entry.required_env else "",
-        "install_hint": entry.install_hint, "_registry_entry": entry,
+        "install_hint": entry.install_hint,
+        "_registry_entry": entry,
     }
 
 
@@ -114,6 +157,7 @@ def _platform_status(platform: dict) -> str:
         try:
             if entry.is_connected is not None:
                 from gateway.config import PlatformConfig
+
                 configured = bool(entry.is_connected(PlatformConfig(enabled=True)))
             else:
                 configured = bool(entry.check_fn())
@@ -129,7 +173,9 @@ def _platform_status(platform: dict) -> str:
 
 def _set_platform_unauthorized_dm_behavior(platform_key: str, behavior: str) -> None:
     """Persist a platform-specific unauthorized-DM policy in config.yaml."""
-    _gw().write_platform_config_field(platform_key, "unauthorized_dm_behavior", behavior, raw=True)
+    _gw().write_platform_config_field(
+        platform_key, "unauthorized_dm_behavior", behavior, raw=True
+    )
 
 
 def print_setup_header(title: str) -> None:
@@ -165,16 +211,20 @@ def prompt_csv(prompt_text: str, default: str) -> str:
 
 # (default index, *choices) for the no-allowlist access prompt, keyed by is_email.
 _UNAUTHORIZED_ACCESS_CHOICES = {
-    True: (3,
+    True: (
+        3,
         "Enable open access (any email sender can message the bot)",
         "Use DM pairing (unknown email senders receive a pairing code)",
         "Politely decline unknown senders (one-time message, then silence)",
-        "Keep unknown senders silent"),
-    False: (1,
+        "Keep unknown senders silent",
+    ),
+    False: (
+        1,
         "Enable open access (anyone can message the bot)",
         "Use DM pairing (unknown users request access, you approve with 'hermes pairing approve')",
         "Politely decline unknown senders (one-time message, then silence)",
-        "Skip for now (bot will deny all users until configured)"),
+        "Skip for now (bot will deny all users until configured)",
+    ),
 }
 
 
@@ -183,18 +233,26 @@ def _prompt_unauthorized_access(platform_key: str) -> None:
     is_email = platform_key == "email"
     print()
     default_idx, *access_choices = _UNAUTHORIZED_ACCESS_CHOICES[is_email]
-    access_idx = _gw().prompt_choice("  How should unauthorized users be handled?", access_choices, default_idx)
+    access_idx = _gw().prompt_choice(
+        "  How should unauthorized users be handled?", access_choices, default_idx
+    )
     if access_idx == 0:
-        _gw().save_env_value("EMAIL_ALLOW_ALL_USERS" if is_email else "GATEWAY_ALLOW_ALL_USERS", "true")
+        _gw().save_env_value(
+            "EMAIL_ALLOW_ALL_USERS" if is_email else "GATEWAY_ALLOW_ALL_USERS", "true"
+        )
         _gw().print_warning("  Open access enabled — anyone can use your bot!")
     elif access_idx == 1:
         if is_email:
             _set_platform_unauthorized_dm_behavior("email", "pair")
-        _gw().print_success("  DM pairing mode — users will receive a code to request access.")
+        _gw().print_success(
+            "  DM pairing mode — users will receive a code to request access."
+        )
         _gw().print_info("  Approve with: hermes pairing approve <platform> <code>")
     elif access_idx == 2:
         _set_platform_unauthorized_dm_behavior(platform_key, "decline")
-        _gw().print_success("  Unknown senders get one polite decline, then silence (unauthorized_dm_behavior: decline).")
+        _gw().print_success(
+            "  Unknown senders get one polite decline, then silence (unauthorized_dm_behavior: decline)."
+        )
     elif is_email:
         _gw().print_success("  Unknown email senders will be ignored.")
     else:
@@ -206,13 +264,15 @@ def _telegram_auto_setup(token_var: str) -> tuple[bool, object]:
     print()
     _gw()._print_info_lines(
         "  Telegram can be configured automatically with a managed bot:",
-        "  [1] Automatic (scan QR → confirm in Telegram → done)", "  [2] Manual BotFather token",
+        "  [1] Automatic (scan QR → confirm in Telegram → done)",
+        "  [2] Manual BotFather token",
     )
     if _gw().prompt("  Choice [1/2]", default="1").strip() != "1":
         return False, None
     try:
         from hermes_cli.telegram_managed_bot import (
-            auto_setup_telegram_bot_result, is_valid_telegram_bot_token,
+            auto_setup_telegram_bot_result,
+            is_valid_telegram_bot_token,
         )
     except ImportError:
         _gw().print_warning("  Automatic setup is unavailable in this install.")
@@ -243,13 +303,18 @@ def _clean_discord_ids(cleaned: str) -> str:
     return ",".join(parts)
 
 
-def _prompt_allowlist_var(var: dict, platform_key: str, auto_owner_user_id) -> str | None:
+def _prompt_allowlist_var(
+    var: dict, platform_key: str, auto_owner_user_id
+) -> str | None:
     """Allowlist prompt for one var; returns the saved value or None (open-access prompt shown)."""
     if "TELEGRAM" in var["name"] and auto_owner_user_id:
         detected_id = str(auto_owner_user_id)
         _gw().print_success(f"  Detected your Telegram user ID: {detected_id}")
         if _gw().prompt_yes_no("  Allow this Telegram account to use the bot?", True):
-            extra = _gw().prompt("  Additional allowed user IDs (comma-separated, optional)", password=False)
+            extra = _gw().prompt(
+                "  Additional allowed user IDs (comma-separated, optional)",
+                password=False,
+            )
             ids = [detected_id]
             for uid in extra.replace(" ", "").split(","):
                 if uid and uid not in ids:
@@ -279,7 +344,12 @@ def _prompt_allowlist_var(var: dict, platform_key: str, auto_owner_user_id) -> s
 def _setup_standard_platform(platform: dict):
     """Interactive setup for Telegram, Discord, or Slack."""
     from hermes_cli.setup_hidden_env import is_setup_hidden_env as _is_setup_hidden_env
-    emoji, label, token_var = platform["emoji"], platform["label"], platform["token_var"]
+
+    emoji, label, token_var = (
+        platform["emoji"],
+        platform["label"],
+        platform["token_var"],
+    )
     print_setup_header(f"{emoji} {label}")
 
     instructions = platform.get("setup_instructions")
@@ -298,8 +368,11 @@ def _setup_standard_platform(platform: dict):
 
     # Skip knobs the setup forms hide (home channel, reply mode, proxy...): they're self-configuring.
     setup_vars = [
-        v for v in platform["vars"]
-        if v["name"] == token_var or v.get("is_allowlist") or not _is_setup_hidden_env(v["name"])
+        v
+        for v in platform["vars"]
+        if v["name"] == token_var
+        or v.get("is_allowlist")
+        or not _is_setup_hidden_env(v["name"])
     ]
 
     for var in setup_vars:
@@ -344,6 +417,7 @@ def _setup_standard_platform(platform: dict):
 def _builtin_setup_fn(key: str):
     """Resolve a built-in platform's setup function; late-bound to dodge the hermes_cli.setup cycle."""
     from hermes_cli import setup as _s
+
     return {
         # telegram/discord/slack/whatsapp/feishu setup_fns come from their plugins.
         "webhooks": _gw().setup_platforms._setup_webhooks,
@@ -373,9 +447,13 @@ def _configure_platform(platform: dict) -> None:
     print_setup_header(f"{platform.get('emoji', '🔌')} {label}")
     required = entry.required_env if entry else []
     if required:
-        _gw().print_info(f"  Set these env vars in ~/.hermes/.env: {', '.join(required)}")
+        _gw().print_info(
+            f"  Set these env vars in ~/.hermes/.env: {', '.join(required)}"
+        )
     else:
-        _gw().print_info(f"  Configure {label} in config.yaml under gateway.platforms.{platform['key']}")
+        _gw().print_info(
+            f"  Configure {label} in config.yaml under gateway.platforms.{platform['key']}"
+        )
     if platform.get("install_hint"):
         _gw().print_info(f"  {platform['install_hint']}")
 
@@ -383,17 +461,25 @@ def _configure_platform(platform: dict) -> None:
 def _install_catalog_pick(row) -> list[dict]:
     """Say what a catalog platform is, install it on a yes and return the setup rows of the platforms
     it registered. Blocked or failed: the reason and the one command to run, and nothing to configure."""
-    from hermes_cli.catalog_platform_listing import BLOCKED_SENTENCES, install_catalog_platform
+    from hermes_cli.catalog_platform_listing import (
+        BLOCKED_SENTENCES,
+        install_catalog_platform,
+    )
     from gateway.platform_registry import platform_registry
+
     print_setup_header(f"📦 {row.title}")
     _gw().print_info(f"  {row.summary}")
     if row.disclosure:
         _gw().print_info(f"  Disclosure: {row.disclosure}")
     if row.blocked:
-        _gw().print_warning(f"  {row.title} is not installed. {BLOCKED_SENTENCES[row.blocked]}")
+        _gw().print_warning(
+            f"  {row.title} is not installed. {BLOCKED_SENTENCES[row.blocked]}"
+        )
         _gw().print_info(f"  Install it with: {row.install_command}")
         return []
-    question = f"  {row.title} is a plugin from the Hermes catalog. Install and enable it now?"
+    question = (
+        f"  {row.title} is a plugin from the Hermes catalog. Install and enable it now?"
+    )
     if not _gw().prompt_yes_no(question, True):
         _gw().print_info(f"  Skipped. Install it later with: {row.install_command}")
         return []
@@ -401,21 +487,38 @@ def _install_catalog_pick(row) -> list[dict]:
     result = install_catalog_platform(row.name)
     if not result["ok"]:
         _gw().print_error(f"  Could not install '{row.name}': {result['error']}")
-        _gw().print_info(f"  Install it with: {result['install_command'] or row.install_command}")
+        _gw().print_info(
+            f"  Install it with: {result['install_command'] or row.install_command}"
+        )
         return []
-    done = "is already installed and enabled" if result.get("already_installed") else "is installed and enabled"
+    done = (
+        "is already installed and enabled"
+        if result.get("already_installed")
+        else "is installed and enabled"
+    )
     _gw().print_success(f"  The '{result['plugin_name']}' plugin {done}.")
     for warning in result.get("warnings") or ():
         _gw().print_warning(f"  {warning}")
-    rows = [_registry_row(entry) for key in result["platforms"] if (entry := platform_registry.get(key)) is not None]
+    rows = [
+        _registry_row(entry)
+        for key in result["platforms"]
+        if (entry := platform_registry.get(key)) is not None
+    ]
     if not rows:
-        _gw().print_info("  It registered no messaging platform in this process; run 'hermes gateway setup' again.")
+        _gw().print_info(
+            "  It registered no messaging platform in this process; run 'hermes gateway setup' again."
+        )
     return rows
 
 
-def _wizard_offer_service_action(action: str, question: str, failed_label: str, **kwargs) -> None:
+def _wizard_offer_service_action(
+    action: str, question: str, failed_label: str, **kwargs
+) -> None:
     """Wizard start/restart prompt; prints remediation instead when system scope would need root."""
-    if _gw().supports_systemd_services() and _gw()._system_scope_wizard_would_need_root():
+    if (
+        _gw().supports_systemd_services()
+        and _gw()._system_scope_wizard_would_need_root()
+    ):
         _gw()._print_system_scope_remediation(action)
     elif _gw().prompt_yes_no(question, True):
         _gw()._setup_service_action(action, failed_label=failed_label, **kwargs)
@@ -429,7 +532,9 @@ def _setup_service_action(
     try:
         backend = _gw()._service_backend(windows=windows)
         if backend is not None:
-            _gw()._service_call(backend, action, None if action == "restart" else system)
+            _gw()._service_call(
+                backend, action, None if action == "restart" else system
+            )
         elif action == "restart" and windows:
             _gw().stop_profile_gateway()
             _gw().print_info("Start manually: hermes gateway")
@@ -454,22 +559,29 @@ _WIZARD_BANNER = (
 )
 
 
-_WIZARD_BACKEND_LABELS = {"systemd": "systemd", "launchd": "launchd", "windows": "Scheduled Task"}
+_WIZARD_BACKEND_LABELS = {
+    "systemd": "systemd",
+    "launchd": "launchd",
+    "windows": "Scheduled Task",
+}
 
 
 # Post-setup guidance when no service backend applies, keyed by the fallthrough reason.
 _WIZARD_NO_SERVICE_LINES = {
     "wsl": (
-        "  WSL detected but systemd is not running.", "  Run in foreground: hermes gateway run",
+        "  WSL detected but systemd is not running.",
+        "  Run in foreground: hermes gateway run",
         "  For persistence:   tmux new -s hermes 'hermes gateway run'",
         "  To enable systemd: add systemd=true to /etc/wsl.conf, then 'wsl --shutdown'",
     ),
     "termux": (
-        "  Termux does not use systemd/launchd services.", "  Run in foreground: hermes gateway run",
+        "  Termux does not use systemd/launchd services.",
+        "  Run in foreground: hermes gateway run",
         "  Or start it manually in the background (best effort): nohup hermes gateway run >{home}/logs/gateway.log 2>&1 &",
     ),
     "unsupported": (
-        "  Service install not supported on this platform.", "  Run in foreground: hermes gateway run",
+        "  Service install not supported on this platform.",
+        "  Run in foreground: hermes gateway run",
     ),
 }
 
@@ -492,7 +604,9 @@ def _wizard_service_status_block() -> None:
         _gw().print_success("Gateway service is installed and running.")
     elif service_installed:
         _gw().print_warning("Gateway service is installed but not running.")
-        _wizard_offer_service_action("start", "  Start it now?", "Failed to start", windows=False)
+        _wizard_offer_service_action(
+            "start", "  Start it now?", "Failed to start", windows=False
+        )
     else:
         _gw().print_info("Gateway service is not installed yet.")
         _gw().print_info("You'll be offered to install it after configuring platforms.")
@@ -504,8 +618,12 @@ def _wizard_platform_loop() -> None:
         _gw().print_header("Messaging Platforms")
 
         platforms = _gw()._all_platforms(catalog=True)
-        menu_items = [f"{p['emoji']} {p['label']}  ({_platform_status(p)})" for p in platforms] + ["Done"]
-        choice = _gw().prompt_choice("Select a platform to configure:", menu_items, len(menu_items) - 1)
+        menu_items = [
+            f"{p['emoji']} {p['label']}  ({_platform_status(p)})" for p in platforms
+        ] + ["Done"]
+        choice = _gw().prompt_choice(
+            "Select a platform to configure:", menu_items, len(menu_items) - 1
+        )
         if choice == len(platforms):
             break
         _gw()._configure_platform(platforms[choice])
@@ -519,7 +637,9 @@ def _wizard_install_service(backend: str) -> None:
     installs and starts in the elevated child), so the wizard forwards the answers
     and returns without a second start. Each install-intent question is asked exactly
     once per setup run."""
-    wsl_note = " (note: services may not survive WSL restarts)" if _gw().is_wsl() else ""
+    wsl_note = (
+        " (note: services may not survive WSL restarts)" if _gw().is_wsl() else ""
+    )
     start_now = _gw().prompt_yes_no("  Start the gateway now?", True)
     start_on_login = _gw().prompt_yes_no(
         f"  Start the gateway automatically on login/boot as a {_WIZARD_BACKEND_LABELS[backend]} service?"
@@ -530,7 +650,9 @@ def _wizard_install_service(backend: str) -> None:
         _gw().print_info("  Skipped start and auto-start setup.")
         _gw().print_info("  You can install later: hermes gateway install")
         if _gw().supports_systemd_services():
-            _gw().print_info("  Or as a boot-time service: sudo hermes gateway install --system")
+            _gw().print_info(
+                "  Or as a boot-time service: sudo hermes gateway install --system"
+            )
         _gw().print_info("  Or run in foreground:  hermes gateway run")
         return
     try:
@@ -542,11 +664,15 @@ def _wizard_install_service(backend: str) -> None:
         elif backend == "launchd":
             _gw().launchd_install(force=False, start_now=start_now)
         else:
-            _gw()._gw_windows().install(force=False, start_now=start_now, start_on_login=start_on_login)
+            _gw()._gw_windows().install(
+                force=False, start_now=start_now, start_on_login=start_on_login
+            )
             return
         print()
         if did_install and start_now:
-            _gw()._setup_service_action("start", failed_label="Start failed", system=installed_scope == "system")
+            _gw()._setup_service_action(
+                "start", failed_label="Start failed", system=installed_scope == "system"
+            )
     except subprocess.CalledProcessError as e:
         _gw().print_error(f"  Install failed: {e}")
         _gw().print_info("  You can try manually: hermes gateway install")
@@ -567,9 +693,13 @@ def _wizard_post_setup() -> None:
     service_running = _gw()._is_service_running()
 
     if service_running:
-        _wizard_offer_service_action("restart", "  Restart the gateway to pick up changes?", "Restart failed")
+        _wizard_offer_service_action(
+            "restart", "  Restart the gateway to pick up changes?", "Restart failed"
+        )
     elif service_installed:
-        _wizard_offer_service_action("start", "  Start the gateway service?", "Start failed")
+        _wizard_offer_service_action(
+            "start", "  Start the gateway service?", "Start failed"
+        )
     else:
         print()
         backend = _gw()._service_backend()
@@ -580,10 +710,13 @@ def _wizard_post_setup() -> None:
             reason, home = "wsl", ""
         elif _gw().is_termux():
             from hermes_constants import display_hermes_home as _dhh
+
             reason, home = "termux", _dhh()
         else:
             reason, home = "unsupported", ""
-        _gw()._print_info_lines(*(line.format(home=home) for line in _WIZARD_NO_SERVICE_LINES[reason]))
+        _gw()._print_info_lines(
+            *(line.format(home=home) for line in _WIZARD_NO_SERVICE_LINES[reason])
+        )
 
 
 # A system unit's start/install adopts its HERMES_HOME; the platform loop and post-setup checks after
@@ -605,12 +738,18 @@ def gateway_setup():
     # Meaningful progress on any platform; ``_platform_status`` already handles plugin dual states.
     def _is_progress(status: str) -> bool:
         s = status.lower()
-        return not (s == "not configured" or s.startswith("partially") or s.startswith("plugin disabled"))
+        return not (
+            s == "not configured"
+            or s.startswith("partially")
+            or s.startswith("plugin disabled")
+        )
 
     if any(_is_progress(_gw()._platform_status(p)) for p in _gw()._all_platforms()):
         _gw()._wizard_post_setup()
     else:
         print()
-        _gw().print_info("No platforms configured. Run 'hermes gateway setup' when ready.")
+        _gw().print_info(
+            "No platforms configured. Run 'hermes gateway setup' when ready."
+        )
 
     print()

@@ -39,7 +39,9 @@ def migration_lock_path(hermes_home: Path) -> Path:
 
 
 @contextmanager
-def bundle_migration_lock(hermes_home: Path, *, timeout_seconds: float = 30.0) -> Iterator[None]:
+def bundle_migration_lock(
+    hermes_home: Path, *, timeout_seconds: float = 30.0
+) -> Iterator[None]:
     """Serialize bundle migration and pending-service updates per *hermes_home* across threads and processes."""
     from hermes_cli.auth import _file_lock
 
@@ -51,7 +53,9 @@ def bundle_migration_lock(hermes_home: Path, *, timeout_seconds: float = 30.0) -
         raise TimeoutError(timeout_msg)
     try:
         remaining = max(0.05, deadline - time.monotonic())
-        with _file_lock(migration_lock_path(hermes_home), holder, remaining, timeout_msg):
+        with _file_lock(
+            migration_lock_path(hermes_home), holder, remaining, timeout_msg
+        ):
             yield
     finally:
         rlock.release()
@@ -98,7 +102,9 @@ def load_pending_reregister_services(hermes_home: Path) -> list[SourceServiceRef
 
 def _write_pending_unlocked(hermes_home: Path, pending: list[tuple[str, bool]]) -> bool:
     path = pending_reregister_path(hermes_home)
-    deduped = list(dict.fromkeys((str(p or "default"), bool(is_sys)) for p, is_sys in pending))
+    deduped = list(
+        dict.fromkeys((str(p or "default"), bool(is_sys)) for p, is_sys in pending)
+    )
     if not deduped:
         try:
             path.unlink(missing_ok=True)
@@ -119,7 +125,9 @@ def _write_pending_unlocked(hermes_home: Path, pending: list[tuple[str, bool]]) 
         return False
 
 
-def save_pending_reregister_services(hermes_home: Path, pending: list[tuple[str, bool]]) -> bool:
+def save_pending_reregister_services(
+    hermes_home: Path, pending: list[tuple[str, bool]]
+) -> bool:
     """Persist failed/in-flight bundled gateway re-registrations atomically under the per-home lock."""
     try:
         with bundle_migration_lock(hermes_home):
@@ -135,7 +143,9 @@ def _pending_pairs(hermes_home: Path) -> list[tuple[str, bool]]:
     ]
 
 
-def record_pending_reregister_service(hermes_home: Path, entry: tuple[str, bool]) -> tuple[bool, bool]:
+def record_pending_reregister_service(
+    hermes_home: Path, entry: tuple[str, bool]
+) -> tuple[bool, bool]:
     """Durably record one gateway re-registration obligation before deleting its old unit.
 
     Returns ``(persisted_ok, already_present)``.
@@ -150,7 +160,9 @@ def record_pending_reregister_service(hermes_home: Path, entry: tuple[str, bool]
         return False, False
 
 
-def clear_pending_reregister_service(hermes_home: Path, entry: tuple[str, bool]) -> bool:
+def clear_pending_reregister_service(
+    hermes_home: Path, entry: tuple[str, bool]
+) -> bool:
     """Remove one completed (or rolled-back) obligation from the pending retry marker."""
     try:
         with bundle_migration_lock(hermes_home):

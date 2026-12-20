@@ -28,7 +28,11 @@ def url_origin(url: str) -> tuple[str, str, int | None]:
     # ``parsed.port`` raises ValueError on malformed ports — let that fail the
     # request closed instead of collapsing it to a default.
     port = parsed.port
-    return scheme, (parsed.hostname or "").lower().rstrip("."), port if port is not None else _DEFAULT_PORTS.get(scheme)
+    return (
+        scheme,
+        (parsed.hostname or "").lower().rstrip("."),
+        port if port is not None else _DEFAULT_PORTS.get(scheme),
+    )
 
 
 def require_tls_or_loopback(url: str) -> str:
@@ -39,7 +43,9 @@ def require_tls_or_loopback(url: str) -> str:
     network unencrypted. Same rule as the RoomLink and Bitwarden endpoint checks."""
     parsed = urllib.parse.urlsplit(url or "")
     scheme = parsed.scheme.lower()
-    if scheme in ("https", "wss") or (scheme in ("http", "ws") and is_loopback_host(parsed.hostname)):
+    if scheme in ("https", "wss") or (
+        scheme in ("http", "ws") and is_loopback_host(parsed.hostname)
+    ):
         return url
     raise ValueError(
         f"{scheme or '(no scheme)'}://{parsed.hostname or ''} must use https:// or wss:// "
@@ -82,10 +88,15 @@ class SafeCredentialRedirectHandler(urllib.request.HTTPRedirectHandler):
     plaintext ``http://`` hop that skips the proxy (``dials_loopback``) and one that does not differ."""
 
     def __init__(
-        self, original_url: str, *, cross_origin_safe_headers: Iterable[str] = _CROSS_ORIGIN_SAFE_HEADERS
+        self,
+        original_url: str,
+        *,
+        cross_origin_safe_headers: Iterable[str] = _CROSS_ORIGIN_SAFE_HEADERS,
     ) -> None:
         self._original_scope = _credential_scope(original_url)
-        self._cross_origin_safe_headers = frozenset(str(name).lower() for name in cross_origin_safe_headers)
+        self._cross_origin_safe_headers = frozenset(
+            str(name).lower() for name in cross_origin_safe_headers
+        )
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # Let urllib enforce status/method semantics first (notably 307/308).
@@ -95,7 +106,10 @@ class SafeCredentialRedirectHandler(urllib.request.HTTPRedirectHandler):
 
         # Allowlist rather than guessing credential header names: normalize_extra_headers
         # permits arbitrary secret-bearing names.
-        if _credential_scope(urllib.parse.urljoin(req.full_url, newurl)) != self._original_scope:
+        if (
+            _credential_scope(urllib.parse.urljoin(req.full_url, newurl))
+            != self._original_scope
+        ):
             _strip_headers(redirected, self._cross_origin_safe_headers)
         return redirected
 
@@ -168,7 +182,9 @@ def _with_loopback_bypass(handler):
     return cloned
 
 
-def _secure_opener_from_installed_policy(original_url: str, *, ssl_context=None, redirect_handler=None):
+def _secure_opener_from_installed_policy(
+    original_url: str, *, ssl_context=None, redirect_handler=None
+):
     """Clone the installed opener's handlers, replacing redirect policy only.
 
     Each plaintext ``http://`` hop to a loopback host is opened without a proxy: its headers
@@ -185,7 +201,9 @@ def _secure_opener_from_installed_policy(original_url: str, *, ssl_context=None,
     installed = getattr(urllib.request, "_opener", None)
     if installed is None:
         context = _resolved_https_context()
-        installed = urllib.request.build_opener(*([] if context is None else [urllib.request.HTTPSHandler(context=context)]))
+        installed = urllib.request.build_opener(
+            *([] if context is None else [urllib.request.HTTPSHandler(context=context)])
+        )
 
     _https_handler_cls = getattr(urllib.request, "HTTPSHandler", None)
     replace_https = ssl_context is not None and _https_handler_cls is not None
@@ -195,7 +213,9 @@ def _secure_opener_from_installed_policy(original_url: str, *, ssl_context=None,
         if not isinstance(handler, urllib.request.HTTPRedirectHandler)
         and not (replace_https and isinstance(handler, _https_handler_cls))
     ]
-    if not any(isinstance(handler, urllib.request.ProxyHandler) for handler in handlers):
+    if not any(
+        isinstance(handler, urllib.request.ProxyHandler) for handler in handlers
+    ):
         handlers.append(_with_loopback_bypass(urllib.request.ProxyHandler()))
     if replace_https:
         handlers.append(_https_handler_cls(context=ssl_context))
@@ -230,8 +250,16 @@ def open_credentialed_url(
     (``agent.ssl_verify.install_truststore``).
     """
     if opener_factory is None:
-        return _open_with(_secure_opener_from_installed_policy(request.full_url, ssl_context=ssl_context), request, timeout)
-    return opener_factory(SafeCredentialRedirectHandler(request.full_url)).open(request, timeout=timeout)
+        return _open_with(
+            _secure_opener_from_installed_policy(
+                request.full_url, ssl_context=ssl_context
+            ),
+            request,
+            timeout,
+        )
+    return opener_factory(SafeCredentialRedirectHandler(request.full_url)).open(
+        request, timeout=timeout
+    )
 
 
 def open_tls_or_loopback_url(request: urllib.request.Request, *, timeout: float):
@@ -245,7 +273,13 @@ def open_tls_or_loopback_url(request: urllib.request.Request, *, timeout: float)
     except ValueError as exc:
         raise urllib.error.URLError(str(exc)) from exc
     redirects = _TlsOrLoopbackRedirectHandler(request.full_url)
-    return _open_with(_secure_opener_from_installed_policy(request.full_url, redirect_handler=redirects), request, timeout)
+    return _open_with(
+        _secure_opener_from_installed_policy(
+            request.full_url, redirect_handler=redirects
+        ),
+        request,
+        timeout,
+    )
 
 
 def _open_with(opener, request: urllib.request.Request, timeout: float):

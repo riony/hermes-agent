@@ -1,5 +1,4 @@
-"""Migrate Hermes MCP server config and Codex's installed curated plugins into ~/.codex/config.toml.
-"""
+"""Migrate Hermes MCP server config and Codex's installed curated plugins into ~/.codex/config.toml."""
 
 from __future__ import annotations
 
@@ -17,8 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Marker comments wrapping the managed section so re-runs can detect what's ours and what's
 # user-edited. Both must appear or strip is a no-op.
-MIGRATION_MARKER = (
-    "# managed by hermes-agent — `hermes codex-runtime migrate` regenerates this section")
+MIGRATION_MARKER = "# managed by hermes-agent — `hermes codex-runtime migrate` regenerates this section"
 MIGRATION_END_MARKER = "# end hermes-agent managed section"
 
 
@@ -52,16 +50,21 @@ class MigrationReport:
         else:
             lines.append("No MCP servers found in Hermes config.")
         if self.migrated_plugins:
-            lines.append(f"Migrated {len(self.migrated_plugins)} native Codex plugin(s):")
+            lines.append(
+                f"Migrated {len(self.migrated_plugins)} native Codex plugin(s):"
+            )
             lines.extend(f"  - {name}" for name in self.migrated_plugins)
         elif self.plugin_query_error:
             lines.append(f"Codex plugin discovery skipped: {self.plugin_query_error}")
         if self.wrote_permissions_default:
-            lines.append(f"Wrote default_permissions = {self.wrote_permissions_default!r}")
+            lines.append(
+                f"Wrote default_permissions = {self.wrote_permissions_default!r}"
+            )
         if self.preserved_user_servers:
             lines.append(
                 f"Kept {len(self.preserved_user_servers)} user-owned MCP server(s) already in "
-                f"config.toml (Hermes projection skipped): {', '.join(self.preserved_user_servers)}")
+                f"config.toml (Hermes projection skipped): {', '.join(self.preserved_user_servers)}"
+            )
         lines.extend(f"⚠ {err}" for err in self.errors)
         return "\n".join(lines)
 
@@ -69,16 +72,25 @@ class MigrationReport:
 # Hermes MCP keys codex understands (transport stdio/http, timeouts, general). Any other key is
 # dropped with a warning: ``sampling`` has no codex equivalent; the rest are unknown Hermes keys.
 _KNOWN_HERMES_KEYS = {
-    "command", "args", "env", "cwd",
-    "url", "headers", "transport",
-    "timeout", "connect_timeout",
-    "enabled", "description"}
+    "command",
+    "args",
+    "env",
+    "cwd",
+    "url",
+    "headers",
+    "transport",
+    "timeout",
+    "connect_timeout",
+    "enabled",
+    "description",
+}
 _KEYS_DROPPED_WITH_WARNING = {"sampling"}
 
 # (hermes key, codex key, skip note) — timeouts are emitted as floats or skipped when non-numeric.
 _TIMEOUT_KEYS = (
     ("timeout", "tool_timeout_sec", "timeout (not numeric)"),
-    ("connect_timeout", "startup_timeout_sec", "connect_timeout (not numeric)"))
+    ("connect_timeout", "startup_timeout_sec", "connect_timeout (not numeric)"),
+)
 
 
 def _str_map(d: dict) -> dict[str, str]:
@@ -86,7 +98,9 @@ def _str_map(d: dict) -> dict[str, str]:
     return {str(k): str(v) for k, v in d.items()}
 
 
-def _translate_one_server(name: str, hermes_cfg: dict) -> tuple[Optional[dict], list[str]]:
+def _translate_one_server(
+    name: str, hermes_cfg: dict
+) -> tuple[Optional[dict], list[str]]:
     """Translate one Hermes MCP server config to codex's inline-table dict.
 
     Returns ``(codex_entry, skipped_keys)``; ``codex_entry`` is None when the config is unusable.
@@ -136,8 +150,14 @@ def _translate_one_server(name: str, hermes_cfg: dict) -> tuple[Optional[dict], 
 # Control chars must be \-escaped — a literal one is invalid TOML that codex refuses to load;
 # env-var passthrough (HERMES_HOME, PYTHONPATH) could carry one in pathological cases.
 _TOML_ESCAPES = (
-    ("\\", "\\\\"), ('"', '\\"'), ("\b", "\\b"), ("\t", "\\t"),
-    ("\n", "\\n"), ("\f", "\\f"), ("\r", "\\r"))
+    ("\\", "\\\\"),
+    ('"', '\\"'),
+    ("\b", "\\b"),
+    ("\t", "\\t"),
+    ("\n", "\\n"),
+    ("\f", "\\f"),
+    ("\r", "\\r"),
+)
 
 
 def _escape_toml_string(value: str) -> str:
@@ -158,7 +178,9 @@ def _format_toml_value(value: Any) -> str:
     if isinstance(value, list):
         return f"[{', '.join(_format_toml_value(v) for v in value)}]"
     if isinstance(value, dict):
-        items = ", ".join(f'{_quote_key(k)} = {_format_toml_value(v)}' for k, v in value.items())
+        items = ", ".join(
+            f"{_quote_key(k)} = {_format_toml_value(v)}" for k, v in value.items()
+        )
         return "{ " + items + " }" if items else "{}"
     raise ValueError(f"Unsupported TOML value type: {type(value).__name__}")
 
@@ -171,8 +193,10 @@ def _quote_key(key: str) -> str:
 
 
 def render_codex_toml_section(
-    servers: dict[str, dict], plugins: Optional[list[dict]] = None,
-    default_permission_profile: Optional[str] = None) -> str:
+    servers: dict[str, dict],
+    plugins: Optional[list[dict]] = None,
+    default_permission_profile: Optional[str] = None,
+) -> str:
     """Render the managed [mcp_servers.<n>] / [plugins.<id>] / default_permissions block.
 
     ``default_permission_profile`` (e.g. "workspace-write", "read-only", "full-access") is written
@@ -182,7 +206,10 @@ def render_codex_toml_section(
     """
     out = [MIGRATION_MARKER]
     if not servers and not plugins and not default_permission_profile:
-        out += ["# (no MCP servers, plugins, or permissions configured by Hermes)", MIGRATION_END_MARKER]
+        out += [
+            "# (no MCP servers, plugins, or permissions configured by Hermes)",
+            MIGRATION_END_MARKER,
+        ]
         return "\n".join(out) + "\n"
     if default_permission_profile:
         profile = default_permission_profile
@@ -190,12 +217,18 @@ def render_codex_toml_section(
         out += ["", f"default_permissions = {_format_toml_value(normalized)}"]
     for name in sorted(servers or ()):
         out += ["", f"[mcp_servers.{_quote_key(name)}]"]
-        out += [f"{_quote_key(k)} = {_format_toml_value(v)}" for k, v in servers[name].items()]
-    plugin_sort_key = lambda p: f"{p.get('name','')}@{p.get('marketplace','')}"
+        out += [
+            f"{_quote_key(k)} = {_format_toml_value(v)}"
+            for k, v in servers[name].items()
+        ]
+    plugin_sort_key = lambda p: f"{p.get('name', '')}@{p.get('marketplace', '')}"
     for plugin in sorted(plugins or (), key=plugin_sort_key):
         qualified = f"{plugin.get('name') or ''}@{plugin.get('marketplace') or 'openai-curated'}"
-        out += ["", f'[plugins.{_quote_key(qualified)}]',
-                f"enabled = {_format_toml_value(bool(plugin.get('enabled', True)))}"]
+        out += [
+            "",
+            f"[plugins.{_quote_key(qualified)}]",
+            f"enabled = {_format_toml_value(bool(plugin.get('enabled', True)))}",
+        ]
     out += ["", MIGRATION_END_MARKER]
     return "\n".join(out) + "\n"
 
@@ -210,13 +243,19 @@ def _insert_managed_block_at_top_level(user_text: str, managed_block: str) -> st
     if not user_text.strip():
         return managed_block
     lines = user_text.splitlines(keepends=True)
-    first_table_idx = next((i for i, ln in enumerate(lines) if ln.lstrip().startswith("[")), None)
+    first_table_idx = next(
+        (i for i, ln in enumerate(lines) if ln.lstrip().startswith("[")), None
+    )
     if first_table_idx is None:
         prefix = user_text.rstrip("\n")
         return f"{prefix}\n\n{managed_block}" if prefix else managed_block
     prefix = "".join(lines[:first_table_idx]).rstrip("\n")
     suffix = "".join(lines[first_table_idx:]).lstrip("\n")
-    return f"{prefix}\n\n{managed_block}\n{suffix}" if prefix else f"{managed_block}\n{suffix}"
+    return (
+        f"{prefix}\n\n{managed_block}\n{suffix}"
+        if prefix
+        else f"{managed_block}\n{suffix}"
+    )
 
 
 def _strip_unmanaged_plugin_tables(toml_text: str) -> str:
@@ -237,7 +276,9 @@ def _strip_unmanaged_plugin_tables(toml_text: str) -> str:
         # array fragments into the output.
         if _looks_like_table_header(stripped):
             in_plugin_table = stripped.startswith("[plugins.")
-        if not in_plugin_table:  # swallow keys/comments/blanks until the next table header
+        if (
+            not in_plugin_table
+        ):  # swallow keys/comments/blanks until the next table header
             out.append(line)
     return "".join(out)
 
@@ -255,18 +296,22 @@ def _unmanaged_mcp_server_names(toml_text: str) -> set[str]:
         parsed = tomllib.loads(toml_text).get("mcp_servers")
     except tomllib.TOMLDecodeError:
         parsed = None
-    if isinstance(parsed, dict):  # covers inline tables, dotted keys, `[ mcp_servers.x ]`
+    if isinstance(
+        parsed, dict
+    ):  # covers inline tables, dotted keys, `[ mcp_servers.x ]`
         return {str(name) for name in parsed}
     names: set[str] = set()
     for line in toml_text.splitlines():
         stripped = line.lstrip()
-        if not _looks_like_table_header(stripped) or not stripped.startswith("[mcp_servers."):
+        if not _looks_like_table_header(stripped) or not stripped.startswith(
+            "[mcp_servers."
+        ):
             continue
         # ``[mcp_servers.foo]`` -> ``foo``; ``[mcp_servers."foo bar"]`` -> ``foo bar``.
         # Sub-tables (``[mcp_servers.foo.env]``) resolve to their server name ``foo``.
-        name_part = stripped[1:stripped.index("]")][len("mcp_servers."):].strip()
+        name_part = stripped[1 : stripped.index("]")][len("mcp_servers.") :].strip()
         if name_part.startswith('"'):
-            name_part = name_part[1:name_part.index('"', 1)]
+            name_part = name_part[1 : name_part.index('"', 1)]
         else:
             name_part = name_part.split(".", 1)[0]
         if name_part:
@@ -307,7 +352,9 @@ def _strip_existing_managed_block(toml_text: str) -> str:
                 in_managed = False
                 continue
             stripped = line.lstrip()
-            if not stripped.startswith("[") or stripped.startswith(_LEGACY_MANAGED_HEADERS):
+            if not stripped.startswith("[") or stripped.startswith(
+                _LEGACY_MANAGED_HEADERS
+            ):
                 continue
             in_managed = False  # legacy block: first non-managed section ends it
         out.append(line)
@@ -315,7 +362,9 @@ def _strip_existing_managed_block(toml_text: str) -> str:
 
 
 def _query_codex_plugins(
-    codex_home: Optional[Path] = None, timeout: float = 8.0, codex_bin: str = "codex",
+    codex_home: Optional[Path] = None,
+    timeout: float = 8.0,
+    codex_bin: str = "codex",
 ) -> tuple[list[dict], Optional[str]]:
     """Spawn ``codex app-server`` briefly and return ``(installed plugins, error)`` from
     ``plugin/list``. Any failure yields ``([], error)`` and is non-fatal (servers and
@@ -328,7 +377,9 @@ def _query_codex_plugins(
     except Exception as exc:
         return [], f"transport unavailable: {exc}"
     try:
-        with CodexAppServerClient(codex_bin=codex_bin, codex_home=str(codex_home) if codex_home else None) as client:
+        with CodexAppServerClient(
+            codex_bin=codex_bin, codex_home=str(codex_home) if codex_home else None
+        ) as client:
             client.initialize(client_name="hermes-migration")
             resp = client.request("plugin/list", {}, timeout=timeout)
     except Exception as exc:
@@ -352,19 +403,32 @@ def _query_codex_plugins(
             # Skipping it here keeps the migrated config clean and the user's first codex turn from failing.
             availability = str(plugin.get("availability") or "").upper()
             if availability and availability != "AVAILABLE":
-                logger.debug("skipping plugin %s: availability=%s", plugin.get("name"),
-                             availability)
+                logger.debug(
+                    "skipping plugin %s: availability=%s",
+                    plugin.get("name"),
+                    availability,
+                )
                 continue
             name = str(plugin.get("name") or "")
             if name:
-                out.setdefault((name, market_name), {
-                    "name": name, "marketplace": market_name,
-                    "enabled": bool(plugin.get("enabled", True))})
+                out.setdefault(
+                    (name, market_name),
+                    {
+                        "name": name,
+                        "marketplace": market_name,
+                        "enabled": bool(plugin.get("enabled", True)),
+                    },
+                )
     return list(out.values()), None
 
 
 # pytest tempdir shapes: ``pytest-of-<user>/pytest-<n>/``, macOS ``/private/var/folders/…/T``.
-_TEST_TEMPDIR_NEEDLES = ("pytest-of-", "/pytest-", "/tmp/pytest", "/private/var/folders/")  # no-tmp: ok — detection needle for pytest temp homes
+_TEST_TEMPDIR_NEEDLES = (
+    "pytest-of-",
+    "/pytest-",
+    "/tmp/pytest",
+    "/private/var/folders/",
+)  # no-tmp: ok — detection needle for pytest temp homes
 
 
 def _looks_like_test_tempdir(path: str) -> bool:
@@ -374,7 +438,9 @@ def _looks_like_test_tempdir(path: str) -> bool:
     ``~/.codex/config.toml`` makes every codex-routed call fail silently once GC'd. Err on
     refusing: a false positive is far less harmful than silently bricking codex's tool surface.
     """
-    return bool(path) and any(needle in path.lower() for needle in _TEST_TEMPDIR_NEEDLES)
+    return bool(path) and any(
+        needle in path.lower() for needle in _TEST_TEMPDIR_NEEDLES
+    )
 
 
 def _build_hermes_tools_mcp_entry() -> dict:
@@ -388,6 +454,7 @@ def _build_hermes_tools_mcp_entry() -> dict:
     config. PYTHONPATH passes through so a worktree-launched hermes finds the branch's modules.
     """
     import sys
+
     env: dict[str, str] = {}
     # HERMES_HOME passes through IF SET so the MCP subprocess sees the same config / auth / sessions DB as
     # the parent CLI. Read from os.environ (not get_hermes_home()) on purpose: when the env var is unset we
@@ -412,19 +479,26 @@ def _build_hermes_tools_mcp_entry() -> dict:
         "env": env,
         # Generous timeouts — image_generate or delegate_task can take a while.
         "startup_timeout_sec": 30.0,
-        "tool_timeout_sec": 600.0}
+        "tool_timeout_sec": 600.0,
+    }
 
 
 def _write_atomic(target: Path, text: str) -> None:
     """Atomic rewrite so a crash mid-write never leaves a half-written config.toml codex refuses to load."""
     from utils import atomic_write_text
+
     atomic_write_text(target, text, tmp_prefix=".config.toml.", preserve_mode=True)
 
 
 def migrate(
-    hermes_config: dict, *, codex_home: Optional[Path] = None, dry_run: bool = False,
-    discover_plugins: bool = True, default_permission_profile: Optional[str] = ":workspace",
-    expose_hermes_tools: bool = True) -> MigrationReport:
+    hermes_config: dict,
+    *,
+    codex_home: Optional[Path] = None,
+    dry_run: bool = False,
+    discover_plugins: bool = True,
+    default_permission_profile: Optional[str] = ":workspace",
+    expose_hermes_tools: bool = True,
+) -> MigrationReport:
     """Translate Hermes mcp_servers config + Codex curated plugins into ~/.codex/config.toml.
 
     ``discover_plugins`` spawns the live codex CLI (set False in tests); discovery is best-effort
@@ -435,13 +509,19 @@ def migrate(
     server so the codex subprocess can call back for tools it lacks.
     """
     report = MigrationReport(dry_run=dry_run)
-    codex_home = codex_home or Path(
-        os.getenv("CODEX_HOME", "").strip() or str(Path.home() / ".codex")).expanduser()
+    codex_home = (
+        codex_home
+        or Path(
+            os.getenv("CODEX_HOME", "").strip() or str(Path.home() / ".codex")
+        ).expanduser()
+    )
     target = codex_home / "config.toml"
     report.target_path = target
     hermes_servers = (hermes_config or {}).get("mcp_servers") or {}
     if not isinstance(hermes_servers, dict):
-        report.errors.append("mcp_servers in Hermes config is not a dict; cannot migrate.")
+        report.errors.append(
+            "mcp_servers in Hermes config is not a dict; cannot migrate."
+        )
         return report
     translated: dict[str, dict] = {}
     for raw_name, cfg in hermes_servers.items():
@@ -459,8 +539,10 @@ def migrate(
     plugin_query_succeeded = False
     if discover_plugins and not dry_run:
         from hermes_cli.codex_runtime_switch import get_configured_codex_binary
+
         plugins, plugin_err = _query_codex_plugins(
-            codex_home=codex_home, codex_bin=get_configured_codex_binary(hermes_config))
+            codex_home=codex_home, codex_bin=get_configured_codex_binary(hermes_config)
+        )
         if plugin_err:
             report.plugin_query_error = plugin_err
         # An authoritative plugin/list (even an empty one) means we own [plugins.*] for this
@@ -487,24 +569,32 @@ def migrate(
                 # codex could not load the pre-broken file, so plugin/list failed for that reason.
                 report.plugin_query_error += (
                     "; existing config.toml was unloadable — re-run `hermes codex-runtime migrate` "
-                    "to migrate plugins")
+                    "to migrate plugins"
+                )
         without_managed = _strip_existing_managed_block(existing)
         if plugin_query_succeeded:
             without_managed = _strip_unmanaged_plugin_tables(without_managed)
         # Preserve-user policy: a name the user already declares outside the managed block is
         # theirs; skip our projection for it instead of emitting a duplicate table header.
-        for name in sorted(_unmanaged_mcp_server_names(without_managed) & set(translated)):
+        for name in sorted(
+            _unmanaged_mcp_server_names(without_managed) & set(translated)
+        ):
             del translated[name]
             report.migrated.remove(name)
             report.preserved_user_servers.append(name)
     managed_block = render_codex_toml_section(
-        translated, plugins=plugins, default_permission_profile=default_permission_profile)
+        translated,
+        plugins=plugins,
+        default_permission_profile=default_permission_profile,
+    )
     new_text = _insert_managed_block_at_top_level(without_managed, managed_block)
     try:
         tomllib.loads(new_text)
     except tomllib.TOMLDecodeError as exc:
         # Never replace a loadable config.toml with one codex would refuse to start on.
-        report.errors.append(f"refusing to write {target}: rendered config is not valid TOML ({exc})")
+        report.errors.append(
+            f"refusing to write {target}: rendered config is not valid TOML ({exc})"
+        )
         return report
     if dry_run:
         return report

@@ -23,8 +23,14 @@ from typing import Any, Literal, Optional
 logger = logging.getLogger(__name__)
 
 # Normalized ``account_usage_policy()`` fields the picker needs to draw a persistent heading.
-USAGE_DISPLAY_KEYS = ("display_mode", "precision", "warn_used_percent", "danger_used_percent",
-                      "show_unavailable", "summary_label")
+USAGE_DISPLAY_KEYS = (
+    "display_mode",
+    "precision",
+    "warn_used_percent",
+    "danger_used_percent",
+    "show_unavailable",
+    "summary_label",
+)
 
 
 def usage_display_config(policy: dict[str, Any]) -> dict[str, Any]:
@@ -32,7 +38,9 @@ def usage_display_config(policy: dict[str, Any]) -> dict[str, Any]:
     displays only: a ``low_only`` chip ignores these, so its rows never carry them."""
     if policy.get("display_mode") != "persistent":
         return {}
-    return {key: policy[key] for key in USAGE_DISPLAY_KEYS if policy.get(key) is not None}
+    return {
+        key: policy[key] for key in USAGE_DISPLAY_KEYS if policy.get(key) is not None
+    }
 
 
 def _finite_float(value: Any) -> Optional[float]:
@@ -54,13 +62,17 @@ def wire_usage_windows(snapshot: Any) -> list[dict[str, Any]]:
     """Every window of *snapshot* with a finite percent, in order, as ``usage.windows`` wire rows
     (catalog and explicit reads alike). Only a persistent heading picks the primary (``[0]``)."""
     rows: list[dict[str, Any]] = []
-    for w in (snapshot.windows if snapshot else ()):
+    for w in snapshot.windows if snapshot else ():
         used = _finite_float(w.used_percent)
         if used is not None:
-            rows.append({
-                "label": w.label, "used_percent": used,
-                "resets_at": _aware(w.reset_at).isoformat() if w.reset_at else None, "scope": w.scope,
-            })
+            rows.append(
+                {
+                    "label": w.label,
+                    "used_percent": used,
+                    "resets_at": _aware(w.reset_at).isoformat() if w.reset_at else None,
+                    "scope": w.scope,
+                }
+            )
     return rows
 
 
@@ -74,31 +86,46 @@ def wire_last_known(last_known: Any) -> Optional[dict[str, Any]]:
     if last_known is None:
         return None
     now = datetime.now(UTC)
-    windows = [row for row in wire_usage_windows(last_known.snapshot)
-               if not row["resets_at"] or datetime.fromisoformat(row["resets_at"]) > now]
+    windows = [
+        row
+        for row in wire_usage_windows(last_known.snapshot)
+        if not row["resets_at"] or datetime.fromisoformat(row["resets_at"]) > now
+    ]
     if not windows:
         return None
     fetched_at = _aware(last_known.snapshot.fetched_at)
-    return {"windows": windows, "as_of": fetched_at.isoformat(),
-            "expires_at": (fetched_at + timedelta(seconds=LAST_KNOWN_MAX_AGE_S)).isoformat(),
-            "reason": last_known.reason, "retry_at": last_known.retry_at.isoformat()}
+    return {
+        "windows": windows,
+        "as_of": fetched_at.isoformat(),
+        "expires_at": (
+            fetched_at + timedelta(seconds=LAST_KNOWN_MAX_AGE_S)
+        ).isoformat(),
+        "reason": last_known.reason,
+        "retry_at": last_known.retry_at.isoformat(),
+    }
 
 
 def wire_model_shares(snapshot: Any) -> list[dict[str, Any]]:
     from agent.account_usage import valid_model_shares
 
-    return [{"model_id": model, "percent": share} for model, share in valid_model_shares(snapshot)]
+    return [
+        {"model_id": model, "percent": share}
+        for model, share in valid_model_shares(snapshot)
+    ]
 
 
-def persistent_background_usage(policy: dict[str, Any], snapshot: Any, *, fresh: bool,
-                                refresh_failed: bool) -> Optional[dict[str, Any]]:
+def persistent_background_usage(
+    policy: dict[str, Any], snapshot: Any, *, fresh: bool, refresh_failed: bool
+) -> Optional[dict[str, Any]]:
     """A ``display_mode: persistent`` row's ``usage`` on the background path, or None to omit it.
     A fresh failed refresh says unavailable (when allowed) instead of showing older numbers."""
     usage: dict[str, Any] = usage_display_config(policy)
     available = bool(snapshot and getattr(snapshot, "available", True))
     windows = wire_usage_windows(snapshot) if available else []
     if refresh_failed or (fresh and not windows):
-        return {**usage, "unavailable": True} if policy.get("show_unavailable") else None
+        return (
+            {**usage, "unavailable": True} if policy.get("show_unavailable") else None
+        )
     if not (windows and fresh):
         return None
     return {**usage, "windows": windows, "model_shares": wire_model_shares(snapshot)}
@@ -113,13 +140,22 @@ def on_demand_usage_providers() -> dict[str, str]:
     from hermes_cli.models import _provider_has_credentials
     from providers import list_providers
 
-    pooled = {slug: len(entries) for slug, entries in read_credential_pool().items() if entries}
+    pooled = {
+        slug: len(entries)
+        for slug, entries in read_credential_pool().items()
+        if entries
+    }
     found: dict[str, str] = {}
     for profile in list_providers():
         slug = str(getattr(profile, "name", "") or "").strip().lower()
         policy = declared_account_usage_policy(slug) if slug else None
-        if (not policy or policy["fetch_mode"] != "on_demand" or slug in found
-                or pooled.get(slug, 0) >= 2 or not has_account_usage(slug)):
+        if (
+            not policy
+            or policy["fetch_mode"] != "on_demand"
+            or slug in found
+            or pooled.get(slug, 0) >= 2
+            or not has_account_usage(slug)
+        ):
             continue
         if _signed_in_for_usage(profile, slug, _provider_has_credentials):
             found[slug] = str(getattr(profile, "display_name", "") or slug)
@@ -135,7 +171,9 @@ def _signed_in_for_usage(profile: Any, slug: str, has_credentials: Any) -> bool:
     if callable(status_hook):
         try:
             status = status_hook()
-        except Exception:  # health: allow BLE001 -- a plugin's status hook must never break the picker
+        except (
+            Exception
+        ):  # health: allow BLE001 -- a plugin's status hook must never break the picker
             logger.debug("account_status failed for %r", slug, exc_info=True)
             return False
         if isinstance(status, Mapping) and "logged_in" in status:
@@ -145,7 +183,9 @@ def _signed_in_for_usage(profile: Any, slug: str, has_credentials: Any) -> bool:
             from hermes_cli.auth import get_auth_status
 
             return bool(get_auth_status(slug).get("logged_in"))
-        except Exception:  # health: allow BLE001 -- fail closed: no read without a confirmed login
+        except (
+            Exception
+        ):  # health: allow BLE001 -- fail closed: no read without a confirmed login
             return False
     return bool(has_credentials(slug))
 
@@ -162,10 +202,20 @@ def on_demand_usage_payload(*, exclude: Optional[str] = None) -> dict:
             continue
         policy = account_usage_policy(slug)
         snapshot = fetch_account_usage(slug)
-        usage: dict[str, Any] = {"on_demand": True, **usage_display_config(policy), "unavailable": True}
-        windows = wire_usage_windows(snapshot) if snapshot and snapshot.available else []
+        usage: dict[str, Any] = {
+            "on_demand": True,
+            **usage_display_config(policy),
+            "unavailable": True,
+        }
+        windows = (
+            wire_usage_windows(snapshot) if snapshot and snapshot.available else []
+        )
         if windows:
-            usage.update(unavailable=False, windows=windows, model_shares=wire_model_shares(snapshot))
+            usage.update(
+                unavailable=False,
+                windows=windows,
+                model_shares=wire_model_shares(snapshot),
+            )
         providers.append({"slug": slug, "name": name, "models": [], "usage": usage})
     return {"providers": providers}
 
@@ -204,7 +254,7 @@ class UsageGauge:
     every surface draws it as USED (bar fills 0 → 100, same as the portal's "N% used"). ``scope``: which
     models a full one stops (``all`` / ``top_tier``). ``title``: the server's display fallback."""
 
-    label: str            # the server's id
+    label: str  # the server's id
     left_fraction: float
     resets_at_ms: Optional[int] = None
     scope: str = "all"
@@ -256,8 +306,11 @@ class PickerUsage:
         if not pricing:
             return self
         free = frozenset(usage_free_models(list(pricing), pricing))
-        subscribed = frozenset(m for m in pricing if is_subscription_billed_row(pricing.get(m)))
+        subscribed = frozenset(
+            m for m in pricing if is_subscription_billed_row(pricing.get(m))
+        )
         from dataclasses import replace
+
         return replace(self, free_ids=free, subscription_ids=subscribed)
 
     def exhausted_gauge(self, model_id: str) -> Optional[UsageGauge]:
@@ -272,7 +325,9 @@ class PickerUsage:
     def blocks(self, model_id: str) -> bool:
         """Window only: a full allowance stops this model and top-up credits won't pay for it, so a picker
         dims the row (the limit line says why, once). Same rule as apps/shared ``planBlocks``."""
-        return self.credits_pay is not True and self.exhausted_gauge(model_id) is not None
+        return (
+            self.credits_pay is not True and self.exhausted_gauge(model_id) is not None
+        )
 
     def _full_all_gauge(self) -> Optional[UsageGauge]:
         spent = [g for g in self.gauges if g.scope == "all" and g.left_fraction <= 0.0]
@@ -285,12 +340,29 @@ class PickerUsage:
         if self.paused_reason:
             return None
         full = self._full_all_gauge()
-        top = None if full is not None else next(
-            (g for g in self.gauges if g.scope == GAUGE_TOP_TIER and g.left_fraction <= 0.0), None)
+        top = (
+            None
+            if full is not None
+            else next(
+                (
+                    g
+                    for g in self.gauges
+                    if g.scope == GAUGE_TOP_TIER and g.left_fraction <= 0.0
+                ),
+                None,
+            )
+        )
         g = full or top
         if g is None:
             return None
-        head = _capitalize(_t("limit_reached", lang, name=_limit_name(g, lang), resets=_resets(g.resets_at_ms, lang)))
+        head = _capitalize(
+            _t(
+                "limit_reached",
+                lang,
+                name=_limit_name(g, lang),
+                resets=_resets(g.resets_at_ms, lang),
+            )
+        )
         large = "" if full is not None else "_large"
         if self.credits_pay:
             return f"{head} · {_t('then_credits' + large, lang)}"
@@ -317,8 +389,14 @@ class PickerUsage:
             "kind": "usage_window",
             "plan": self.plan,
             "gauges": [
-                {"label": g.label, "left_fraction": round(g.left_fraction, 4), "style": g.style,
-                 "resets_at_ms": g.resets_at_ms, "scope": g.scope, "title": g.title}
+                {
+                    "label": g.label,
+                    "left_fraction": round(g.left_fraction, 4),
+                    "style": g.style,
+                    "resets_at_ms": g.resets_at_ms,
+                    "scope": g.scope,
+                    "title": g.title,
+                }
                 for g in self.gauges
             ],
             # Subscription-billed: still in ``usage_free_models`` (never dimmed), but
@@ -362,14 +440,17 @@ def render_bar(fraction: float, width: int = BAR_WIDTH) -> str:
     return f"[{BAR_FILL * filled}{BAR_EMPTY * (width - filled)}]"
 
 
-def featured_first(model_ids: list[str], featured: tuple[str, ...] | list[str]) -> list[str]:
+def featured_first(
+    model_ids: list[str], featured: tuple[str, ...] | list[str]
+) -> list[str]:
     """The plan's featured picks first (plan order, only those listed), then the rest unchanged."""
     head, rest = split_recommended(model_ids, featured)
     return head + rest
 
 
 def split_recommended(
-    model_ids: list[str], featured: tuple[str, ...] | list[str],
+    model_ids: list[str],
+    featured: tuple[str, ...] | list[str],
 ) -> tuple[list[str], list[str]]:
     """``(recommended, other)``: the plan's featured picks that are listed (plan order), then every
     other listed model in its catalog order. No featured picks: ``([], model_ids)``."""
@@ -379,16 +460,20 @@ def split_recommended(
     return head, [m for m in model_ids if m not in seen]
 
 
-def usage_free_models(model_ids: list[str], pricing: Optional[dict[str, dict[str, Any]]]) -> list[str]:
+def usage_free_models(
+    model_ids: list[str], pricing: Optional[dict[str, dict[str, Any]]]
+) -> list[str]:
     """The listed models that draw nothing from the window: a ``:free`` id or a row the catalog lists as
     free (subscription-billed rows count: that subscription pays). A full allowance never dims them."""
     from agent.plan_limits import is_free
+
     return [mid for mid in model_ids if is_free(mid, pricing)]
 
 
 def is_subscription_billed_row(pricing_row: Any) -> bool:
     """The gateway bills this catalog row to a subscription the account holds (``billing_mode: subscription``)."""
     from hermes_cli.models import _is_subscription_billed
+
     return _is_subscription_billed(pricing_row)
 
 
@@ -400,11 +485,17 @@ def usage_multiplier(pricing_row: Any) -> Optional[float]:
     """The gateway's ``usage_multiplier`` on a catalog row (a finite number above 0 and at most
     :data:`MAX_USAGE_MULTIPLIER`, never a bool), or None. Only usage-window callers' catalogs carry it;
     it is already rounded, so this never re-rounds."""
-    value = pricing_row.get("usage_multiplier") if isinstance(pricing_row, dict) else None
+    value = (
+        pricing_row.get("usage_multiplier") if isinstance(pricing_row, dict) else None
+    )
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     # Range first: a huge JSON integer would make math.isfinite raise OverflowError (NaN fails both checks).
-    return float(value) if 0 < value <= MAX_USAGE_MULTIPLIER and math.isfinite(value) else None
+    return (
+        float(value)
+        if 0 < value <= MAX_USAGE_MULTIPLIER and math.isfinite(value)
+        else None
+    )
 
 
 def format_usage_multiplier(value: float) -> str:
@@ -414,7 +505,11 @@ def format_usage_multiplier(value: float) -> str:
         return f"<0.1{MULTIPLIER_SIGN}"
     # One decimal at most (the gateway sends one below 1): a float artefact never prints 0.30000000000000004.
     # Half rounds up, like the TypeScript twin's Math.round (Python's round() would send 0.25 to 0.2).
-    number = str(int(value)) if float(value).is_integer() else f"{math.floor(value * 10 + 0.5) / 10:g}"
+    number = (
+        str(int(value))
+        if float(value).is_integer()
+        else f"{math.floor(value * 10 + 0.5) / 10:g}"
+    )
     return f"{number}{MULTIPLIER_SIGN}"
 
 
@@ -423,7 +518,11 @@ def free_label(lang: Optional[str] = None) -> str:
     return _t("level_free", lang)
 
 
-def usage_chip_label(model_id: str, pricing: Optional[dict[str, dict[str, Any]]], lang: Optional[str] = None) -> str:
+def usage_chip_label(
+    model_id: str,
+    pricing: Optional[dict[str, dict[str, Any]]],
+    lang: Optional[str] = None,
+) -> str:
     """The chip a window-plan picker row shows: ``Free`` (wins over any multiplier), ``0.4×`` / ``N×`` from the
     gateway's ``usage_multiplier``, or ``""``. A subscription-billed row gets none: "Free" would read as free
     of charge when that subscription pays, and the gateway sends it no multiplier. Display only."""
@@ -431,6 +530,7 @@ def usage_chip_label(model_id: str, pricing: Optional[dict[str, dict[str, Any]]]
     if is_subscription_billed_row(row):
         return ""
     from agent.plan_limits import is_free
+
     if is_free(model_id, pricing):
         return free_label(lang)
     value = usage_multiplier(row)
@@ -441,24 +541,34 @@ def usage_basis() -> Optional[dict[str, str]]:
     """``{"model_id", "name"}``: the base model the gateway priced this caller's Nous catalog against (sent
     beside ``data``, never on a row), or None. Cache-only."""
     from hermes_cli.models_pricing import nous_usage_basis
+
     return nous_usage_basis()
 
 
-def basis_line(model_ids: list[str], pricing: Optional[dict[str, dict[str, Any]]], lang: Optional[str] = None,
-               basis: Optional[dict[str, str]] = None) -> str:
+def basis_line(
+    model_ids: list[str],
+    pricing: Optional[dict[str, dict[str, Any]]],
+    lang: Optional[str] = None,
+    basis: Optional[dict[str, str]] = None,
+) -> str:
     """``1× = Model A price`` under a window-plan picker's section headings, named by the gateway: shown
     when the gateway sent a basis (*basis*, else :func:`usage_basis`) and at least one listed row shows a
     multiplier. The basis row itself need not be listed. ``""`` otherwise."""
     basis = basis if basis is not None else usage_basis()
-    if not basis or not any(usage_chip_label(m, pricing, lang).endswith(MULTIPLIER_SIGN) for m in model_ids):
+    if not basis or not any(
+        usage_chip_label(m, pricing, lang).endswith(MULTIPLIER_SIGN) for m in model_ids
+    ):
         return ""
-    return _t("basis_line", lang, model=basis.get("name") or basis.get("model_id") or "")
+    return _t(
+        "basis_line", lang, model=basis.get("name") or basis.get("model_id") or ""
+    )
 
 
 def is_free_model(pricing_row: Optional[dict[str, Any]]) -> bool:
     """True when the catalog lists the model at $0 in and $0 out (``:free`` / natively free). A row
     with no pricing is NOT free — unknown price is not a promise."""
     from hermes_cli.models_pricing import _price_float
+
     if not pricing_row:
         return False
     inp = _price_float(pricing_row.get("prompt"), positive=False)
@@ -503,6 +613,7 @@ def format_resets_in(resets_at_ms: Optional[int], now_ms: Optional[int] = None) 
 
 def _t(key: str, lang: Optional[str] = None, **kwargs: Any) -> str:
     from agent.i18n import t
+
     return t(f"plan_usage.{key}", lang, **kwargs)
 
 
@@ -544,14 +655,23 @@ def picker_usage_from_account(info: Any) -> Optional[PickerUsage]:
         if window is None:
             return None
         from agent.usage_gauges import all_scope, parse_gauges
+
         parsed = parse_gauges(_get(window, "gauges"))
         if not parsed or not all_scope(parsed):
             return None  # same requirement as the tracker seed: an allowance that stops every model
-        gauges = [UsageGauge(g.id, 1.0 - g.used_fraction, g.resets_at_ms, g.scope, g.label) for g in parsed]
-        featured = tuple(m for m in (_get(window, "featured_model_ids") or ()) if isinstance(m, str) and m)
+        gauges = [
+            UsageGauge(g.id, 1.0 - g.used_fraction, g.resets_at_ms, g.scope, g.label)
+            for g in parsed
+        ]
+        featured = tuple(
+            m
+            for m in (_get(window, "featured_model_ids") or ())
+            if isinstance(m, str) and m
+        )
         paused = _get(window, "paused_reason")
         return PickerUsage(
-            plan=plan, gauges=tuple(gauges),
+            plan=plan,
+            gauges=tuple(gauges),
             paused_reason=paused if isinstance(paused, str) and paused else None,
             featured_model_ids=featured,
             credits_pay=_credits_pay(info, window),
@@ -566,31 +686,49 @@ def _credits_pay(info: Any, window: Any) -> Optional[bool]:
     top-up balance is left. Same rule as ``CreditsState.credits_pay``. None when the balance is unknown."""
     if _get(window, "keep_going_on_credits") is False:
         return False
-    purchased = _get(_get(info, "paid_service_access_info"), "purchased_credits_remaining")
+    purchased = _get(
+        _get(info, "paid_service_access_info"), "purchased_credits_remaining"
+    )
     if not isinstance(purchased, (int, float)) or isinstance(purchased, bool):
         return None
     return purchased > 0
 
 
-def nous_picker_usage(*, warm: bool = False, any_age: bool = False) -> Optional[PickerUsage]:
+def nous_picker_usage(
+    *, warm: bool = False, any_age: bool = False
+) -> Optional[PickerUsage]:
     """PickerUsage from the portal account snapshot. Cache-only by default so a picker never adds a
     round trip; ``warm=True`` fetches once (fills the 60s cache) so a window plan is known
     on a cold start. ``any_age`` reads the last snapshot past the 60s TTL (plan-shape callers only:
     its percents may be stale). Never raises."""
     try:
-        from hermes_cli.nous_account import cached_nous_portal_account_info, get_nous_portal_account_info
+        from hermes_cli.nous_account import (
+            cached_nous_portal_account_info,
+            get_nous_portal_account_info,
+        )
+
         if warm and cached_nous_portal_account_info() is None:
             # A known window plan needs a real fetch: the JWT snapshot carries no gauges and never fills the cache.
             from agent.credits_tracker import _window_seed_fields
-            on_window = _window_seed_fields(_get(cached_nous_portal_account_info(any_age=True), "usage_window")) is not None
+
+            on_window = (
+                _window_seed_fields(
+                    _get(cached_nous_portal_account_info(any_age=True), "usage_window")
+                )
+                is not None
+            )
             get_nous_portal_account_info(force_fresh=on_window)
-        return picker_usage_from_account(cached_nous_portal_account_info(any_age=any_age))
+        return picker_usage_from_account(
+            cached_nous_portal_account_info(any_age=any_age)
+        )
     except Exception:
         logging.getLogger(__name__).debug("Nous plan usage unavailable", exc_info=True)
         return None
 
 
-def payload_chip_label(provider_row: Any, model_id: str, lang: Optional[str] = None) -> str:
+def payload_chip_label(
+    provider_row: Any, model_id: str, lang: Optional[str] = None
+) -> str:
     """:func:`usage_chip_label` from a ``model.options`` provider row (``usage_free_models`` /
     ``usage_multipliers``, which only a window plan's row carries). ``""`` for every other row."""
     plan = provider_row.get("plan_usage") if isinstance(provider_row, dict) else None
@@ -601,7 +739,11 @@ def payload_chip_label(provider_row: Any, model_id: str, lang: Optional[str] = N
     if model_id in (provider_row.get("usage_free_models") or ()):
         return free_label(lang)
     multipliers = provider_row.get("usage_multipliers")
-    value = usage_multiplier({"usage_multiplier": multipliers.get(model_id)}) if isinstance(multipliers, dict) else None
+    value = (
+        usage_multiplier({"usage_multiplier": multipliers.get(model_id)})
+        if isinstance(multipliers, dict)
+        else None
+    )
     return format_usage_multiplier(value) if value is not None else ""
 
 
@@ -627,6 +769,7 @@ def picker_row_suffix(provider_row: Any, model_id: str) -> str:
 
 def _gauge_name(g: UsageGauge) -> str:
     from agent.usage_gauges import WindowGauge, gauge_short
+
     return gauge_short(WindowGauge(g.label, g.scope, g.title or g.label, 0))
 
 
@@ -634,13 +777,25 @@ def plan_gauge_lines(usage: PickerUsage) -> list[str]:
     """Stacked plan summary: one line per server allowance, in the server's order, so the picker header
     stays readable at a normal terminal width."""
     from agent.usage_gauges import paused_for_payment
-    paused = (" (paused: renewal unpaid)" if paused_for_payment(usage.paused_reason) else " (paused)") if usage.paused_reason else ""
+
+    paused = (
+        (
+            " (paused: renewal unpaid)"
+            if paused_for_payment(usage.paused_reason)
+            else " (paused)"
+        )
+        if usage.paused_reason
+        else ""
+    )
     head = (usage.plan or "Hermes plan") + paused
     label_w = max((len(_gauge_name(g)) for g in usage.gauges), default=4)
-    return [head, *(
-        f"{_gauge_name(g):<{label_w}}  {g.bar}  {g.percent_used + ' used':<9}  {format_resets_in(g.resets_at_ms)}"
-        for g in usage.gauges
-    )]
+    return [
+        head,
+        *(
+            f"{_gauge_name(g):<{label_w}}  {g.bar}  {g.percent_used + ' used':<9}  {format_resets_in(g.resets_at_ms)}"
+            for g in usage.gauges
+        ),
+    ]
 
 
 def window_plan_default(model_ids: list[str]) -> str:
@@ -653,19 +808,29 @@ def window_plan_default(model_ids: list[str]) -> str:
         recommended, _other = split_recommended(model_ids, usage.featured_model_ids)
         return recommended[0] if recommended else ""
     except Exception:
-        logging.getLogger(__name__).debug("Window plan default unavailable", exc_info=True)
+        logging.getLogger(__name__).debug(
+            "Window plan default unavailable", exc_info=True
+        )
         return ""
 
 
-def annotate_window_plan_rows(provider_data: dict, model_ids: list) -> tuple[list, Optional[str]]:
+def annotate_window_plan_rows(
+    provider_data: dict, model_ids: list
+) -> tuple[list, Optional[str]]:
     """``(labels, limit_line)`` for the /model picker's model stage. On a Nous usage-window plan rows carry
     the TUI's ``3×`` / ``Free`` chips, and with a full allowance ``limit_line`` (above the hint) says it
     once, with what happens next. Every other account: the bare ids and None. Display only."""
     if str((provider_data or {}).get("slug") or "").lower() != "nous":
         return list(model_ids), None
     try:
-        usage = nous_picker_usage()  # fresh snapshot only: a stale percent would mislabel the line
-        return window_row_labels(provider_data, model_ids), (usage.limit_line() if usage is not None else None)
+        usage = (
+            nous_picker_usage()
+        )  # fresh snapshot only: a stale percent would mislabel the line
+        return window_row_labels(provider_data, model_ids), (
+            usage.limit_line() if usage is not None else None
+        )
     except Exception:
-        logging.getLogger(__name__).debug("Window plan row labels unavailable", exc_info=True)
+        logging.getLogger(__name__).debug(
+            "Window plan row labels unavailable", exc_info=True
+        )
         return list(model_ids), None

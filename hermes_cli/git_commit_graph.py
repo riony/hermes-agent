@@ -49,7 +49,14 @@ reap_in_background = getattr(
 
 logger = logging.getLogger(__name__)
 
-_WRITE = ("commit-graph", "write", "--reachable", "--split", "--no-changed-paths", "--no-progress")
+_WRITE = (
+    "commit-graph",
+    "write",
+    "--reachable",
+    "--split",
+    "--no-changed-paths",
+    "--no-progress",
+)
 _MAX_AGE = 24 * 3600
 _TIMEOUT = 600
 _MIN_INTERVAL = 6 * 3600
@@ -60,8 +67,10 @@ _FRESH_STAMP = "hermes-commit-graph.fresh"
 # git deletes its lock and tmp files on SIGTERM; a SIGKILLed writer strands commit-graph-chain.lock
 # and tmp_graph_*, and that lock fails every later write until the stale-lock sweep removes it.
 _KILL_GRACE = 5.0
-_CHILD = ("import sys; sys.path.insert(0, sys.argv[1]); "
-          "from hermes_cli.git_commit_graph import refresh_in_child; refresh_in_child(*sys.argv[2:])")
+_CHILD = (
+    "import sys; sys.path.insert(0, sys.argv[1]); "
+    "from hermes_cli.git_commit_graph import refresh_in_child; refresh_in_child(*sys.argv[2:])"
+)
 
 
 @contextmanager
@@ -120,7 +129,9 @@ def release_maintenance_slot(git_dir: Path, lock_name: str) -> None:
             os.ftruncate(fd, 0)
 
 
-def run_bounded_git(repo_root: str, args: Sequence[str], timeout: float, env: Optional[dict] = None) -> Optional[int]:
+def run_bounded_git(
+    repo_root: str, args: Sequence[str], timeout: float, env: Optional[dict] = None
+) -> Optional[int]:
     """Run a niced ``git *args`` whose whole process tree dies with the timeout or with us.
 
     Returns the exit code, or None when the timeout killed it; a failure is logged with git's last
@@ -130,7 +141,10 @@ def run_bounded_git(repo_root: str, args: Sequence[str], timeout: float, env: Op
     git can delete its own lock and tmp files, and the owner-death supervisor kills the group when we
     are SIGKILLed or OOM-killed mid-repack.
     """
-    from hermes_cli.process_identity import release_process_group_once_empty, spawn_owned
+    from hermes_cli.process_identity import (
+        release_process_group_once_empty,
+        spawn_owned,
+    )
 
     cmd = ["git", *args]
     if os.name == "posix":
@@ -139,8 +153,16 @@ def run_bounded_git(repo_root: str, args: Sequence[str], timeout: float, env: Op
     else:
         group_kw = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
     with tempfile.TemporaryFile() as err:
-        proc = spawn_owned(cmd, purpose=f"git {args[0]}", cwd=repo_root, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=err, env=env, **group_kw)
+        proc = spawn_owned(
+            cmd,
+            purpose=f"git {args[0]}",
+            cwd=repo_root,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=err,
+            env=env,
+            **group_kw,
+        )
 
         def _reap() -> None:
             if proc.poll() is None:
@@ -151,7 +173,9 @@ def run_bounded_git(repo_root: str, args: Sequence[str], timeout: float, env: Op
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             _reap()
-            logger.warning("git %s in %s exceeded %ss; killed", args[0], repo_root, timeout)
+            logger.warning(
+                "git %s in %s exceeded %ss; killed", args[0], repo_root, timeout
+            )
             return None
         finally:
             atexit.unregister(_reap)
@@ -160,16 +184,24 @@ def run_bounded_git(repo_root: str, args: Sequence[str], timeout: float, env: Op
             err.seek(0)
             lines = err.read()[-4096:].decode("utf-8", "replace").strip().splitlines()
             # git's "File exists" ends on advice; the fatal/error line names the cause.
-            cause = next((ln for ln in reversed(lines) if ln.startswith(("fatal:", "error:"))), lines[-1] if lines else "no output")
-            logger.warning("git %s in %s failed (exit %d): %s", args[0], repo_root, rc, cause)
+            cause = next(
+                (ln for ln in reversed(lines) if ln.startswith(("fatal:", "error:"))),
+                lines[-1] if lines else "no output",
+            )
+            logger.warning(
+                "git %s in %s failed (exit %d): %s", args[0], repo_root, rc, cause
+            )
         return rc
 
 
 def commit_graph_stale(git_dir: Path) -> bool:
     """No commit-graph, or none written or confirmed current for a day."""
     info = git_dir / "objects" / "info"
-    graphs = [p.stat().st_mtime for p in (info / "commit-graph", info / "commit-graphs" / "commit-graph-chain")
-              if p.is_file()]
+    graphs = [
+        p.stat().st_mtime
+        for p in (info / "commit-graph", info / "commit-graphs" / "commit-graph-chain")
+        if p.is_file()
+    ]
     if not graphs:
         return True
     stamp = git_dir / _FRESH_STAMP
@@ -178,7 +210,9 @@ def commit_graph_stale(git_dir: Path) -> bool:
 
 
 def claim_commit_graph_refresh(git_dir: Path) -> bool:
-    return commit_graph_stale(git_dir) and claim_maintenance_slot(git_dir, _LOCK, _MIN_INTERVAL)
+    return commit_graph_stale(git_dir) and claim_maintenance_slot(
+        git_dir, _LOCK, _MIN_INTERVAL
+    )
 
 
 def _commit_graph_disabled(repo_root: str) -> bool:
@@ -190,8 +224,12 @@ def _commit_graph_disabled(repo_root: str) -> bool:
         env.pop(key)
         if key in os.environ:
             env[key] = os.environ[key]
-    probe = bounded_probe_run(["git", "config", "--type=bool", "--get", "core.commitGraph"],
-                              timeout=10, cwd=repo_root, env=env)
+    probe = bounded_probe_run(
+        ["git", "config", "--type=bool", "--get", "core.commitGraph"],
+        timeout=10,
+        cwd=repo_root,
+        env=env,
+    )
     return probe is not None and probe.stdout.strip() == "false"
 
 
@@ -210,31 +248,50 @@ def refresh_commit_graph(repo_root: str, git_dir: Path) -> None:
     from hermes_cli.gitlock import clear_stale_object_store_locks, clear_stale_tmp_packs
 
     if _commit_graph_disabled(repo_root):
-        logger.info("core.commitGraph=false in %s; not writing a commit-graph", repo_root)
+        logger.info(
+            "core.commitGraph=false in %s; not writing a commit-graph", repo_root
+        )
         return
     # Object-store debris only: ``hermes -w`` runs this in whatever repo it was launched from, where
     # index.lock / HEAD.lock belong to the user's own git.
     clear_stale_object_store_locks(git_dir)
     clear_stale_tmp_packs(git_dir)
     logger.info("git commit-graph missing or stale — writing it in background")
-    if run_bounded_git(repo_root, _WRITE, _TIMEOUT, env={**noninteractive_git_env(), **NO_LAZY_FETCH_ENV}) != 0:
+    if (
+        run_bounded_git(
+            repo_root,
+            _WRITE,
+            _TIMEOUT,
+            env={**noninteractive_git_env(), **NO_LAZY_FETCH_ENV},
+        )
+        != 0
+    ):
         return
     # The stamp vouches for a graph on disk: a write another git undid (or whose files vanished)
     # exits 0 too, and a stamp then would hold the retry off for a day with no graph at all.
     if _graph_on_disk(git_dir):
         (git_dir / _FRESH_STAMP).touch()
     else:
-        logger.info("git commit-graph write in %s exited 0 but left no graph (no commits yet?)", repo_root)
+        logger.info(
+            "git commit-graph write in %s exited 0 but left no graph (no commits yet?)",
+            repo_root,
+        )
 
 
 def _graph_on_disk(git_dir: Path) -> bool:
     """A split chain whose every layer file exists, or a monolithic graph."""
     info = git_dir / "objects" / "info"
     try:
-        layers = (info / "commit-graphs" / "commit-graph-chain").read_text(encoding="ascii").split()
+        layers = (
+            (info / "commit-graphs" / "commit-graph-chain")
+            .read_text(encoding="ascii")
+            .split()
+        )
     except (OSError, UnicodeDecodeError):
         return (info / "commit-graph").is_file()
-    return bool(layers) and all((info / "commit-graphs" / f"graph-{layer}.graph").is_file() for layer in layers)
+    return bool(layers) and all(
+        (info / "commit-graphs" / f"graph-{layer}.graph").is_file() for layer in layers
+    )
 
 
 class _LogDirOnFailureHandler(logging.FileHandler):
@@ -263,12 +320,17 @@ def refresh_in_child(repo_root: str, git_dir: str, log_file: str) -> None:
     """
     handler = _LogDirOnFailureHandler(log_file, encoding="utf-8", delay=True)
     from hermes_logging import DisplayNameFormatter
-    handler.setFormatter(DisplayNameFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+
+    handler.setFormatter(
+        DisplayNameFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    )
     logging.getLogger().addHandler(handler)
     try:
         refresh_commit_graph(repo_root, Path(git_dir))
     except Exception:
-        logger.warning("Background commit-graph refresh of %s failed", repo_root, exc_info=True)
+        logger.warning(
+            "Background commit-graph refresh of %s failed", repo_root, exc_info=True
+        )
 
 
 def spawn_commit_graph_refresh(repo_root: Path) -> bool:
@@ -282,13 +344,29 @@ def spawn_commit_graph_refresh(repo_root: Path) -> bool:
     from hermes_constants import get_hermes_home
 
     git_dir = common_git_dir(repo_root)
-    if git_dir is None or not (git_dir / "objects").is_dir() or not claim_commit_graph_refresh(git_dir):
+    if (
+        git_dir is None
+        or not (git_dir / "objects").is_dir()
+        or not claim_commit_graph_refresh(git_dir)
+    ):
         return False
     code_root = Path(project_root_str())
-    argv = [sys.executable, "-c", _CHILD, str(code_root), str(repo_root), str(git_dir),
-            str(get_hermes_home() / "logs" / "agent.log")]
-    kwargs: dict = dict(cwd=str(repo_root), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL, close_fds=True)
+    argv = [
+        sys.executable,
+        "-c",
+        _CHILD,
+        str(code_root),
+        str(repo_root),
+        str(git_dir),
+        str(get_hermes_home() / "logs" / "agent.log"),
+    ]
+    kwargs: dict = dict(
+        cwd=str(repo_root),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+    )
     try:
         # detached-spawn: ok — the refresh must neither delay the update nor die with it; slot-locked, bounded
         proc = popen_detached(argv, **kwargs)

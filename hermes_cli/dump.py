@@ -7,7 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hermes_cli.config import get_hermes_home, get_env_path, get_project_root, load_config
+from hermes_cli.config import (
+    get_hermes_home,
+    get_env_path,
+    get_project_root,
+    load_config,
+)
 from hermes_cli.credential_presence import pool_holds_credential_for
 from hermes_cli.env_loader import load_hermes_dotenv
 from hermes_cli.profile_env import load_env_file
@@ -28,7 +33,9 @@ def _dotenv_key_names() -> set[str]:
     from .env, invisible to the launchd backend).
     """
     # A bare `KEY=` is effectively unset for the backend.
-    return {name for name, value in load_env_file(get_env_path()).items() if value.strip()}
+    return {
+        name for name, value in load_env_file(get_env_path()).items() if value.strip()
+    }
 
 
 def _git_output(project_root: Path, *args: str) -> str:
@@ -36,8 +43,16 @@ def _git_output(project_root: Path, *args: str) -> str:
     if not inspect_git(cwd=project_root).usable:
         return ""
     try:
-        result = subprocess.run(["git", *args], capture_output=True, text=True, encoding='utf-8', errors='replace',
-                                timeout=5, cwd=str(project_root), check=False)
+        result = subprocess.run(
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            cwd=str(project_root),
+            check=False,
+        )
         return result.stdout.strip() if result.returncode == 0 else ""
     except Exception:
         return ""
@@ -58,7 +73,10 @@ def _get_git_commit(project_root: Path) -> str:
     if project_root.resolve() != get_project_root():
         return "(unknown)"
     try:
-        from hermes_cli.version_info import get_code_identity  # deferred: keeps dump cheap on non-dump paths
+        from hermes_cli.version_info import (
+            get_code_identity,
+        )  # deferred: keeps dump cheap on non-dump paths
+
         return get_code_identity().get("short_sha") or "(unknown)"
     except Exception:
         return "(unknown)"
@@ -70,7 +88,9 @@ def _get_git_commit_date(project_root: Path) -> str:
     Same authority rule as :func:`_get_git_commit`: the stamp fallback
     describes the running install only.
     """
-    value = _git_output(project_root, "log", "-1", "--format=%cd", "--date=short", "HEAD")
+    value = _git_output(
+        project_root, "log", "-1", "--format=%cd", "--date=short", "HEAD"
+    )
     if value:
         return value
     if project_root.resolve() != get_project_root():
@@ -78,9 +98,16 @@ def _get_git_commit_date(project_root: Path) -> str:
     try:
         from datetime import datetime, timezone
 
-        from hermes_cli.version_info import get_version_info  # deferred: keeps dump cheap on non-dump paths
+        from hermes_cli.version_info import (
+            get_version_info,
+        )  # deferred: keeps dump cheap on non-dump paths
+
         commit_date = get_version_info().commit_date
-        return datetime.fromtimestamp(commit_date, tz=UTC).strftime("%Y-%m-%d") if commit_date else ""
+        return (
+            datetime.fromtimestamp(commit_date, tz=UTC).strftime("%Y-%m-%d")
+            if commit_date
+            else ""
+        )
     except Exception:
         return ""
 
@@ -88,6 +115,7 @@ def _get_git_commit_date(project_root: Path) -> str:
 def _redact(value: str) -> str:
     """Redact all but first 4 and last 4 chars; ``""`` for an empty value (dump formats empties as blank)."""
     from agent.redact import mask_secret
+
     return mask_secret(value)
 
 
@@ -111,7 +139,15 @@ def _gateway_status() -> str:
 def _count_skills(hermes_home: Path) -> int:
     """Count installed skills."""
     skills_dir = hermes_home / "skills"
-    return sum(1 for item in skills_dir.rglob("SKILL.md") if not is_excluded_skill_path(item)) if skills_dir.is_dir() else 0
+    return (
+        sum(
+            1
+            for item in skills_dir.rglob("SKILL.md")
+            if not is_excluded_skill_path(item)
+        )
+        if skills_dir.is_dir()
+        else 0
+    )
 
 
 def _cron_summary(hermes_home: Path) -> str:
@@ -130,9 +166,15 @@ def _cron_summary(hermes_home: Path) -> str:
 
 
 _PLATFORM_ENV_VARS = {
-    "telegram": "TELEGRAM_BOT_TOKEN", "discord": "DISCORD_BOT_TOKEN", "slack": "SLACK_BOT_TOKEN",
-    "whatsapp": "WHATSAPP_ENABLED", "signal": "SIGNAL_HTTP_URL", "email": "EMAIL_ADDRESS",
-    "sms": "TWILIO_ACCOUNT_SID", "matrix": "MATRIX_HOMESERVER_URL", "mattermost": "MATTERMOST_URL",
+    "telegram": "TELEGRAM_BOT_TOKEN",
+    "discord": "DISCORD_BOT_TOKEN",
+    "slack": "SLACK_BOT_TOKEN",
+    "whatsapp": "WHATSAPP_ENABLED",
+    "signal": "SIGNAL_HTTP_URL",
+    "email": "EMAIL_ADDRESS",
+    "sms": "TWILIO_ACCOUNT_SID",
+    "matrix": "MATRIX_HOMESERVER_URL",
+    "mattermost": "MATTERMOST_URL",
 }
 
 
@@ -140,24 +182,43 @@ def _get_model_and_provider(config: dict) -> tuple[str, str]:
     """Extract model and provider from config."""
     model_cfg = config.get("model", "")
     if isinstance(model_cfg, dict):
-        return (model_cfg.get("default") or model_cfg.get("model") or model_cfg.get("name") or "(not set)", model_cfg.get("provider") or "(auto)")
+        return (
+            model_cfg.get("default")
+            or model_cfg.get("model")
+            or model_cfg.get("name")
+            or "(not set)",
+            model_cfg.get("provider") or "(auto)",
+        )
     return (model_cfg if isinstance(model_cfg, str) else "") or "(not set)", "(auto)"
 
 
 # Sections with interesting user-facing overrides
 _INTERESTING_PATHS = (
-    ("agent", "max_turns"), ("agent", "gateway_timeout"), ("agent", "session_stall_timeout"),
-    ("agent", "sanitizer_heal_escalation_threshold"), ("agent", "tool_use_enforcement"),
-    ("agent", "execution_guidance"), ("terminal", "backend"), ("terminal", "docker_image"),
-    ("terminal", "persistent_shell"), ("browser", "allow_private_urls"), ("compression", "enabled"),
-    ("compression", "threshold"), ("compression", "in_place"), ("display", "streaming"),
-    ("display", "skin"), ("display", "show_reasoning"), ("privacy", "redact_pii"), ("tts", "provider"),
+    ("agent", "max_turns"),
+    ("agent", "gateway_timeout"),
+    ("agent", "session_stall_timeout"),
+    ("agent", "sanitizer_heal_escalation_threshold"),
+    ("agent", "tool_use_enforcement"),
+    ("agent", "execution_guidance"),
+    ("terminal", "backend"),
+    ("terminal", "docker_image"),
+    ("terminal", "persistent_shell"),
+    ("browser", "allow_private_urls"),
+    ("compression", "enabled"),
+    ("compression", "threshold"),
+    ("compression", "in_place"),
+    ("display", "streaming"),
+    ("display", "skin"),
+    ("display", "show_reasoning"),
+    ("privacy", "redact_pii"),
+    ("tts", "provider"),
 )
 
 
 def _config_overrides(config: dict) -> dict[str, str]:
     """Find non-default config values worth reporting."""
     from hermes_cli.config import DEFAULT_CONFIG
+
     overrides = {}
     for section, key in _INTERESTING_PATHS:
         default_section = DEFAULT_CONFIG.get(section, {})
@@ -199,7 +260,9 @@ def _fallback_debug_projection(value) -> list[dict]:
     fields safe to serialize. Credential pointer names remain useful and carry
     no values; an inline key is represented only as a source status.
     """
-    entries = [value] if isinstance(value, dict) else value if isinstance(value, list) else []
+    entries = (
+        [value] if isinstance(value, dict) else value if isinstance(value, list) else []
+    )
     projected: list[dict] = []
     for entry in entries:
         if not isinstance(entry, dict):
@@ -220,17 +283,34 @@ def _fallback_debug_projection(value) -> list[dict]:
 
 # (env var, dump label) in display order.
 _API_KEYS = [
-    ("OPENROUTER_API_KEY", "openrouter"), ("OPENAI_API_KEY", "openai"),
-    ("ANTHROPIC_API_KEY", "anthropic"), ("ANTHROPIC_TOKEN", "anthropic_token"),
-    ("NOUS_API_KEY", "nous"), ("GOOGLE_API_KEY", "google/gemini"), ("GEMINI_API_KEY", "gemini"),
-    ("GLM_API_KEY", "glm/zai"), ("ZAI_API_KEY", "zai"), ("KIMI_API_KEY", "kimi"),
-    ("MINIMAX_API_KEY", "minimax"), ("DEEPSEEK_API_KEY", "deepseek"),
-    ("DASHSCOPE_API_KEY", "dashscope"), ("HF_TOKEN", "huggingface"), ("NVIDIA_API_KEY", "nvidia"),
-    ("AI_GATEWAY_API_KEY", "ai_gateway"), ("OPENCODE_ZEN_API_KEY", "opencode_zen"),
-    ("OPENCODE_GO_API_KEY", "opencode_go"), ("COMMANDCODE_API_KEY", "commandcode"),
-    ("KILOCODE_API_KEY", "kilocode"), ("FIRECRAWL_API_KEY", "firecrawl"), ("TAVILY_API_KEY", "tavily"), ("PERPLEXITY_API_KEY", "perplexity"),
-    ("KEENABLE_API_KEY", "keenable"), ("BROWSERBASE_API_KEY", "browserbase"), ("FAL_KEY", "fal"),
-    ("ELEVENLABS_API_KEY", "elevenlabs"), ("GITHUB_TOKEN", "github"),
+    ("OPENROUTER_API_KEY", "openrouter"),
+    ("OPENAI_API_KEY", "openai"),
+    ("ANTHROPIC_API_KEY", "anthropic"),
+    ("ANTHROPIC_TOKEN", "anthropic_token"),
+    ("NOUS_API_KEY", "nous"),
+    ("GOOGLE_API_KEY", "google/gemini"),
+    ("GEMINI_API_KEY", "gemini"),
+    ("GLM_API_KEY", "glm/zai"),
+    ("ZAI_API_KEY", "zai"),
+    ("KIMI_API_KEY", "kimi"),
+    ("MINIMAX_API_KEY", "minimax"),
+    ("DEEPSEEK_API_KEY", "deepseek"),
+    ("DASHSCOPE_API_KEY", "dashscope"),
+    ("HF_TOKEN", "huggingface"),
+    ("NVIDIA_API_KEY", "nvidia"),
+    ("AI_GATEWAY_API_KEY", "ai_gateway"),
+    ("OPENCODE_ZEN_API_KEY", "opencode_zen"),
+    ("OPENCODE_GO_API_KEY", "opencode_go"),
+    ("COMMANDCODE_API_KEY", "commandcode"),
+    ("KILOCODE_API_KEY", "kilocode"),
+    ("FIRECRAWL_API_KEY", "firecrawl"),
+    ("TAVILY_API_KEY", "tavily"),
+    ("PERPLEXITY_API_KEY", "perplexity"),
+    ("KEENABLE_API_KEY", "keenable"),
+    ("BROWSERBASE_API_KEY", "browserbase"),
+    ("FAL_KEY", "fal"),
+    ("ELEVENLABS_API_KEY", "elevenlabs"),
+    ("GITHUB_TOKEN", "github"),
 ]
 
 
@@ -277,7 +357,9 @@ def _api_key_lines(show_keys: bool) -> list[str]:
         # Set in this shell but absent from ~/.hermes/.env: a managed backend loads .env, not the login
         # shell, so it likely can't see this key — flag it so support doesn't chase a phantom "configured".
         if val and env_var not in dotenv_keys:
-            display += " (shell only — not in .env; managed/desktop backend may not see it)"
+            display += (
+                " (shell only — not in .env; managed/desktop backend may not see it)"
+            )
         # `hermes auth add` keys and OAuth logins live in the credential pool, not env (#42130, #20675).
         if not val and pool_holds_credential_for(env_var):
             display = "set (auth pool)"
@@ -288,6 +370,7 @@ def _api_key_lines(show_keys: bool) -> list[str]:
 def _openai_version() -> str:
     try:
         import openai
+
         return openai.__version__
     except ImportError:
         return "not installed"
@@ -297,7 +380,9 @@ def run_dump(args):
     """Output a compact, copy-pasteable setup summary."""
     show_keys = getattr(args, "show_keys", False)
     # Load env from .env file so key checks work
-    load_hermes_dotenv(hermes_home=get_env_path().parent, project_env=get_project_root() / ".env")
+    load_hermes_dotenv(
+        hermes_home=get_env_path().parent, project_env=get_project_root() / ".env"
+    )
     project_root, hermes_home = get_project_root(), get_hermes_home()
     try:
         config = load_config()
@@ -306,6 +391,7 @@ def run_dump(args):
     model, provider = _get_model_and_provider(config)
     try:
         from hermes_cli.profiles import get_active_profile_name
+
         profile = get_active_profile_name() or "(default)"
     except Exception:
         profile = "(default)"
@@ -322,8 +408,11 @@ def run_dump(args):
         f"model:            {model}",
         f"provider:         {provider}",
         f"terminal:         {_effective_terminal_backend(config)}",
-        "", "api_keys:", *_api_key_lines(show_keys),
-        "", "features:",
+        "",
+        "api_keys:",
+        *_api_key_lines(show_keys),
+        "",
+        "features:",
         f"  toolsets:           {', '.join(toolsets) if toolsets else '(default)'}",
         f"  mcp_servers:        {len(config.get('mcp', {}).get('servers', {}))}",
         f"  memory_provider:    {config.get('memory', {}).get('provider', '') or 'built-in'}",
@@ -334,5 +423,7 @@ def run_dump(args):
     ]
     overrides = _config_overrides(config)
     if overrides:
-        lines += ["", "config_overrides:"] + [f"  {key}: {val}" for key, val in overrides.items()]
+        lines += ["", "config_overrides:"] + [
+            f"  {key}: {val}" for key, val in overrides.items()
+        ]
     print("\n".join(lines + ["--- end dump ---"]))

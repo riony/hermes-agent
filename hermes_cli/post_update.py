@@ -5,6 +5,7 @@ SQLite guard detects damage without repairing it. Boot bounds these home
 steps per revision. The explicit scope CLI also provisions runtimes through
 PM. Launcher publication belongs to hermes_cli._launchers.
 """
+
 from __future__ import annotations
 
 import logging
@@ -21,10 +22,10 @@ from pm.paths import install_root
 logger = logging.getLogger(__name__)
 
 
-
 # ---------------------------------------------------------------------------
 # config migration (backup / migrate / verify / restore)
 # ---------------------------------------------------------------------------
+
 
 def _backup_path(path: Path, stamp: str) -> Path:
     base = path.with_name(f"{path.name}.bak-{stamp}")
@@ -45,7 +46,9 @@ def _backup_existing(paths: Iterable[Path]) -> dict:
             continue
         dest = _backup_path(path, stamp)
         shutil.copy2(path, dest)
-        from hermes_cli.config import _secure_file  # copy2 keeps the source's (possibly 0644) mode
+        from hermes_cli.config import (
+            _secure_file,
+        )  # copy2 keeps the source's (possibly 0644) mode
 
         _secure_file(dest)
         backups[path] = dest
@@ -84,14 +87,19 @@ def step_migrate_config() -> dict:
         support_floor_message,
     )
     from hermes_cli.config_migrations_browser import agent_browser_env_pending
-    from hermes_cli.config_version_stamp import read_config_version_stamp, stamp_missing_config
+    from hermes_cli.config_version_stamp import (
+        read_config_version_stamp,
+        stamp_missing_config,
+    )
 
     stamp_missing_config()  # a missing config.yaml reads as current below
     stamp, latest_ver = read_config_version_stamp()
     current_ver = 0 if stamp is None else stamp
     if not migration_due(current_ver, latest_ver):
         return {"ok": True, "skipped": "up-to-date"}
-    if current_ver < SUPPORT_FLOOR_VERSION and not (stamp is None and agent_browser_env_pending()):
+    if current_ver < SUPPORT_FLOOR_VERSION and not (
+        stamp is None and agent_browser_env_pending()
+    ):
         # migrate_config() refuses sub-floor configs and leaves the file
         # untouched; warn instead of failing the boot. An unstamped config is
         # left alone too, unless its .env still holds AGENT_BROWSER_* settings
@@ -117,6 +125,7 @@ def step_migrate_config() -> dict:
         )
     # `hermes update` prints what a quiet migration changed; boot has no terminal to print it to.
     from hermes_cli.left_core_migration import defer_startup_notice
+
     for notice in results.get("notices") or ():
         defer_startup_notice(notice)
     if failed is not None:
@@ -125,10 +134,14 @@ def step_migrate_config() -> dict:
         # (boot_bootstrap); a retry that changed nothing leaves no backup behind.
         _drop_unchanged_backups(backups)
         defer_startup_notice(results["failed_warning"], log=False)
-        return {"ok": False, "failed_step": failed, "failed_warning": results["failed_warning"],
-                "migrated": f"{current_ver}->{post_ver}",
-                "error": f"config migration to v{failed} failed; kept v{current_ver}->v{post_ver}, "
-                         "retried on the next start"}
+        return {
+            "ok": False,
+            "failed_step": failed,
+            "failed_warning": results["failed_warning"],
+            "migrated": f"{current_ver}->{post_ver}",
+            "error": f"config migration to v{failed} failed; kept v{current_ver}->v{post_ver}, "
+            "retried on the next start",
+        }
     return {"ok": True, "migrated": f"{current_ver}->{latest_ver}"}
 
 
@@ -138,12 +151,15 @@ def _drop_unchanged_backups(backups: dict) -> None:
             if original.read_bytes() == backup.read_bytes():
                 backup.unlink()
         except OSError:
-            logger.debug("could not compare %s with its backup", original, exc_info=True)
+            logger.debug(
+                "could not compare %s with its backup", original, exc_info=True
+            )
 
 
 # ---------------------------------------------------------------------------
 # skills sync (this home only — profiles self-serve on their own boot)
 # ---------------------------------------------------------------------------
+
 
 def step_sync_skills() -> dict:
     """Sync bundled skills into the active home. Content-diffed, respects
@@ -162,6 +178,7 @@ def step_sync_skills() -> dict:
 # state.db integrity guard (#68474 — check-only variant)
 # ---------------------------------------------------------------------------
 
+
 def step_state_db_guard() -> dict:
     """Verify the active home's state.db is intact.
 
@@ -179,7 +196,9 @@ def step_state_db_guard() -> dict:
     result = verify_sqlite_integrity(state_path, check_header=True, run_pragma=True)
     if result.get("valid"):
         return {"ok": True}
-    if result.get("valid") is None:  # locked or held right now; not evidence of corruption (#147938)
+    if (
+        result.get("valid") is None
+    ):  # locked or held right now; not evidence of corruption (#147938)
         return {"ok": True, "skipped": "integrity-indeterminate"}
     message = result.get("message", "unknown error")
     logger.error(
@@ -242,6 +261,7 @@ def step_adopt_blessed_checkout(project_root: Path | None = None) -> dict:
     if not (root / ".git").exists():
         return {"ok": True, "skipped": "not-a-checkout"}
     from pm.paths import install_stamp_path
+
     stamp_path = install_stamp_path(root)
     if stamp_path.exists():
         return {"ok": True, "skipped": "already-stamped"}
@@ -347,14 +367,11 @@ HOME_STEPS: tuple = (
 
 # Startup skill syncing belongs to each entry point. Boot bootstrap must
 # not repeat it. The explicit scope CLI includes the skills step.
-BOOT_HOME_STEPS: tuple = tuple(
-    step for step in HOME_STEPS if step[0] != "sync_skills"
-)
+BOOT_HOME_STEPS: tuple = tuple(step for step in HOME_STEPS if step[0] != "sync_skills")
 
 # Only the explicit scope CLI installs runtimes. Boot checks PM at startup.
-MACHINE_STEPS: tuple = (
-    ("provision_runtimes", step_provision_runtimes),
-)
+MACHINE_STEPS: tuple = (("provision_runtimes", step_provision_runtimes),)
+
 
 def run_steps(steps: Iterable) -> dict:
     """Run steps in order; one failure never stops the rest.

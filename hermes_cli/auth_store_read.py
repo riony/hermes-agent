@@ -1,4 +1,5 @@
 """Reading Hermes' own credential stores (``auth.json``, the shared Nous store) while other processes save them."""
+
 from __future__ import annotations
 
 import random
@@ -22,5 +23,7 @@ def read_store_text(path: Path) -> str:
         except PermissionError:
             if os_family() != "win32":
                 raise
-            time.sleep(delay + random.SystemRandom().uniform(0, 0.5 * delay))  # jitter: concurrent readers decorrelate
+            time.sleep(
+                delay + random.SystemRandom().uniform(0, 0.5 * delay)
+            )  # jitter: concurrent readers decorrelate
     return path.read_text(encoding="utf-8-sig")

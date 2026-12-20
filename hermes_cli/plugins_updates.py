@@ -47,12 +47,12 @@ def _version_is_newer(latest: str, current: str) -> Optional[bool]:
 @dataclass
 class CheckResult:
     name: str
-    klass: str                      # provenance class value ('git', ...)
+    klass: str  # provenance class value ('git', ...)
     current: Optional[str] = None
     latest: Optional[str] = None
-    update_available: Optional[bool] = None   # None = unknown/uncheckable
-    needs_fixing: Optional[str] = None        # mismatch reason when set
-    min_hermes: Optional[str] = None          # feed floor / catalog requires_hermes, if any
+    update_available: Optional[bool] = None  # None = unknown/uncheckable
+    needs_fixing: Optional[str] = None  # mismatch reason when set
+    min_hermes: Optional[str] = None  # feed floor / catalog requires_hermes, if any
     reason: str = ""
 
     def to_json(self) -> dict:
@@ -146,7 +146,11 @@ def held_for_newer_hermes(result: CheckResult) -> Optional[str]:
     such an update, so listings name it as waiting on a Hermes update instead of offering it."""
     if not result.min_hermes:
         return None
-    from hermes_cli.plugins_manifest import requires_hermes_error, running_hermes_version
+    from hermes_cli.plugins_manifest import (
+        requires_hermes_error,
+        running_hermes_version,
+    )
+
     if not requires_hermes_error({"requires_hermes": result.min_hermes}):
         return None
     return f"needs Hermes {result.min_hermes}; this is {running_hermes_version()}"
@@ -166,10 +170,18 @@ def check_provenanced(
     if catalog_name:
         from hermes_cli.plugin_catalog import find_removed, get_live_catalog_entry
 
-        result = CheckResult(name=prov.name, klass="catalog", current=row.get("revision"))
-        removed = None if row.get("allow_removed") is True else (
-            find_removed(str(catalog_name))
-            or find_removed(str(catalog.get("repo") or row.get("source", "")).split("#", 1)[0])
+        result = CheckResult(
+            name=prov.name, klass="catalog", current=row.get("revision")
+        )
+        removed = (
+            None
+            if row.get("allow_removed") is True
+            else (
+                find_removed(str(catalog_name))
+                or find_removed(
+                    str(catalog.get("repo") or row.get("source", "")).split("#", 1)[0]
+                )
+            )
         )
         if removed:
             result.reason = f"removed from catalog: {removed.reason}"
@@ -183,8 +195,11 @@ def check_provenanced(
         result.min_hermes = entry.requires_hermes or None
         if result.update_available:
             from hermes_cli.plugins_cmd_catalog import stale_catalog_pin
+
             stale = stale_catalog_pin(prov.path, entry)
-            if stale:  # never offer (or auto-apply) a pin that may be older than the install
+            if (
+                stale
+            ):  # never offer (or auto-apply) a pin that may be older than the install
                 result.update_available, result.reason = None, stale
         return result
     result = check_local_provenance(prov)
@@ -286,9 +301,7 @@ def parse_feed_yml(text: str) -> dict:
         git = artifacts.get("git")
         if git is not None and not isinstance(git, str):
             raise ValueError("feed artifacts.git must be a string")
-        out["artifacts"] = {
-            k: v for k, v in artifacts.items() if isinstance(v, str)
-        }
+        out["artifacts"] = {k: v for k, v in artifacts.items() if isinstance(v, str)}
     return out
 
 
@@ -306,9 +319,9 @@ def _owning_distribution(ep) -> Optional[str]:
 
 def check_pip_plugins(
     *,
-    installed_version: Callable[[str], str],   # dist name -> version
+    installed_version: Callable[[str], str],  # dist name -> version
     pypi_latest: Callable[[str], Optional[str]],  # dist name -> latest
-    entry_points: Optional[list] = None,       # injectable for tests
+    entry_points: Optional[list] = None,  # injectable for tests
 ) -> list[CheckResult]:
     """The pip world, stateless: entry-point dists vs PyPI. Nothing
     recorded, nothing to drift."""
@@ -366,7 +379,8 @@ def check_pip_plugins(
                 update_available=update_available,
                 reason=(
                     f"cannot compare PyPI version {latest!r} with installed {current!r}"
-                    if update_available is None else ""
+                    if update_available is None
+                    else ""
                 ),
             )
         )
@@ -398,7 +412,9 @@ def default_fetch(url: str) -> str:
     class HTTPSFeedRedirectHandler(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-            if redirected is not None and not redirected.full_url.lower().startswith("https://"):
+            if redirected is not None and not redirected.full_url.lower().startswith(
+                "https://"
+            ):
                 fp.close()
                 raise ValueError("update_url redirect must use https://")
             return redirected
@@ -429,8 +445,16 @@ def default_ls_remote(source: str) -> str:
     # url.<base>.insteadOf. An empty directory as cwd and a git dir that does not exist load no
     # repository config at all.
     with tempfile.TemporaryDirectory(prefix="hermes-ls-remote-") as empty:
-        proc = _run_plugin_git(git, Path(empty), f"--git-dir={Path(empty) / 'none'}", "ls-remote", source, "HEAD",
-                               timeout=30, auth_url=source)
+        proc = _run_plugin_git(
+            git,
+            Path(empty),
+            f"--git-dir={Path(empty) / 'none'}",
+            "ls-remote",
+            source,
+            "HEAD",
+            timeout=30,
+            auth_url=source,
+        )
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or "ls-remote failed").strip()[:200])
     # 'sha\trefs/heads/...' or empty

@@ -87,10 +87,15 @@ def _endpoint(base_url: str, path: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}{parsed.path.rstrip('/')}{path}"
 
 
-def build_authorize_url(base_url: str, *, challenge: str, redirect_uri: str, state: str,
-                        provider: str = "") -> str:
-    query = {"code_challenge": challenge, "code_challenge_method": "S256",
-             "redirect_uri": redirect_uri, "state": state}
+def build_authorize_url(
+    base_url: str, *, challenge: str, redirect_uri: str, state: str, provider: str = ""
+) -> str:
+    query = {
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "redirect_uri": redirect_uri,
+        "state": state,
+    }
     if provider:
         query["provider"] = provider
     return f"{_endpoint(base_url, '/auth/native/authorize')}?{urlencode(query)}"
@@ -111,9 +116,13 @@ def parse_token_response(body: Any) -> dict:
         expires_at = float(body.get("expires_at"))
     except (TypeError, ValueError):
         expires_at = 0
-    return {"accessToken": access, "refreshToken": str(body.get("refresh_token") or ""),
-            "expiresAt": int(expires_at), "provider": str(body.get("provider") or ""),
-            "userId": str(body.get("user_id") or "")}
+    return {
+        "accessToken": access,
+        "refreshToken": str(body.get("refresh_token") or ""),
+        "expiresAt": int(expires_at),
+        "provider": str(body.get("provider") or ""),
+        "userId": str(body.get("user_id") or ""),
+    }
 
 
 def token_needs_refresh(tokens: dict, now: Optional[float] = None) -> bool:
@@ -134,7 +143,9 @@ def loopback_redirect_uri(bound_host: str, bound_port: int) -> str:
 
 def _client() -> httpx.Client:
     # No proxy settings from the environment and no redirects: the remote's answer is read as is.
-    return httpx.Client(timeout=_HTTP_TIMEOUT_S, trust_env=False, follow_redirects=False)
+    return httpx.Client(
+        timeout=_HTTP_TIMEOUT_S, trust_env=False, follow_redirects=False
+    )
 
 
 def _connection(connection_id: str) -> tuple[dict, str, dict]:
@@ -155,11 +166,15 @@ def _remote_status(base_url: str, headers: dict) -> dict:
     except httpx.HTTPError as exc:
         raise OAuthSignInError(f"Could not reach {base_url}: {exc}") from exc
     if response.status_code != 200:
-        raise OAuthSignInError(f"{base_url} answered /api/status with {response.status_code}.")
+        raise OAuthSignInError(
+            f"{base_url} answered /api/status with {response.status_code}."
+        )
     try:
         return response.json()
     except ValueError as exc:
-        raise OAuthSignInError(f"{base_url} did not answer /api/status with JSON.") from exc
+        raise OAuthSignInError(
+            f"{base_url} did not answer /api/status with JSON."
+        ) from exc
 
 
 # ── Sign-in flights (one per connection, as electron/oauth-login-flights.ts) ─
@@ -172,7 +187,9 @@ def _gc_flights_locked(now: float) -> None:
         _completed.pop(attempt, None)
 
 
-def start_sign_in(connection_id: str, *, bound_host: str, bound_port: int, provider: str = "") -> dict:
+def start_sign_in(
+    connection_id: str, *, bound_host: str, bound_port: int, provider: str = ""
+) -> dict:
     """Begin a sign-in for *connection_id*; returns ``{attemptId, authorizeUrl, redirectUri, expiresAt}``.
 
     A sign-in already running for the connection is handed back instead of starting a second one:
@@ -184,42 +201,69 @@ def start_sign_in(connection_id: str, *, bound_host: str, bound_port: int, provi
     with _flights_lock:
         _gc_flights_locked(now)
         for flight in _flights.values():
-            if (flight.connection_id == connection_id and flight.base_url == base_url
-                    and flight.redirect_uri == redirect_uri):
+            if (
+                flight.connection_id == connection_id
+                and flight.base_url == base_url
+                and flight.redirect_uri == redirect_uri
+            ):
                 return _flight_view(flight)
     if not status_supports_native_flow(_remote_status(base_url, headers)):
         raise OAuthSignInError(
             f"{base_url} does not offer native sign-in (no interactive sign-in provider, or an older "
-            "Hermes). Update that gateway or connect with a session token.")
+            "Hermes). Update that gateway or connect with a session token."
+        )
     verifier, challenge = generate_pkce_pair()
     state = _b64url(secrets.token_bytes(24))
-    flight = _Flight(attempt_id=secrets.token_urlsafe(16), connection_id=connection_id,
-                     base_url=base_url, verifier=verifier,
-                     redirect_uri=redirect_uri, expires_at=now + LOGIN_TTL_S,
-                     authorize_url=build_authorize_url(base_url, challenge=challenge,
-                                                       redirect_uri=redirect_uri, state=state,
-                                                       provider=provider))
+    flight = _Flight(
+        attempt_id=secrets.token_urlsafe(16),
+        connection_id=connection_id,
+        base_url=base_url,
+        verifier=verifier,
+        redirect_uri=redirect_uri,
+        expires_at=now + LOGIN_TTL_S,
+        authorize_url=build_authorize_url(
+            base_url,
+            challenge=challenge,
+            redirect_uri=redirect_uri,
+            state=state,
+            provider=provider,
+        ),
+    )
     with _flights_lock:
         _gc_flights_locked(now)
         if len(_flights) >= _MAX_FLIGHTS:
-            raise OAuthSignInError("Too many sign-ins are in progress; finish or wait for one.")
+            raise OAuthSignInError(
+                "Too many sign-ins are in progress; finish or wait for one."
+            )
         _flights[state] = flight
     return _flight_view(flight)
 
 
 def _flight_view(flight: _Flight) -> dict:
-    return {"attemptId": flight.attempt_id, "authorizeUrl": flight.authorize_url, "redirectUri": flight.redirect_uri,
-            "expiresAt": int(flight.expires_at)}
+    return {
+        "attemptId": flight.attempt_id,
+        "authorizeUrl": flight.authorize_url,
+        "redirectUri": flight.redirect_uri,
+        "expiresAt": int(flight.expires_at),
+    }
 
 
 def cancel_sign_in(connection_id: str) -> None:
     with _flights_lock:
-        for state in [s for s, f in _flights.items() if f.connection_id == connection_id]:
+        for state in [
+            s for s, f in _flights.items() if f.connection_id == connection_id
+        ]:
             _flights.pop(state, None)
 
 
-def complete_sign_in(*, code: str, state: str, error: str = "", error_description: str = "",
-                     connection_id: str = "") -> dict:
+def complete_sign_in(
+    *,
+    code: str,
+    state: str,
+    error: str = "",
+    error_description: str = "",
+    connection_id: str = "",
+) -> dict:
     """Finish the flight *state* names: redeem *code* with its verifier and store the tokens.
 
     The flight is consumed on every path (one try per state, as the remote's one-time code), and an
@@ -228,10 +272,18 @@ def complete_sign_in(*, code: str, state: str, error: str = "", error_descriptio
     with _flights_lock:
         _gc_flights_locked(time.time())
         flight = _flights.get(state) if state else None
-        if flight is not None and connection_id and flight.connection_id != connection_id:
-            raise store.ConnectionStoreError("That redirect belongs to another connection's sign-in.")
+        if (
+            flight is not None
+            and connection_id
+            and flight.connection_id != connection_id
+        ):
+            raise store.ConnectionStoreError(
+                "That redirect belongs to another connection's sign-in."
+            )
         if flight is None or flight.redeeming:
-            raise OAuthSignInError("This sign-in is unknown or expired. Start it again from Settings → Gateways.")
+            raise OAuthSignInError(
+                "This sign-in is unknown or expired. Start it again from Settings → Gateways."
+            )
         # Consume the callback once, but keep the flight pending until the write finishes.
         flight.redeeming = True
     succeeded = False
@@ -242,7 +294,10 @@ def complete_sign_in(*, code: str, state: str, error: str = "", error_descriptio
     finally:
         with _flights_lock:
             if _flights.pop(state, None) is flight and succeeded:
-                _completed[flight.attempt_id] = (flight.connection_id, flight.expires_at)
+                _completed[flight.attempt_id] = (
+                    flight.connection_id,
+                    flight.expires_at,
+                )
                 if len(_completed) > _MAX_FLIGHTS:
                     _completed.pop(next(iter(_completed)))
 
@@ -256,21 +311,36 @@ def _redeem(flight: _Flight, code: str, error: str, error_description: str) -> d
     try:
         snap = store.dial_snapshot(flight.connection_id)
     except store.NoSuchConnection as exc:
-        raise OAuthSignInError("The connection changed while signing in; sign in again.") from exc
+        raise OAuthSignInError(
+            "The connection changed while signing in; sign in again."
+        ) from exc
     if snap["url"] != flight.base_url:
         # Re-pointed while the browser was away: its headers now belong to the new address.
-        raise OAuthSignInError("The connection changed while signing in; sign in again.")
+        raise OAuthSignInError(
+            "The connection changed while signing in; sign in again."
+        )
     headers = snap["headers"]
     try:
-        response = _post_json(_endpoint(flight.base_url, "/auth/native/token"),
-                              {"code": code, "code_verifier": flight.verifier}, headers)
+        response = _post_json(
+            _endpoint(flight.base_url, "/auth/native/token"),
+            {"code": code, "code_verifier": flight.verifier},
+            headers,
+        )
     except httpx.HTTPError as exc:
-        raise OAuthSignInError(f"Could not reach {flight.base_url} to finish signing in: {exc}") from exc
+        raise OAuthSignInError(
+            f"Could not reach {flight.base_url} to finish signing in: {exc}"
+        ) from exc
     if response.status_code != 200:
-        raise OAuthSignInError(f"{flight.base_url} refused the sign-in code ({response.status_code}).")
+        raise OAuthSignInError(
+            f"{flight.base_url} refused the sign-in code ({response.status_code})."
+        )
     tokens = parse_token_response(response.json())
     _store_tokens(flight.connection_id, flight.base_url, tokens)
-    return {"connectionId": flight.connection_id, "provider": tokens["provider"], "userId": tokens["userId"]}
+    return {
+        "connectionId": flight.connection_id,
+        "provider": tokens["provider"],
+        "userId": tokens["userId"],
+    }
 
 
 def complete_from_url(callback_url: str, *, connection_id: str = "") -> dict:
@@ -281,9 +351,13 @@ def complete_from_url(callback_url: str, *, connection_id: str = "") -> dict:
     if parsed.path.rstrip("/") != CALLBACK_PATH:
         raise OAuthSignInError("That address is not a Hermes gateway sign-in redirect.")
     query = {k: v[0] for k, v in parse_qs(parsed.query).items() if v}
-    return complete_sign_in(code=query.get("code", ""), state=query.get("state", ""),
-                            error=query.get("error", ""), error_description=query.get("error_description", ""),
-                            connection_id=connection_id)
+    return complete_sign_in(
+        code=query.get("code", ""),
+        state=query.get("state", ""),
+        error=query.get("error", ""),
+        error_description=query.get("error_description", ""),
+        connection_id=connection_id,
+    )
 
 
 def _store_tokens(connection_id: str, base_url: str, tokens: dict) -> None:
@@ -293,7 +367,9 @@ def _store_tokens(connection_id: str, base_url: str, tokens: dict) -> None:
     try:
         store.write_tokens(connection_id, tokens, issued_by=base_url)
     except (store.ConnectionStoreError, store.NoSuchConnection) as exc:
-        raise OAuthSignInError("The connection changed while signing in; sign in again.") from exc
+        raise OAuthSignInError(
+            "The connection changed while signing in; sign in again."
+        ) from exc
 
 
 def sign_out(connection_id: str) -> None:
@@ -306,12 +382,20 @@ def sign_in_status(connection_id: str) -> dict:
     _connection(connection_id)
     with _flights_lock:
         _gc_flights_locked(time.time())
-        pending = [f.attempt_id for f in _flights.values() if f.connection_id == connection_id]
+        pending = [
+            f.attempt_id for f in _flights.values() if f.connection_id == connection_id
+        ]
         completed = [a for a, (cid, _) in _completed.items() if cid == connection_id]
     tokens = store.read_tokens(connection_id) or {}
-    return {"signedIn": bool(tokens.get("accessToken")), "provider": tokens.get("provider") or "",
-            "userId": tokens.get("userId") or "", "expiresAt": tokens.get("expiresAt") or 0,
-            "pending": bool(pending), "pendingAttemptIds": pending, "completedAttemptIds": completed}
+    return {
+        "signedIn": bool(tokens.get("accessToken")),
+        "provider": tokens.get("provider") or "",
+        "userId": tokens.get("userId") or "",
+        "expiresAt": tokens.get("expiresAt") or 0,
+        "pending": bool(pending),
+        "pendingAttemptIds": pending,
+        "completedAttemptIds": completed,
+    }
 
 
 # ── Access tokens (electron/native-access-token.ts) ──────────────────────────
@@ -326,6 +410,7 @@ def _refresh_lock(connection_id: str) -> threading.Lock:
 class Grant:
     """An access token with the gateway that issued it and the extra headers read with it: the
     caller sends this token to ``base_url`` only."""
+
     access_token: str
     base_url: str
     headers: dict
@@ -334,8 +419,14 @@ class Grant:
 def _snapshot(connection_id: str) -> dict:
     snap = store.dial_snapshot(connection_id)
     entry = snap["entry"]
-    if entry.get("kind") not in ("remote", "cloud") or entry.get("authMode") != "oauth" or not snap["url"]:
-        raise store.ConnectionStoreError(f'"{entry.get("label")}" does not sign in with OAuth.')
+    if (
+        entry.get("kind") not in ("remote", "cloud")
+        or entry.get("authMode") != "oauth"
+        or not snap["url"]
+    ):
+        raise store.ConnectionStoreError(
+            f'"{entry.get("label")}" does not sign in with OAuth.'
+        )
     return snap
 
 
@@ -363,7 +454,11 @@ def ensure_access_token(connection_id: str, *, rejected_token: str = "") -> Gran
 
 
 def _grant(tokens: dict, headers: dict) -> Grant:
-    return Grant(access_token=tokens["accessToken"], base_url=str(tokens["baseUrl"]).rstrip("/"), headers=dict(headers))
+    return Grant(
+        access_token=tokens["accessToken"],
+        base_url=str(tokens["baseUrl"]).rstrip("/"),
+        headers=dict(headers),
+    )
 
 
 def _refresh(connection_id: str, headers: dict, tokens: dict) -> Grant:
@@ -371,21 +466,32 @@ def _refresh(connection_id: str, headers: dict, tokens: dict) -> Grant:
     # only while the entry still names that URL).
     base_url = str(tokens["baseUrl"]).rstrip("/")
     try:
-        response = _post_json(_endpoint(base_url, "/auth/native/refresh"),
-                              {"refresh_token": tokens["refreshToken"], "provider": tokens.get("provider") or ""},
-                              headers)
+        response = _post_json(
+            _endpoint(base_url, "/auth/native/refresh"),
+            {
+                "refresh_token": tokens["refreshToken"],
+                "provider": tokens.get("provider") or "",
+            },
+            headers,
+        )
     except httpx.HTTPError as exc:
-        raise OAuthSignInError(f"Could not reach {base_url} to renew the sign-in: {exc}") from exc
+        raise OAuthSignInError(
+            f"Could not reach {base_url} to renew the sign-in: {exc}"
+        ) from exc
     if response.status_code == 401:
         _drop_if_unchanged(connection_id, tokens)
         raise NotSignedIn("The gateway ended this sign-in; sign in again.")
     if response.status_code != 200:
-        raise OAuthSignInError(f"{base_url} could not renew the sign-in ({response.status_code}).")
+        raise OAuthSignInError(
+            f"{base_url} could not renew the sign-in ({response.status_code})."
+        )
     rotated = parse_token_response(response.json())
     current = _snapshot(connection_id)
     if not current["tokens"]:
         # Signed out, or re-pointed at another gateway meanwhile: this rotation belongs to neither.
-        raise NotSignedIn("The connection changed while renewing its sign-in; sign in again.")
+        raise NotSignedIn(
+            "The connection changed while renewing its sign-in; sign in again."
+        )
     if current["tokens"].get("accessToken") != tokens.get("accessToken"):
         # A sign-in (Desktop's or a browser's) replaced the tokens meanwhile: it wins, with the
         # address it was issued by.
@@ -394,8 +500,12 @@ def _refresh(connection_id: str, headers: dict, tokens: dict) -> Grant:
         store.write_tokens(connection_id, rotated, issued_by=base_url)
     except (store.ConnectionStoreError, store.NoSuchConnection) as exc:
         # Re-pointed or removed while the remote answered: this rotation belongs to neither host.
-        raise NotSignedIn("The connection changed while renewing its sign-in; sign in again.") from exc
-    return Grant(access_token=rotated["accessToken"], base_url=base_url, headers=dict(headers))
+        raise NotSignedIn(
+            "The connection changed while renewing its sign-in; sign in again."
+        ) from exc
+    return Grant(
+        access_token=rotated["accessToken"], base_url=base_url, headers=dict(headers)
+    )
 
 
 def _drop_if_unchanged(connection_id: str, tokens: dict) -> None:

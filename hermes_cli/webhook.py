@@ -31,6 +31,7 @@ class SubscriptionMutationConflict(RuntimeError):
 
 def _subscriptions_path() -> Path:
     from hermes_constants import get_hermes_home
+
     return get_hermes_home() / _SUBSCRIPTIONS_FILENAME
 
 
@@ -89,6 +90,7 @@ def _replace_subscription(name: str, route: dict, expected: object) -> dict:
     replaced record survives (only the dashboard's dedicated enabled endpoint lifts it).
     Returns the route as published.
     """
+
     def replace(subscriptions: dict[str, dict]) -> dict:
         current = subscriptions.get(name, _MISSING_SUBSCRIPTION)
         expected_missing = expected is _MISSING_SUBSCRIPTION
@@ -111,6 +113,7 @@ def _get_webhook_config() -> dict:
     """Load webhook platform config. Returns {} if not configured."""
     try:
         from hermes_cli.config import load_config
+
         cfg = load_config()
         return cfg_get(cfg, "platforms", "webhook", default={})
     except Exception:
@@ -202,31 +205,52 @@ def _is_known_delivery_target(target: object) -> bool:
     return is_dispatchable_target(target)
 
 
-_REPAIR_FLAGS = (("prompt", "--prompt"), ("description", "--description"), ("script", "--script"),
-                 ("cron_job", "--cron-job"))
+_REPAIR_FLAGS = (
+    ("prompt", "--prompt"),
+    ("description", "--description"),
+    ("script", "--script"),
+    ("cron_job", "--cron-job"),
+)
 
 
 def _repair_command(name: str, route: dict) -> str:
     """A ``subscribe`` line that fixes the target AND resupplies the route's other saved options: subscribe
     replaces the whole route (secret, signature and profile are kept on update by themselves)."""
-    parts = ["hermes", "webhook", "subscribe", name, "--deliver", "telegram", "--deliver-chat-id", "<CHAT_ID>"]
+    parts = [
+        "hermes",
+        "webhook",
+        "subscribe",
+        name,
+        "--deliver",
+        "telegram",
+        "--deliver-chat-id",
+        "<CHAT_ID>",
+    ]
     for key, flag in _REPAIR_FLAGS:
         if isinstance(route.get(key), str) and route[key]:
             parts += [flag, shlex.quote(route[key])]
     for key, flag in (("events", "--events"), ("skills", "--skills")):
         if isinstance(route.get(key), list) and route[key]:
             parts += [flag, shlex.quote(",".join(map(str, route[key])))]
-    parts += [flag for key, flag in (("deliver_only", "--deliver-only"), ("mirror_to_session", "--mirror-to-session"))
-              if route.get(key) is True]
+    parts += [
+        flag
+        for key, flag in (
+            ("deliver_only", "--deliver-only"),
+            ("mirror_to_session", "--mirror-to-session"),
+        )
+        if route.get(key) is True
+    ]
     return " ".join(parts)
 
 
 def _subscribe_input_error(name: str, deliver: str) -> str | None:
-    if not re.match(r'^[a-z0-9][a-z0-9_-]*$', name):
+    if not re.match(r"^[a-z0-9][a-z0-9_-]*$", name):
         return f"Error: Invalid name '{name}'. Use lowercase alphanumeric with hyphens/underscores."
     if not _is_known_delivery_target(deliver):
-        return (f"Error: Unknown delivery target '{deliver}'. Use a platform name such as 'telegram'; "
-                "pass its chat ID separately with --deliver-chat-id.")
+        return (
+            f"Error: Unknown delivery target '{deliver}'. Use a platform name such as 'telegram'; "
+            "pass its chat ID separately with --deliver-chat-id."
+        )
     return None
 
 
@@ -244,7 +268,12 @@ def _cmd_subscribe(args):
     if profile_arg is None:
         profile = existing.get("profile", "default")
     else:
-        from hermes_cli.profiles import normalize_profile_name, profile_exists, validate_profile_name
+        from hermes_cli.profiles import (
+            normalize_profile_name,
+            profile_exists,
+            validate_profile_name,
+        )
+
         try:
             profile = normalize_profile_name(profile_arg)
             validate_profile_name(profile)
@@ -262,7 +291,11 @@ def _cmd_subscribe(args):
             "Omit --secret to generate one automatically, or provide a different secret."
         )
         return 1
-    secret = args.secret or (None if profile_changed else existing.get("secret")) or secrets.token_urlsafe(32)
+    secret = (
+        args.secret
+        or (None if profile_changed else existing.get("secret"))
+        or secrets.token_urlsafe(32)
+    )
     events = [e.strip() for e in args.events.split(",")] if args.events else []
     route = {
         "description": args.description or f"Agent-created subscription: {name}",
@@ -273,7 +306,8 @@ def _cmd_subscribe(args):
         "deliver": args.deliver or "log",
         "profile": profile,
         **_route_signature(args, existing, is_update),
-        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
 
     if getattr(args, "deliver_only", False):
         if getattr(args, "cron_job", ""):
@@ -287,7 +321,8 @@ def _cmd_subscribe(args):
         if route["deliver"] == "log":
             print(
                 "Error: --deliver-only requires --deliver to be a real target "
-                "(telegram, discord, slack, github_comment, etc.) — not 'log'.")
+                "(telegram, discord, slack, github_comment, etc.) — not 'log'."
+            )
             return 1
         route["deliver_only"] = True
     if getattr(args, "mirror_to_session", False):
@@ -296,13 +331,16 @@ def _cmd_subscribe(args):
     if cron_job:
         # Validate the reference up-front so a typo surfaces here, not on the first inbound event.
         from cron.jobs import AmbiguousJobReference
+
         try:
             job = _resolve_route_cron_job(profile, cron_job)
         except AmbiguousJobReference as e:
             print(f"Error: {e}")
             return 1
         if job is None:
-            print(f"Error: no cron job matches '{cron_job}'. List jobs with: hermes cron list")
+            print(
+                f"Error: no cron job matches '{cron_job}'. List jobs with: hermes cron list"
+            )
             return 1
         route["cron_job"] = job["id"]
     script = (getattr(args, "script", "") or "").strip()
@@ -322,7 +360,10 @@ def _cmd_subscribe(args):
     # Masked: the full secret would otherwise land in scrollback, agent transcripts and CI logs.
     from agent.redact import mask_secret
     from hermes_constants import display_hermes_home
-    print(f"  Secret: {mask_secret(secret)} (full value in {display_hermes_home()}/{_SUBSCRIPTIONS_FILENAME})")
+
+    print(
+        f"  Secret: {mask_secret(secret)} (full value in {display_hermes_home()}/{_SUBSCRIPTIONS_FILENAME})"
+    )
     print(f"  Events: {', '.join(events) or '(all)'}")
     print(f"  Signature: {route.get('signature', 'any supported scheme (unpinned)')!s}")
     print(f"  Deliver: {route['deliver']}")
@@ -331,10 +372,16 @@ def _cmd_subscribe(args):
     if route.get("mirror_to_session"):
         print("  Replies: each delivery is mirrored into the target chat's session")
     if route.get("cron_job"):
-        print(f"  Mode: cron-job trigger — fires job '{route['cron_job']}' on each event")
+        print(
+            f"  Mode: cron-job trigger — fires job '{route['cron_job']}' on each event"
+        )
     if route.get("prompt"):
-        prompt_preview = route["prompt"][:80] + ("..." if len(route["prompt"]) > 80 else "")
-        print(f"  {'Message' if route.get('deliver_only') else 'Prompt'}: {prompt_preview}")
+        prompt_preview = route["prompt"][:80] + (
+            "..." if len(route["prompt"]) > 80 else ""
+        )
+        print(
+            f"  {'Message' if route.get('deliver_only') else 'Prompt'}: {prompt_preview}"
+        )
     if route.get("script"):
         print(f"  Script: {route['script']}")
     print("\n  Configure your service to POST to the URL above.")
@@ -383,7 +430,9 @@ def _cmd_list(args):
         print(f"    Deliver: {deliver}")
         if invalid_delivery:
             print(f"    Fix:     {_repair_command(name, route)}")
-            print("             (subscribe replaces the whole route; adjust the platform and chat ID as needed)")
+            print(
+                "             (subscribe replaces the whole route; adjust the platform and chat ID as needed)"
+            )
         if route.get("script"):
             print(f"    Script:  {route['script']}")
         print()
@@ -415,15 +464,25 @@ def _cmd_test(args):
         return
     secret = subs[name].get("secret", "")
     url = _route_url(name, subs[name])
-    payload = args.payload or json.dumps({
-        "test": True, "event_type": "test", "message": "Hello from hermes webhook test",
-        "id": secrets.token_hex(8),
-    })
-    headers = {"Content-Type": "application/json",
-               **_test_signature_headers(subs[name].get("signature"), secret, payload.encode())}
+    payload = args.payload or json.dumps(
+        {
+            "test": True,
+            "event_type": "test",
+            "message": "Hello from hermes webhook test",
+            "id": secrets.token_hex(8),
+        }
+    )
+    headers = {
+        "Content-Type": "application/json",
+        **_test_signature_headers(
+            subs[name].get("signature"), secret, payload.encode()
+        ),
+    }
     print(f"  Sending test POST to {url}")
     try:
-        req = urllib.request.Request(url, data=payload.encode(), headers=headers, method="POST")
+        req = urllib.request.Request(
+            url, data=payload.encode(), headers=headers, method="POST"
+        )
         with urllib.request.urlopen(req, timeout=10) as resp:
             body = resp.read().decode()
             print(f"  Response ({resp.status}): {body}")
@@ -442,12 +501,18 @@ def _test_signature_headers(scheme, secret: str, body: bytes) -> dict[str, str]:
     if scheme == "gitlab":
         return {"X-Gitlab-Token": secret, "X-Gitlab-Event": "test"}
     timestamp = str(int(time.time()))
-    v2 = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    v2 = hmac.new(
+        secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256
+    ).hexdigest()
     return {"X-Webhook-Signature-V2": v2, "X-Webhook-Timestamp": timestamp}
 
 
 _ACTIONS = {
-    "subscribe": _cmd_subscribe, "add": _cmd_subscribe,
-    "list": _cmd_list, "ls": _cmd_list,
-    "remove": _cmd_remove, "rm": _cmd_remove,
-    "test": _cmd_test}
+    "subscribe": _cmd_subscribe,
+    "add": _cmd_subscribe,
+    "list": _cmd_list,
+    "ls": _cmd_list,
+    "remove": _cmd_remove,
+    "rm": _cmd_remove,
+    "test": _cmd_test,
+}

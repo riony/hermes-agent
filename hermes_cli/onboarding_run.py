@@ -46,21 +46,33 @@ def latch_first_install() -> bool:
 
     if _explicit_run() is not None or not probe().fresh:
         return False
-    set_run(True)  # first: a crash before the reservation still leaves a fresh probe for the claim
+    set_run(
+        True
+    )  # first: a crash before the reservation still leaves a fresh probe for the claim
     reserve_trial()
     return True
 
 
 def _apply_onboarding_fields(
-    config: dict, *, value: bool, mark_profile_offered: bool,
-    step: str | None, restart: bool, sessionless: bool,
+    config: dict,
+    *,
+    value: bool,
+    mark_profile_offered: bool,
+    step: str | None,
+    restart: bool,
+    sessionless: bool,
 ) -> bool:
     from agent.onboarding import PROFILE_BUILD_FLAG
     from hermes_cli import config as config_mod
 
     section = config_mod._ensure_dict(config, "onboarding")
     # Late first-start and Next/Back requests must not reopen a completed guide.
-    if value and (sessionless or step is not None) and section.get("run") is False and not restart:
+    if (
+        value
+        and (sessionless or step is not None)
+        and section.get("run") is False
+        and not restart
+    ):
         return False
     if sessionless and value and step is None and not restart:
         saved_step = section.get("step")
@@ -73,8 +85,14 @@ def _apply_onboarding_fields(
     return True
 
 
-def set_run(value: bool, *, mark_profile_offered: bool = False, step: str | None = None,
-            restart: bool = False, sessionless: bool = False) -> None:
+def set_run(
+    value: bool,
+    *,
+    mark_profile_offered: bool = False,
+    step: str | None = None,
+    restart: bool = False,
+    sessionless: bool = False,
+) -> None:
     """Persist setup state; sessionless first-start latches preserve another window's progress."""
     if step is not None and step not in ("preferences", "model"):
         raise ValueError("Unknown setup step")
@@ -93,8 +111,12 @@ def set_run(value: bool, *, mark_profile_offered: bool = False, step: str | None
             created = True
             config = {}
         if not _apply_onboarding_fields(
-            config, value=value, mark_profile_offered=mark_profile_offered,
-            step=step, restart=restart, sessionless=sessionless,
+            config,
+            value=value,
+            mark_profile_offered=mark_profile_offered,
+            step=step,
+            restart=restart,
+            sessionless=sessionless,
         ):
             return
         if created:
@@ -105,8 +127,12 @@ def set_run(value: bool, *, mark_profile_offered: bool = False, step: str | None
                 pinned_notices.clear()
                 config = config_mod.read_user_config_raw(path)
                 if not _apply_onboarding_fields(
-                    config, value=value, mark_profile_offered=mark_profile_offered,
-                    step=step, restart=restart, sessionless=sessionless,
+                    config,
+                    value=value,
+                    mark_profile_offered=mark_profile_offered,
+                    step=step,
+                    restart=restart,
+                    sessionless=sessionless,
                 ):
                     return
                 config_mod.atomic_config_write(path, config)
@@ -114,9 +140,11 @@ def set_run(value: bool, *, mark_profile_offered: bool = False, step: str | None
             config_mod.atomic_config_write(path, config)
     if pinned_notices:
         from hermes_cli.left_core_migration import defer_startup_notice
+
         for note in pinned_notices:
             defer_startup_notice(note, home=path.parent)
     from hermes_cli import onboarding_due
+
     onboarding_due.invalidate()
 
 
@@ -125,8 +153,10 @@ def guide_progress() -> dict:
 
     section = load_user_config_effective(_root_config()).get("onboarding")
     step = section.get("step") if isinstance(section, dict) else None
-    return {"step": step if step in ("preferences", "model") else "preferences",
-            "started": step in ("preferences", "model")}
+    return {
+        "step": step if step in ("preferences", "model") else "preferences",
+        "started": step in ("preferences", "model"),
+    }
 
 
 def retire_conversational_runs(db, *, persistence=None) -> list[str]:
@@ -140,5 +170,7 @@ def retire_conversational_runs(db, *, persistence=None) -> list[str]:
         if record is None or record.get("sessionless"):
             continue
 
-        advance(db, session_id, End("replaced", sessionless=True), persistence=persistence)
+        advance(
+            db, session_id, End("replaced", sessionless=True), persistence=persistence
+        )
     return retired

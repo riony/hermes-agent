@@ -34,13 +34,19 @@ class ConfigContext:
         return route is None or route.provider not in ("", "nous") or route.proven()
 
     def with_overrides(
-        self, *, current_provider: Optional[str] = None, current_model: Optional[str] = None,
+        self,
+        *,
+        current_provider: Optional[str] = None,
+        current_model: Optional[str] = None,
         current_base_url: Optional[str] = None,
     ) -> ConfigContext:
         """Copy with TRUTHY overrides applied: the TUI reads agent attributes that may be empty strings
         before an agent is spawned — empties must not clobber the disk-config values."""
-        overrides = (("current_provider", current_provider), ("current_model", current_model),
-                     ("current_base_url", current_base_url))
+        overrides = (
+            ("current_provider", current_provider),
+            ("current_model", current_model),
+            ("current_base_url", current_base_url),
+        )
         kw = {k: v for k, v in overrides if v}
         return replace(self, **kw) if kw else self
 
@@ -48,8 +54,12 @@ class ConfigContext:
 def load_picker_context() -> ConfigContext:
     """Load the disk-config snapshot every consumer needs."""
     from hermes_cli.config import (
-        coerce_provider_id, get_compatible_custom_providers, load_config, stringify_provider_map,
+        coerce_provider_id,
+        get_compatible_custom_providers,
+        load_config,
+        stringify_provider_map,
     )
+
     cfg = load_config()
     model_cfg = cfg.get("model", {})
     if isinstance(model_cfg, dict):
@@ -59,17 +69,25 @@ def load_picker_context() -> ConfigContext:
         current_provider = coerce_provider_id(model_cfg.get("provider", ""))
         current_base_url = str(model_cfg.get("base_url", "") or "")
     else:  # config.model can be a bare string in older configs
-        current_model, current_provider, current_base_url = (str(model_cfg) if model_cfg else ""), "", ""
+        current_model, current_provider, current_base_url = (
+            (str(model_cfg) if model_cfg else ""),
+            "",
+            "",
+        )
     excluded = cfg.get("model_catalog", {}).get("excluded_providers") or []
     return ConfigContext(
-        current_provider=current_provider, current_model=current_model, current_base_url=current_base_url,
+        current_provider=current_provider,
+        current_model=current_model,
+        current_base_url=current_base_url,
         user_providers=stringify_provider_map(cfg.get("providers")),
         custom_providers=get_compatible_custom_providers(cfg),
         excluded_providers=excluded if isinstance(excluded, list) else [],
     )
 
 
-def session_picker_context(agent, *, policy=None, fallback_model=None, session_requested=False) -> ConfigContext:
+def session_picker_context(
+    agent, *, policy=None, fallback_model=None, session_requested=False
+) -> ConfigContext:
     """Build a picker under the caller's profile scope. Only a retained agent proves a live login.
 
     A frozen policy can name a cold session's selected model, but it is not a credential. Never
@@ -80,19 +98,37 @@ def session_picker_context(agent, *, policy=None, fallback_model=None, session_r
     live_url = getattr(agent, "base_url", None)
     provider = live_provider or getattr(policy, "provider", None)
     base_url = live_url or getattr(policy, "base_url", None)
-    model = getattr(agent, "model", None) or getattr(policy, "model", None) or fallback_model
+    model = (
+        getattr(agent, "model", None)
+        or getattr(policy, "model", None)
+        or fallback_model
+    )
     if str(provider or "").strip().lower() == "custom":
         from hermes_cli.runtime_provider import canonical_custom_identity
-        provider = canonical_custom_identity(
-            base_url=base_url or None, config_provider=ctx.current_provider, model=model or None,
-            requested=getattr(agent, "requested_provider", None)) or provider
-    ctx = ctx.with_overrides(current_provider=provider, current_model=model, current_base_url=base_url)
+
+        provider = (
+            canonical_custom_identity(
+                base_url=base_url or None,
+                config_provider=ctx.current_provider,
+                model=model or None,
+                requested=getattr(agent, "requested_provider", None),
+            )
+            or provider
+        )
+    ctx = ctx.with_overrides(
+        current_provider=provider, current_model=model, current_base_url=base_url
+    )
     if agent is None and not session_requested:
         return ctx
     client_kwargs = getattr(agent, "_client_kwargs", None) or {}
     route = SessionUsageRoute.capture(
-        provider if live_provider else "", live_url, getattr(agent, "api_key", None),
-        default_query=client_kwargs.get("default_query") if isinstance(client_kwargs, dict) else True)
+        provider if live_provider else "",
+        live_url,
+        getattr(agent, "api_key", None),
+        default_query=client_kwargs.get("default_query")
+        if isinstance(client_kwargs, dict)
+        else True,
+    )
     return replace(ctx, session_route=route)
 
 
@@ -108,12 +144,23 @@ def _without_slug(rows: list[dict], slug: str) -> list[dict]:
 
 
 def build_models_payload(
-    ctx: ConfigContext, *, explicit_only: bool = False, include_unconfigured: bool = False,
-    picker_hints: bool = False, canonical_order: bool = False, pricing: bool = False,
+    ctx: ConfigContext,
+    *,
+    explicit_only: bool = False,
+    include_unconfigured: bool = False,
+    picker_hints: bool = False,
+    canonical_order: bool = False,
+    pricing: bool = False,
     pricing_cache_only: bool = False,
-    capabilities: bool = False, featured: bool = False, force_fresh_nous_tier: bool = False,
-    refresh: bool = False, probe_custom_providers: bool = True, probe_current_custom_provider: bool = False,
-    for_picker: bool = False, max_models: int | None = None, non_blocking_catalogs: bool = False,
+    capabilities: bool = False,
+    featured: bool = False,
+    force_fresh_nous_tier: bool = False,
+    refresh: bool = False,
+    probe_custom_providers: bool = True,
+    probe_current_custom_provider: bool = False,
+    for_picker: bool = False,
+    max_models: int | None = None,
+    non_blocking_catalogs: bool = False,
     fast_custom_probe: bool | None = None,
 ) -> dict:
     """Build the ``{providers, model, provider}`` shape every consumer needs. ``explicit_only`` keeps
@@ -127,13 +174,20 @@ def build_models_payload(
     from hermes_cli.model_switch import list_authenticated_providers
 
     rows = list_authenticated_providers(
-        current_provider=ctx.current_provider, current_base_url=ctx.current_base_url,
-        current_model=ctx.current_model, user_providers=ctx.user_providers,
-        custom_providers=ctx.custom_providers, force_fresh_nous_tier=force_fresh_nous_tier,
-        max_models=max_models, refresh=refresh, probe_custom_providers=probe_custom_providers,
-        probe_current_custom_provider=probe_current_custom_provider, for_picker=for_picker,
+        current_provider=ctx.current_provider,
+        current_base_url=ctx.current_base_url,
+        current_model=ctx.current_model,
+        user_providers=ctx.user_providers,
+        custom_providers=ctx.custom_providers,
+        force_fresh_nous_tier=force_fresh_nous_tier,
+        max_models=max_models,
+        refresh=refresh,
+        probe_custom_providers=probe_custom_providers,
+        probe_current_custom_provider=probe_current_custom_provider,
+        for_picker=for_picker,
         excluded_providers=ctx.excluded_providers or [],
-        non_blocking_catalogs=non_blocking_catalogs, fast_custom_probe=fast_custom_probe,
+        non_blocking_catalogs=non_blocking_catalogs,
+        fast_custom_probe=fast_custom_probe,
     )
 
     rows, local_row = inject_local_runtime_row(rows, ctx)
@@ -148,8 +202,11 @@ def build_models_payload(
         # that one row so the UI shows the saved selection + a re-auth affordance instead of appearing
         # to jump providers. Exception: a "custom" current on the managed local server is already
         # represented by the Local row — the skeleton would resurrect the duplicate removed above.
-        _local_owns_current = bool(local_row and local_row.get("is_current")
-                                   and (ctx.current_provider or "").lower() == "custom")
+        _local_owns_current = bool(
+            local_row
+            and local_row.get("is_current")
+            and (ctx.current_provider or "").lower() == "custom"
+        )
         if not _local_owns_current:
             rows = list(rows) + _append_unconfigured_rows(rows, ctx, current_only=True)
 
@@ -164,8 +221,12 @@ def build_models_payload(
     if canonical_order:
         rows = _reorder_canonical(rows)
     if pricing:
-        _apply_pricing(rows, force_fresh_nous_tier=force_fresh_nous_tier, cached_only=pricing_cache_only,
-                       allow_nous_plan=ctx.allow_nous_plan())
+        _apply_pricing(
+            rows,
+            force_fresh_nous_tier=force_fresh_nous_tier,
+            cached_only=pricing_cache_only,
+            allow_nous_plan=ctx.allow_nous_plan(),
+        )
     # Both metadata decorators consult ``model_overrides``.  Snapshot the
     # read-only config once for this payload rather than letting each model
     # lookup reopen config.yaml through models_dev._cfg_get().
@@ -186,7 +247,11 @@ def build_models_payload(
 
     drop_unofferable_model_ids(rows)
 
-    return {"providers": rows, "model": ctx.current_model, "provider": ctx.current_provider}
+    return {
+        "providers": rows,
+        "model": ctx.current_model,
+        "provider": ctx.current_provider,
+    }
 
 
 def _strip_aggregator_overlaps(rows: list[dict]) -> None:
@@ -200,7 +265,8 @@ def _strip_aggregator_overlaps(rows: list[dict]) -> None:
         return
 
     builtin_aggregators = {
-        _slug(row) for row in rows
+        _slug(row)
+        for row in rows
         if not row.get("is_user_defined") and is_routing_aggregator(_slug(row))
     }
 
@@ -244,8 +310,12 @@ def _strip_aggregator_overlaps(rows: list[dict]) -> None:
 
 
 def build_model_options_payload(
-    ctx: ConfigContext, *, explicit_only: bool = False, include_unconfigured: bool = False,
-    refresh: bool = False, picker_usage: bool = False,
+    ctx: ConfigContext,
+    *,
+    explicit_only: bool = False,
+    include_unconfigured: bool = False,
+    refresh: bool = False,
+    picker_usage: bool = False,
 ) -> dict:
     """Shared API-server/dashboard/TUI payload. Normal open probes only the current custom provider so
     offline saved endpoints don't block the picker; explicit refresh probes all and busts the cache.
@@ -264,13 +334,28 @@ def build_model_options_payload(
     providers only; it builds no catalog."""
     if picker_usage:
         from hermes_cli.model_picker_usage import on_demand_usage_payload
-        return on_demand_usage_payload(exclude=ctx.session_route.provider) if ctx.session_route else on_demand_usage_payload()
+
+        return (
+            on_demand_usage_payload(exclude=ctx.session_route.provider)
+            if ctx.session_route
+            else on_demand_usage_payload()
+        )
     refresh = bool(refresh)
     payload = build_models_payload(
-        ctx, explicit_only=bool(explicit_only), include_unconfigured=bool(include_unconfigured),
-        picker_hints=True, canonical_order=True, pricing=True, pricing_cache_only=not refresh,
-        capabilities=True, featured=True, for_picker=True, fast_custom_probe=False,
-        refresh=refresh, probe_custom_providers=refresh, probe_current_custom_provider=not refresh,
+        ctx,
+        explicit_only=bool(explicit_only),
+        include_unconfigured=bool(include_unconfigured),
+        picker_hints=True,
+        canonical_order=True,
+        pricing=True,
+        pricing_cache_only=not refresh,
+        capabilities=True,
+        featured=True,
+        for_picker=True,
+        fast_custom_probe=False,
+        refresh=refresh,
+        probe_custom_providers=refresh,
+        probe_current_custom_provider=not refresh,
         non_blocking_catalogs=not refresh,
     )
     _apply_limits(payload["providers"])
@@ -279,8 +364,11 @@ def build_model_options_payload(
         warm_rows = payload["providers"]
         if not ctx.allow_nous_plan():
             warm_rows = [row for row in warm_rows if row.get("slug") != "nous"]
-        _prewarm_pricing_async(warm_rows, current_provider=ctx.current_provider,
-                               current_base_url=ctx.current_base_url)
+        _prewarm_pricing_async(
+            warm_rows,
+            current_provider=ctx.current_provider,
+            current_base_url=ctx.current_base_url,
+        )
     return payload
 
 
@@ -307,19 +395,29 @@ def _apply_limits(rows: list[dict]) -> None:
         try:
             state = load_pool(slug).limit_state(row.get("models") or [])
         except Exception:  # an unreadable pool must not fail the whole catalog
-            logging.getLogger(__name__).debug("Pool limit read failed for %s", slug, exc_info=True)
+            logging.getLogger(__name__).debug(
+                "Pool limit read failed for %s", slug, exc_info=True
+            )
             continue
         if state is None:
             continue
         if state["scope"] == "account":
             row["limit"] = {"scope": "account", "resets_at": iso(state["resets_at"])}
         else:
-            row["limit"] = {"scope": "models", "models": {m: iso(at) for m, at in state["models"].items()}}
+            row["limit"] = {
+                "scope": "models",
+                "models": {m: iso(at) for m, at in state["models"].items()},
+            }
 
 
 def _session_usage(row: dict, route: SessionUsageRoute, requests: list[dict]) -> None:
     """Never fall back to a profile login when the session's route is missing or unsupported."""
-    from agent.account_usage_cache import _token_identity, cached_account_usage, last_known_account_usage, snapshot_is_stale
+    from agent.account_usage_cache import (
+        _token_identity,
+        cached_account_usage,
+        last_known_account_usage,
+        snapshot_is_stale,
+    )
     from hermes_cli.model_picker_usage import wire_last_known, wire_usage_windows
 
     if not route.proven():
@@ -331,7 +429,10 @@ def _session_usage(row: dict, route: SessionUsageRoute, requests: list[dict]) ->
     row.pop("usage", None)
     row.pop("plan_usage", None)
     slug = route.provider
-    slot = {"identity_id": _token_identity(slug, route.credential), "base_url": route.base_url}
+    slot = {
+        "identity_id": _token_identity(slug, route.credential),
+        "base_url": route.base_url,
+    }
     requests.append({"provider": slug, "api_key": route.credential, **slot})
     snapshot = cached_account_usage(slug, session=True, **slot)
     known = wire_last_known(last_known_account_usage(slug, snapshot, **slot))
@@ -358,13 +459,20 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
     open picker reads it separately (``picker_usage``)."""
     from agent.account_usage import declared_account_usage_policy
     from agent.account_usage_cache import (
-        account_usage_refresh_failed, cached_account_usage, has_account_usage,
-        last_known_account_usage, refresh_account_usage_async, refresh_account_usage_entries_async,
+        account_usage_refresh_failed,
+        cached_account_usage,
+        has_account_usage,
+        last_known_account_usage,
+        refresh_account_usage_async,
+        refresh_account_usage_entries_async,
         snapshot_is_stale,
     )
     from hermes_cli.auth import read_credential_pool
     from hermes_cli.model_picker_usage import (
-        persistent_background_usage, usage_display_config, wire_last_known, wire_usage_windows as _wire_windows,
+        persistent_background_usage,
+        usage_display_config,
+        wire_last_known,
+        wire_usage_windows as _wire_windows,
     )
 
     def _account_resets_at(snapshot, live_cooldown_until: float | None) -> str | None:
@@ -375,8 +483,12 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
         resets: list[str] = []
         if live_cooldown_until:
             resets.append(_iso_from_epoch(live_cooldown_until))
-        for window in (snapshot.windows if snapshot else ()):
-            if window.scope != "account" or window.used_percent is None or window.reset_at is None:
+        for window in snapshot.windows if snapshot else ():
+            if (
+                window.scope != "account"
+                or window.used_percent is None
+                or window.reset_at is None
+            ):
                 continue
             if float(window.used_percent) >= _EXHAUSTED_WINDOW_PERCENT:
                 resets.append(window.reset_at.isoformat())
@@ -384,19 +496,28 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
 
     wanted: list[str] = []
     entry_requests: list[dict] = []
-    pooled_sizes = {slug: len(entries) for slug, entries in read_credential_pool().items() if entries}
+    pooled_sizes = {
+        slug: len(entries)
+        for slug, entries in read_credential_pool().items()
+        if entries
+    }
     for row in rows:
         slug = str(row.get("slug") or "")
         if not slug or row.get("is_user_defined"):
             continue
         route = context.session_route if context else None
-        if route and route.provider in ("", slug) and (not route.proven() or pooled_sizes.get(slug, 0) < 2):
+        if (
+            route
+            and route.provider in ("", slug)
+            and (not route.proven() or pooled_sizes.get(slug, 0) < 2)
+        ):
             _session_usage(row, route, entry_requests)
             continue
         if row.get("authenticated") is False:
             continue
         if slug == "anthropic" and context and context.current_provider == slug:
             from agent.anthropic_credentials import is_native_anthropic_host
+
             if not is_native_anthropic_host(context.current_base_url):
                 continue
         supports_usage = has_account_usage(slug)
@@ -405,7 +526,9 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
             if pooled_sizes.get(slug, 0) < 2:
                 row["usage"] = {"on_demand": True, **usage_display_config(policy)}
                 continue
-            supports_usage = False  # automatic catalog reads never poll an on-demand provider
+            supports_usage = (
+                False  # automatic catalog reads never poll an on-demand provider
+            )
         # A single-entry pool (or no pool) is the single-account case: the legacy gauge stays
         # (chip contract unchanged). Only a genuinely multi-entry pool gets per-account rows —
         # there, a provider-wide percentage would be a fabricated average across logins.
@@ -414,6 +537,7 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
                 continue
             if slug in ("openrouter", "openai-codex"):
                 from agent.allowance.route import native_ambient_route
+
                 if not native_ambient_route(slug):
                     continue
             wanted.append(slug)
@@ -422,8 +546,11 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
                 # A declared persistent display keeps its config, shares and unavailable state
                 # on the background path too.
                 usage = persistent_background_usage(
-                    policy, snapshot, fresh=snapshot is not None and not snapshot_is_stale(snapshot),
-                    refresh_failed=account_usage_refresh_failed(slug))
+                    policy,
+                    snapshot,
+                    fresh=snapshot is not None and not snapshot_is_stale(snapshot),
+                    refresh_failed=account_usage_refresh_failed(slug),
+                )
                 if usage is not None:
                     row["usage"] = usage
                 continue
@@ -439,7 +566,9 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
             continue
         # Only the per-entry workers know which account they read. A second provider-wide
         # fetch would duplicate the selected account and bypass its own cooldown.
-        accounts = _pool_usage_accounts(slug, _wire_windows, _account_resets_at, entry_requests)
+        accounts = _pool_usage_accounts(
+            slug, _wire_windows, _account_resets_at, entry_requests
+        )
         if accounts is not None:
             row["usage"] = {"accounts": accounts}
     refresh_account_usage_async(wanted)
@@ -458,11 +587,13 @@ def _iso_from_epoch(epoch: float) -> str:
 
 def _usage_fetch_mode(slug: str) -> str:
     from agent.account_usage import account_usage_policy
+
     return account_usage_policy(slug)["fetch_mode"]
 
 
-def _pool_usage_accounts(slug: str, wire_windows, account_resets_at,
-                         entry_requests: list[dict]) -> Optional[list[dict]]:
+def _pool_usage_accounts(
+    slug: str, wire_windows, account_resets_at, entry_requests: list[dict]
+) -> Optional[list[dict]]:
     """Per-account usage rows for one pooled provider, or None when the pool cannot be read.
 
     Anthropic previews detached runtime rows. Other pools expose load_pool properties (no select/rotate/refresh).
@@ -475,19 +606,30 @@ def _pool_usage_accounts(slug: str, wire_windows, account_resets_at,
     import logging
     import time
 
-    from agent.account_usage_cache import _identity_id_for, cached_account_usage, has_account_usage, snapshot_is_stale
+    from agent.account_usage_cache import (
+        _identity_id_for,
+        cached_account_usage,
+        has_account_usage,
+        snapshot_is_stale,
+    )
     from agent.credential_pool import STATUS_DEAD, _exhausted_until, load_pool
 
     try:
         if slug == "anthropic":
-            from agent.allowance.anthropic import anthropic_usage_rows, anthropic_usage_token
+            from agent.allowance.anthropic import (
+                anthropic_usage_rows,
+                anthropic_usage_token,
+            )
+
             entries = anthropic_usage_rows()
             active_token = anthropic_usage_token(entries)
         else:
             entries = list(load_pool(slug).entries())
             active_token = None
     except Exception:  # an unreadable pool must not fail the whole catalog
-        logging.getLogger(__name__).debug("Pool usage read failed for %s", slug, exc_info=True)
+        logging.getLogger(__name__).debug(
+            "Pool usage read failed for %s", slug, exc_info=True
+        )
         return None
     if not entries:
         return None
@@ -503,22 +645,40 @@ def _pool_usage_accounts(slug: str, wire_windows, account_resets_at,
         dedupe_key = (slug, host, identity_id)
         is_dead = entry.last_status == STATUS_DEAD
         # Never turn a metadata-only sibling into an unrelated OAuth poll or a live reading.
-        can_poll = supports_usage and not is_dead and (
-            slug != "anthropic" or (bool(active_token) and entry.runtime_api_key == active_token))
+        can_poll = (
+            supports_usage
+            and not is_dead
+            and (
+                slug != "anthropic"
+                or (bool(active_token) and entry.runtime_api_key == active_token)
+            )
+        )
         base_url = _pool_entry_route_base_url(slug, entry) if can_poll else None
         if can_poll and slug in ("openrouter", "openai-codex"):
             from agent.allowance.route import destination_bound
+
             can_poll = destination_bound(slug, base_url, entry.runtime_api_key)
-        snapshot = cached_account_usage(slug, identity_id=identity_id, base_url=base_url) if can_poll else None
+        snapshot = (
+            cached_account_usage(slug, identity_id=identity_id, base_url=base_url)
+            if can_poll
+            else None
+        )
         stale = snapshot_is_stale(snapshot)
         windows = wire_windows(snapshot) if not stale else []
         # 'limited' only when a live credential-wide cooldown benches this account or its
         # account-scoped quota windows are exhausted — telemetry alone never benches anything.
-        cooldown_until = None if is_dead else _exhausted_until(entry, sole_credential=sole)
-        live_cooldown = cooldown_until if cooldown_until and cooldown_until > now else None
+        cooldown_until = (
+            None if is_dead else _exhausted_until(entry, sole_credential=sole)
+        )
+        live_cooldown = (
+            cooldown_until if cooldown_until and cooldown_until > now else None
+        )
         quota_exhausted = bool(windows) and any(
-            w.get("scope") == "account" and w.get("used_percent") is not None
-            and float(w["used_percent"]) >= _EXHAUSTED_WINDOW_PERCENT for w in windows)
+            w.get("scope") == "account"
+            and w.get("used_percent") is not None
+            and float(w["used_percent"]) >= _EXHAUSTED_WINDOW_PERCENT
+            for w in windows
+        )
         if is_dead:
             state = "unavailable"
         elif live_cooldown is not None or quota_exhausted:
@@ -530,8 +690,11 @@ def _pool_usage_accounts(slug: str, wire_windows, account_resets_at,
         else:
             state = "ready"
         account_row = {
-            "id": identity_id, "label": str(entry.label or ""), "windows": windows,
-            "state": state, "resets_at": account_resets_at(snapshot, live_cooldown),
+            "id": identity_id,
+            "label": str(entry.label or ""),
+            "windows": windows,
+            "state": state,
+            "resets_at": account_resets_at(snapshot, live_cooldown),
         }
         if dedupe_key in seen:
             # Same account under a second credential: keep the row that says more (state rank
@@ -545,10 +708,14 @@ def _pool_usage_accounts(slug: str, wire_windows, account_resets_at,
         seen[dedupe_key] = account_row
         accounts.append(account_row)
         if can_poll:
-            entry_requests.append({
-                "provider": slug, "identity_id": identity_id,
-                "base_url": base_url, "api_key": entry.runtime_api_key,
-            })
+            entry_requests.append(
+                {
+                    "provider": slug,
+                    "identity_id": identity_id,
+                    "base_url": base_url,
+                    "api_key": entry.runtime_api_key,
+                }
+            )
     return accounts or None
 
 
@@ -571,6 +738,7 @@ def _pool_entry_route_base_url(slug: str, entry) -> Optional[str]:
         return _codex_pool_route_base_url(entry.runtime_base_url)
     if slug == "openrouter":
         from hermes_constants import OPENROUTER_BASE_URL
+
         return entry.runtime_base_url or OPENROUTER_BASE_URL
     return getattr(entry, "runtime_base_url", None) or None
 
@@ -579,7 +747,10 @@ def _pool_entry_route_base_url(slug: str, entry) -> Optional[str]:
 
 
 def build_aux_picker_rows(
-    *, current_provider: str = "", current_model: str = "", current_base_url: str = "",
+    *,
+    current_provider: str = "",
+    current_model: str = "",
+    current_base_url: str = "",
     max_models: int | None = None,
 ) -> list[dict]:
     """Provider rows for any auxiliary-task picker (vision, compression, …). Honours
@@ -595,17 +766,25 @@ def build_aux_picker_rows(
     default that a new caller cannot forget:
     """
     ctx = load_picker_context().with_overrides(
-        current_provider=current_provider, current_model=current_model, current_base_url=current_base_url,
+        current_provider=current_provider,
+        current_model=current_model,
+        current_base_url=current_base_url,
     )
     rows = build_models_payload(
-        ctx, for_picker=True, probe_custom_providers=False, probe_current_custom_provider=True,
+        ctx,
+        for_picker=True,
+        probe_custom_providers=False,
+        probe_current_custom_provider=True,
         max_models=max_models,
     )["providers"]
     return _without_slug(rows, "moa")
 
 
 def format_aux_picker_entries(
-    rows: list[dict], *, current_provider: str = "", current_base_url: str = "",
+    rows: list[dict],
+    *,
+    current_provider: str = "",
+    current_base_url: str = "",
 ) -> list[tuple[str, str, list[str]]]:
     """Render aux-picker rows as ``(slug, label, models)``. A raw ``base_url`` custom endpoint is
     "current" only through that URL, never a slug — so with ``current_base_url`` set no row is marked."""
@@ -617,8 +796,14 @@ def format_aux_picker_entries(
         name = row.get("name") or slug
         total = row.get("total_models") or len(row.get("models") or [])
         model_hint = f" — {total} models" if total else ""
-        marker = "  ← current" if slug.lower() == current_slug and current_slug and not has_base_url else ""
-        entries.append((slug, f"{name}{model_hint}{marker}", list(row.get("models") or [])))
+        marker = (
+            "  ← current"
+            if slug.lower() == current_slug and current_slug and not has_base_url
+            else ""
+        )
+        entries.append(
+            (slug, f"{name}{model_hint}{marker}", list(row.get("models") or []))
+        )
     return entries
 
 
@@ -637,7 +822,10 @@ def _reasoning_catalog_reader(slug: str):
 
     readers = {
         "nous": (warm_nous_reasoning_caps_async, nous_model_reasoning_capabilities),
-        "openrouter": (warm_openrouter_reasoning_caps_async, openrouter_model_reasoning_capabilities),
+        "openrouter": (
+            warm_openrouter_reasoning_caps_async,
+            openrouter_model_reasoning_capabilities,
+        ),
     }
     if slug not in readers:
         return None
@@ -646,23 +834,32 @@ def _reasoning_catalog_reader(slug: str):
     return read
 
 
-def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None) -> None:
+def _apply_capabilities(
+    rows: list[dict], *, metadata_config: dict | None = None
+) -> None:
     """Attach ``{model: {fast, reasoning, ...}}`` per row. ``reasoning`` defaults True when the catalog is
     silent (the dial is a no-op on models that ignore it; hiding it from a capable model is worse). A
     serving aggregator's detail overrides models.dev (adds ``can_disable_reasoning``). ``supported_efforts``
     is deliberately NOT forwarded — it under-reports levels that work. ``reasoning_efforts`` is the
     model's explicit declaration (config ``reasoning_efforts`` or the managed catalog), present only then."""
     from agent.codex_service_tiers import (
-        daybreak_offered, extended_context_window, persistent_offered, ultrafast_offered,
+        daybreak_offered,
+        extended_context_window,
+        persistent_offered,
+        ultrafast_offered,
     )
     from agent.reasoning_effort import explicit_route_efforts
     from hermes_cli.models import model_supports_ultrafast, resolve_fast_mode_overrides
 
-    def _explicit_efforts(slug: str, model: str, base_url: str | None) -> tuple[str, ...]:
+    def _explicit_efforts(
+        slug: str, model: str, base_url: str | None
+    ) -> tuple[str, ...]:
         try:
             return explicit_route_efforts(slug, model, base_url, metadata_config)
         except Exception:  # the picker must never break on a catalog read
-            logging.getLogger(__name__).debug("explicit efforts lookup failed for %s", model, exc_info=True)
+            logging.getLogger(__name__).debug(
+                "explicit efforts lookup failed for %s", model, exc_info=True
+            )
             return ()
 
     try:
@@ -672,15 +869,20 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
 
     # Daybreak rides the Responses request; the opt-in codex app-server runtime never sends it.
     _model_cfg = (metadata_config or {}).get("model")
-    _app_server = isinstance(_model_cfg, dict) and str(
-        _model_cfg.get("openai_runtime") or "").strip().lower() == "codex_app_server"
+    _app_server = (
+        isinstance(_model_cfg, dict)
+        and str(_model_cfg.get("openai_runtime") or "").strip().lower()
+        == "codex_app_server"
+    )
 
     for row in rows:
         slug = row.get("slug") or ""
         if slug == "moa":
             # MoA presets take reasoning effort from their own slots (agent/moa_loop.py), never the
             # session dial, and have no speed tier: no effort or speed controls on their rows.
-            row["capabilities"] = {m: {"fast": False, "reasoning": False} for m in row.get("models") or []}
+            row["capabilities"] = {
+                m: {"fast": False, "reasoning": False} for m in row.get("models") or []
+            }
             continue
         caps: dict[str, dict[str, Any]] = {}
         read_reasoning_catalog = _reasoning_catalog_reader(slug.lower())
@@ -694,19 +896,36 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
                 except Exception:
                     reasoning = True
 
-            fast = resolve_fast_mode_overrides(
-                model, provider=slug, base_url=row.get("api_url")) is not None
+            fast = (
+                resolve_fast_mode_overrides(
+                    model, provider=slug, base_url=row.get("api_url")
+                )
+                is not None
+            )
             entry: dict[str, Any] = {"fast": fast, "reasoning": reasoning}
-            if fast and model_supports_ultrafast(model) and ultrafast_offered(
-                    model, provider=slug, base_url=row.get("api_url")):
+            if (
+                fast
+                and model_supports_ultrafast(model)
+                and ultrafast_offered(model, provider=slug, base_url=row.get("api_url"))
+            ):
                 entry["ultrafast"] = True
-            if not _app_server and daybreak_offered(model, provider=slug, base_url=row.get("api_url")):
+            if not _app_server and daybreak_offered(
+                model, provider=slug, base_url=row.get("api_url")
+            ):
                 entry["daybreak"] = True
-            if (window := extended_context_window(model, provider=slug, base_url=row.get("api_url"))):
-                entry["context_window"] = window  # the Desktop 900K toggle labels this account's real budget
-            if reasoning and persistent_offered(model, provider=slug, base_url=row.get("api_url")):
+            if window := extended_context_window(
+                model, provider=slug, base_url=row.get("api_url")
+            ):
+                entry["context_window"] = (
+                    window  # the Desktop 900K toggle labels this account's real budget
+                )
+            if reasoning and persistent_offered(
+                model, provider=slug, base_url=row.get("api_url")
+            ):
                 entry["persistent_reasoning"] = True
-            if reasoning and (levels := _explicit_efforts(slug, model, row.get("api_url"))):
+            if reasoning and (
+                levels := _explicit_efforts(slug, model, row.get("api_url"))
+            ):
                 # The model's own declared levels (#164122): the same answer the entry clamp uses.
                 entry["reasoning_efforts"] = list(levels)
 
@@ -756,20 +975,27 @@ def _apply_featured(rows: list[dict], *, metadata_config: dict | None = None) ->
         slug = str(row.get("slug") or "").strip().lower()
         models = row.get("models") or []
 
-        if row.get("is_user_defined") or not (is_routing_aggregator and is_routing_aggregator(slug)):
+        if row.get("is_user_defined") or not (
+            is_routing_aggregator and is_routing_aggregator(slug)
+        ):
             row["featured_models"] = []
             continue
 
-        by_lab: dict[str, list[tuple[int, str, str]]] = {}  # only multi-lab aggregators get a shortlist
+        by_lab: dict[
+            str, list[tuple[int, str, str]]
+        ] = {}  # only multi-lab aggregators get a shortlist
         for pos, model in enumerate(models):
             lab = model.split("/", 1)[0] if "/" in model else ""
-            if not lab:  # no vendor prefix → single-namespace provider, not an aggregator
+            if (
+                not lab
+            ):  # no vendor prefix → single-namespace provider, not an aggregator
                 by_lab = {}
                 break
             date = ""
             if get_model_info is not None:
-                info = (get_model_info(slug, model, config=metadata_config)
-                        or get_model_info("openrouter", model, config=metadata_config))
+                info = get_model_info(
+                    slug, model, config=metadata_config
+                ) or get_model_info("openrouter", model, config=metadata_config)
                 date = getattr(info, "release_date", "") if info else ""
             by_lab.setdefault(lab, []).append((pos, date, model))
 
@@ -782,7 +1008,9 @@ def _apply_featured(rows: list[dict], *, metadata_config: dict | None = None) ->
             # Newest release_date first; earlier list position breaks ties (sole key when undated).
             ranked = sorted(entries, key=lambda e: (e[1], -e[0]), reverse=True)
             featured.extend(model for _pos, _date, model in ranked[:_FEATURED_PER_LAB])
-        order = {m: i for i, m in enumerate(models)}  # keep the row's model order for stable rendering
+        order = {
+            m: i for i, m in enumerate(models)
+        }  # keep the row's model order for stable rendering
         row["featured_models"] = sorted(featured, key=lambda m: order[m])
 
 
@@ -801,10 +1029,18 @@ def _apply_row_aliases(rows: list[dict]) -> None:
     for row in rows:
         slug = str(row.get("slug", ""))
         if row.get("is_user_defined"):
-            row["aliases"] = sorted(custom_provider_aliases(str(row.get("name", "")), slug))
-        elif (profile := get_provider_profile(slug)) is not None and profile.name == slug:
+            row["aliases"] = sorted(
+                custom_provider_aliases(str(row.get("name", "")), slug)
+            )
+        elif (
+            profile := get_provider_profile(slug)
+        ) is not None and profile.name == slug:
             # Registration is last-writer-wins on an alias: advertise only the ones this row owns.
-            owned = sorted(a for a in profile.aliases if getattr(get_provider_profile(a), "name", "") == slug)
+            owned = sorted(
+                a
+                for a in profile.aliases
+                if getattr(get_provider_profile(a), "name", "") == slug
+            )
             if owned:
                 row["aliases"] = owned
 
@@ -823,17 +1059,31 @@ def _provider_auth_hint(slug: str) -> tuple[str, str]:
 
 
 def _row(slug: str, name: str, is_current: bool, **extra: Any) -> dict:
-    return {"slug": slug, "name": name, "is_current": is_current, "is_user_defined": False, **extra}
+    return {
+        "slug": slug,
+        "name": name,
+        "is_current": is_current,
+        "is_user_defined": False,
+        **extra,
+    }
 
 
 def _canonical_row(entry, cur: str, **extra: Any) -> dict:
     from hermes_cli.models import _PROVIDER_LABELS
 
-    return _row(entry.slug, _PROVIDER_LABELS.get(entry.slug, entry.label), entry.slug.lower() == cur, **extra)
+    return _row(
+        entry.slug,
+        _PROVIDER_LABELS.get(entry.slug, entry.label),
+        entry.slug.lower() == cur,
+        **extra,
+    )
 
 
 def _append_unconfigured_rows(
-    rows: list[dict], ctx: ConfigContext, *, current_only: bool = False,
+    rows: list[dict],
+    ctx: ConfigContext,
+    *,
+    current_only: bool = False,
 ) -> list[dict]:
     """Empty setup skeletons for canonical providers missing from ``rows`` — except the *current* one:
     if config.yaml still points at it but credentials are gone, keep a row carrying the saved model so
@@ -862,24 +1112,39 @@ def _append_unconfigured_rows(
         if current_only and entry.slug.lower() != cur:
             continue
         if entry.slug.lower() == cur:
-            saved_model = "" if _model_requires_account_discovery(entry.slug, cur_model) else cur_model
+            saved_model = (
+                ""
+                if _model_requires_account_discovery(entry.slug, cur_model)
+                else cur_model
+            )
             auth_type, key_env = _provider_auth_hint(entry.slug)
             tail = (
                 "Astra requires successful account-scoped model discovery."
-                if cur_model and not saved_model else "Showing the saved model only."
+                if cur_model and not saved_model
+                else "Showing the saved model only."
             )
             warning = (
                 f"Configured provider missing usable credentials; paste {key_env} to reactivate. {tail}"
                 if auth_type == "api_key" and key_env
                 else f"Configured provider is not authenticated; run `hermes model` to reactivate. {tail}"
             )
-            extras.append(_canonical_row(
-                entry, cur, models=[saved_model] if saved_model else [], total_models=1 if saved_model else 0,
-                source="configured-current", authenticated=False, auth_type=auth_type, key_env=key_env,
-                warning=warning,
-            ))
+            extras.append(
+                _canonical_row(
+                    entry,
+                    cur,
+                    models=[saved_model] if saved_model else [],
+                    total_models=1 if saved_model else 0,
+                    source="configured-current",
+                    authenticated=False,
+                    auth_type=auth_type,
+                    key_env=key_env,
+                    warning=warning,
+                )
+            )
             continue
-        extras.append(_canonical_row(entry, cur, models=[], total_models=0, source="canonical"))
+        extras.append(
+            _canonical_row(entry, cur, models=[], total_models=0, source="canonical")
+        )
     return extras
 
 
@@ -887,7 +1152,10 @@ def _anthropic_oauth_credentials_present() -> bool:
     """True when the user explicitly authenticated Anthropic via OAuth (Hermes device flow or Claude Code
     login) — those leave no trace in active_provider / model.provider / API-key env vars."""
     try:
-        from agent.anthropic_credentials import read_claude_code_credentials, read_hermes_oauth_credentials
+        from agent.anthropic_credentials import (
+            read_claude_code_credentials,
+            read_hermes_oauth_credentials,
+        )
 
         readers = (read_hermes_oauth_credentials, read_claude_code_credentials)
         if any((read() or {}).get("accessToken") for read in readers):
@@ -902,8 +1170,11 @@ def _anthropic_oauth_credentials_present() -> bool:
         from hermes_cli.auth import read_credential_pool
 
         for entry in read_credential_pool("anthropic"):
-            if (isinstance(entry, dict) and entry.get("auth_type") == AUTH_TYPE_OAUTH
-                    and str(entry.get("access_token") or "").strip()):
+            if (
+                isinstance(entry, dict)
+                and entry.get("auth_type") == AUTH_TYPE_OAUTH
+                and str(entry.get("access_token") or "").strip()
+            ):
                 return True
     except Exception:
         pass
@@ -921,8 +1192,11 @@ def _filter_explicit_provider_rows(rows: list[dict], ctx: ConfigContext) -> list
         # Managed local models are explicit configuration by existence (gigabytes downloaded into the
         # machine-scoped dir); there is deliberately no config credential, so without the source clause
         # the row would only survive on the profile where Use was last clicked.
-        if (row.get("is_user_defined") or (current_slug and slug == current_slug)
-                or row.get("source") == "local-runtime"):
+        if (
+            row.get("is_user_defined")
+            or (current_slug and slug == current_slug)
+            or row.get("source") == "local-runtime"
+        ):
             return True
         if slug == "moa":
             # Virtual routing mode, not a configured provider: hide unless current (above) or the user
@@ -936,17 +1210,28 @@ def _filter_explicit_provider_rows(rows: list[dict], ctx: ConfigContext) -> list
             or is_provider_explicitly_configured(slug)
         )
 
-    return [row for row in rows
-            if (slug := str(row.get("slug", "")).strip().lower()) and _is_explicit(row, slug)]
+    return [
+        row
+        for row in rows
+        if (slug := str(row.get("slug", "")).strip().lower())
+        and _is_explicit(row, slug)
+    ]
 
 
 def _external_process_signed_in(slug: str) -> bool:
     """True when an external-process provider has verified CLI credentials."""
     try:
-        from hermes_cli.auth import PROVIDER_REGISTRY, get_external_process_provider_status
+        from hermes_cli.auth import (
+            PROVIDER_REGISTRY,
+            get_external_process_provider_status,
+        )
+
         pconfig = PROVIDER_REGISTRY.get(slug)
-        return bool(pconfig and pconfig.auth_type == "external_process"
-                    and get_external_process_provider_status(slug).get("auth_verified"))
+        return bool(
+            pconfig
+            and pconfig.auth_type == "external_process"
+            and get_external_process_provider_status(slug).get("auth_verified")
+        )
     except Exception:
         return False
 
@@ -962,9 +1247,16 @@ def _external_process_next_step(slug: str) -> str:
     profile = plugin_profile(slug)
     if not get_external_process_provider_status(slug).get("configured"):
         hint_fn = getattr(profile, "missing_command_hint", None)
-        return (hint_fn() if callable(hint_fn) else None) or f"install `{getattr(profile, 'process_command', '') or slug}`, then run `hermes model`"
+        return (
+            (hint_fn() if callable(hint_fn) else None)
+            or f"install `{getattr(profile, 'process_command', '') or slug}`, then run `hermes model`"
+        )
     login = declared_login_command(profile)
-    return f"sign in with `{login}`" if login else f"run `hermes {profile_cli_selector()}model` to sign in"
+    return (
+        f"sign in with `{login}`"
+        if login
+        else f"run `hermes {profile_cli_selector()}model` to sign in"
+    )
 
 
 def _raw_config_has_enabled_moa_preset() -> bool:
@@ -985,11 +1277,19 @@ def _raw_config_has_enabled_moa_preset() -> bool:
     if isinstance(presets, dict):
         return any(
             not isinstance(preset, dict) or preset.get("enabled", True)
-            for name, preset in presets.items() if str(name or "").strip()
+            for name, preset in presets.items()
+            if str(name or "").strip()
         )
 
-    legacy_keys = {"reference_models", "aggregator", "reference_temperature", "aggregator_temperature",
-                   "max_tokens", "reference_max_tokens", "fanout"}
+    legacy_keys = {
+        "reference_models",
+        "aggregator",
+        "reference_temperature",
+        "aggregator_temperature",
+        "max_tokens",
+        "reference_max_tokens",
+        "fanout",
+    }
     return any(key in moa for key in legacy_keys) and bool(moa.get("enabled", True))
 
 
@@ -1012,8 +1312,11 @@ def _apply_picker_hints(rows: list[dict]) -> None:
             continue
         row["auth_type"] = auth_type
         row["key_env"] = key_env
-        row["warning"] = (f"paste {key_env} to activate" if auth_type == "api_key" and key_env
-                          else f"run `hermes model` to configure ({auth_type})")
+        row["warning"] = (
+            f"paste {key_env} to activate"
+            if auth_type == "api_key" and key_env
+            else f"run `hermes model` to configure ({auth_type})"
+        )
 
 
 def _reorder_canonical(rows: list[dict]) -> list[dict]:
@@ -1022,7 +1325,9 @@ def _reorder_canonical(rows: list[dict]) -> list[dict]:
     from hermes_cli.models import CANONICAL_PROVIDERS
 
     order = {e.slug: i for i, e in enumerate(CANONICAL_PROVIDERS)}
-    canon = sorted((r for r in rows if r["slug"] in order), key=lambda r: order[r["slug"]])
+    canon = sorted(
+        (r for r in rows if r["slug"] in order), key=lambda r: order[r["slug"]]
+    )
     extras = [r for r in rows if r["slug"] not in order]
     return canon + extras
 
@@ -1053,7 +1358,11 @@ def _attach_nous_plan_usage(row: dict, *, warm: bool):
         # plan, so it warns near a limit in the existing slot. Once an allowance is full the picker's limit
         # line says it (with what happens next), so the chip would only repeat it; paused plans say so in
         # the plan line.
-        if not usage.paused_reason and not row.get("usage") and not any(g.left_fraction <= 0.0 for g in usage.gauges):
+        if (
+            not usage.paused_reason
+            and not row.get("usage")
+            and not any(g.left_fraction <= 0.0 for g in usage.gauges)
+        ):
             windows = [_plan_usage_window(g) for g in usage.gauges if g.resets_at_ms]
             if windows:
                 row["usage"] = {"windows": windows}
@@ -1065,6 +1374,7 @@ def _plan_usage_window(g) -> dict:
     (``Today``), like the other providers' English window labels."""
     from datetime import datetime
     from agent.usage_gauges import WindowGauge, gauge_title
+
     return {
         "label": gauge_title(WindowGauge(g.label, g.scope, g.title or g.label, 0)),
         "used_percent": round(g.used_fraction * 100.0, 2),
@@ -1074,8 +1384,13 @@ def _plan_usage_window(g) -> dict:
 
 
 # health: allow CC -- usage-window plans: one branch attaches plan usage to the Nous row (built in _attach_nous_plan_usage); over target on main
-def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cached_only: bool = False,
-                   allow_nous_plan: bool = True) -> None:
+def _apply_pricing(
+    rows: list[dict],
+    *,
+    force_fresh_nous_tier: bool = False,
+    cached_only: bool = False,
+    allow_nous_plan: bool = True,
+) -> None:
     """Set ``row["pricing"] = {model_id: {input, output, cache | None, free}}``; for Nous also
     ``free_tier`` (account is free-tier) and ``unavailable_models`` (paid models a free user can't pick).
     A usage-window row keeps ``pricing`` alongside ``plan_usage``: the picker decides which to paint.
@@ -1092,7 +1407,9 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
         partition_nous_models_by_tier,
     )
 
-    nous_free_tier: Optional[bool] = None  # resolved once (cached in models.py for the TTL window)
+    nous_free_tier: Optional[bool] = (
+        None  # resolved once (cached in models.py for the TTL window)
+    )
 
     for row in rows:
         slug = str(row.get("slug", "")).lower()
@@ -1104,14 +1421,20 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
             # it would lock the only row a free-tier install can select.
             continue
         try:
-            pricing_kwargs: dict[str, Any] = {"cached_only": True} if cached_only else {}
+            pricing_kwargs: dict[str, Any] = (
+                {"cached_only": True} if cached_only else {}
+            )
             if slug.startswith("custom:"):
                 pricing_kwargs["base_url"] = str(row.get("api_url") or "")
             raw_pricing = get_pricing_for_provider(slug, **pricing_kwargs) or {}
         except Exception:
             raw_pricing = {}
         cached_nous_tier: Optional[bool] = None
-        plan_usage = _attach_nous_plan_usage(row, warm=not cached_only) if slug == "nous" and allow_nous_plan else None
+        plan_usage = (
+            _attach_nous_plan_usage(row, warm=not cached_only)
+            if slug == "nous" and allow_nous_plan
+            else None
+        )
         if slug == "nous" and cached_only:
             cached_nous_tier = get_cached_nous_free_tier()
             if cached_nous_tier is None:
@@ -1120,8 +1443,10 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
                 row["free_tier_pending"] = True
                 row["unavailable_models"] = list(models)
                 if not row.get("warning"):  # say why every model renders locked
-                    row["warning"] = ("Checking Nous plan entitlement… models unlock on the "
-                                      "next picker open or refresh.")
+                    row["warning"] = (
+                        "Checking Nous plan entitlement… models unlock on the "
+                        "next picker open or refresh."
+                    )
                 continue
         if not raw_pricing:
             if slug == "nous":
@@ -1140,9 +1465,11 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
             inp = _format_price_per_mtok(inp_raw) if inp_raw != "" else ""
             out = _format_price_per_mtok(out_raw) if out_raw != "" else ""
             entry: dict = {
-                "input": inp, "output": out,
+                "input": inp,
+                "output": out,
                 "cache": _format_price_per_mtok(cache_raw) if cache_raw else None,
-                "free": inp == "free" and out in ("free", ""),  # both input and output cost nothing
+                "free": inp == "free"
+                and out in ("free", ""),  # both input and output cost nothing
             }
             # Sale chrome is Nous Portal-only (other catalogs' nested pricing.original is ignored); free
             # models get flat -100% chrome, was_* only when the gateway served an original.
@@ -1151,7 +1478,10 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
                 if sale is not None:
                     discount_percent, was_prompt_raw, was_out_raw = sale
                     entry["discount_percent"] = discount_percent
-                    for key, was_raw in (("was_input", was_prompt_raw), ("was_output", was_out_raw)):
+                    for key, was_raw in (
+                        ("was_input", was_prompt_raw),
+                        ("was_output", was_out_raw),
+                    ):
                         if was_raw != "":
                             entry[key] = _format_price_per_mtok(was_raw)
             formatted[mid] = entry
@@ -1162,38 +1492,61 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
         if slug == "nous":
             try:
                 if nous_free_tier is None:
-                    nous_free_tier = (cached_nous_tier if cached_only
-                                      else check_nous_free_tier(force_fresh=force_fresh_nous_tier))
+                    nous_free_tier = (
+                        cached_nous_tier
+                        if cached_only
+                        else check_nous_free_tier(force_fresh=force_fresh_nous_tier)
+                    )
                 row["free_tier"] = bool(nous_free_tier)
                 row["unavailable_models"] = (
-                    partition_nous_models_by_tier(list(models), raw_pricing, free_tier=True)[1]
-                    if nous_free_tier else [])
+                    partition_nous_models_by_tier(
+                        list(models), raw_pricing, free_tier=True
+                    )[1]
+                    if nous_free_tier
+                    else []
+                )
             except Exception:  # tier detection failed — fail open (no gating)
                 row["free_tier"] = False
                 row["unavailable_models"] = []
             if plan_usage is not None:
-                from hermes_cli.model_picker_usage import usage_basis, usage_free_models, usage_multiplier
+                from hermes_cli.model_picker_usage import (
+                    usage_basis,
+                    usage_free_models,
+                    usage_multiplier,
+                )
+
                 # Window plans: the gateway's cost multiplier per priced model (as sent, already rounded) and
                 # the base model they are against, with its name; the client never derives either from prices.
-                row["usage_multipliers"] = {m: v for m in models if (v := usage_multiplier(raw_pricing.get(m))) is not None}
+                row["usage_multipliers"] = {
+                    m: v
+                    for m in models
+                    if (v := usage_multiplier(raw_pricing.get(m))) is not None
+                }
                 basis = usage_basis() if row["usage_multipliers"] else None
                 row["usage_basis"] = basis["model_id"] if basis else None
                 row["usage_basis_name"] = basis["name"] if basis else None
                 # Rows that draw nothing from the window (never dimmed; "Free" unless subscription-billed).
                 row["usage_free_models"] = usage_free_models(list(models), raw_pricing)
-                row["plan_usage"] = plan_usage.with_pricing({m: raw_pricing.get(m) for m in models}).to_payload()
+                row["plan_usage"] = plan_usage.with_pricing(
+                    {m: raw_pricing.get(m) for m in models}
+                ).to_payload()
                 # Window plans keep their formatted pricing too: the CLI picker keys on
                 # ``plan_usage`` and still shows the gateway multiplier, while a client that opts
                 # into per-million-token prices renders both.
 
 
-def inject_local_runtime_row(rows: list[dict], ctx: ConfigContext) -> tuple[list[dict], dict | None]:
+def inject_local_runtime_row(
+    rows: list[dict], ctx: ConfigContext
+) -> tuple[list[dict], dict | None]:
     """Add the managed local runtime's ``llamacpp`` row to authenticated-provider ``rows`` — every
     picker (desktop/CLI payload and the chat-platform ``/model`` picker) goes through here.
     ``list_authenticated_providers`` can't know about staged GGUFs (no credential — reachability is
     the credential). Returns ``(rows, local_row)``; ``local_row`` is ``None`` when nothing is staged."""
     if _local_runtime_excluded(ctx):
-        return rows, None  # ``model_catalog.excluded_providers`` hides it like any provider row
+        return (
+            rows,
+            None,
+        )  # ``model_catalog.excluded_providers`` hides it like any provider row
     local_row = _local_runtime_row(ctx)
     if local_row is None:
         return rows, None
@@ -1209,8 +1562,12 @@ def inject_local_runtime_row(rows: list[dict], ctx: ConfigContext) -> tuple[list
 
         def _is_managed_custom(row: dict) -> bool:
             models = {str(m) for m in (row.get("models") or [])}
-            return (_slug(row) == "custom" and bool(models) and models <= staged
-                    and str(row.get("api_url") or "").strip().rstrip("/") == managed_url)
+            return (
+                _slug(row) == "custom"
+                and bool(models)
+                and models <= staged
+                and str(row.get("api_url") or "").strip().rstrip("/") == managed_url
+            )
 
         rows = [r for r in rows if not _is_managed_custom(r)]
     return rows, local_row
@@ -1254,19 +1611,34 @@ def _local_runtime_row(ctx: ConfigContext) -> dict | None:
                 from hermes_cli.local_runtime.endpoint import _state_endpoint
 
                 managed = _state_endpoint()
-                current = bool(managed and (ctx.current_base_url or "").strip().rstrip("/")
-                               == managed["base_url"].rstrip("/"))
+                current = bool(
+                    managed
+                    and (ctx.current_base_url or "").strip().rstrip("/")
+                    == managed["base_url"].rstrip("/")
+                )
             except Exception:
                 current = False
         # Bare "Local" user-facing (engine name is an implementation detail); authenticated = reachability.
-        return _row(LLAMACPP_PROVIDER_ID, "Local", current, models=staged, total_models=len(staged),
-                    source="local-runtime", authenticated=True, auth_type="local", warning=None)
+        return _row(
+            LLAMACPP_PROVIDER_ID,
+            "Local",
+            current,
+            models=staged,
+            total_models=len(staged),
+            source="local-runtime",
+            authenticated=True,
+            auth_type="local",
+            warning=None,
+        )
     except Exception:
         return None
 
 
 def _prewarm_pricing_async(
-    rows: list[dict], *, current_provider: str = "", current_base_url: str = "",
+    rows: list[dict],
+    *,
+    current_provider: str = "",
+    current_base_url: str = "",
 ) -> Optional[Thread]:
     """Warm picker pricing caches without delaying the current payload (one worker per
     profile + endpoint scope; a live worker is reused)."""
@@ -1276,15 +1648,27 @@ def _prewarm_pricing_async(
     slugs = {
         (
             str(row.get("slug") or "").lower(),
-            str(row.get("api_url") or "") if str(row.get("slug") or "").lower().startswith("custom:") else "",
+            str(row.get("api_url") or "")
+            if str(row.get("slug") or "").lower().startswith("custom:")
+            else "",
         )
-        for row in rows if row.get("slug")
+        for row in rows
+        if row.get("slug")
     }
-    endpoint_scope = tuple(sorted(
-        (slug, pricing_cache_scope(
-            slug, base_url=base_url, current_provider=current_provider, current_base_url=current_base_url,
-        ))
-        for slug, base_url in slugs))
+    endpoint_scope = tuple(
+        sorted(
+            (
+                slug,
+                pricing_cache_scope(
+                    slug,
+                    base_url=base_url,
+                    current_provider=current_provider,
+                    current_base_url=current_base_url,
+                ),
+            )
+            for slug, base_url in slugs
+        )
+    )
     prewarm_key = (hermes_home_key(), endpoint_scope)
 
     with _pricing_prewarm_lock:
@@ -1302,8 +1686,12 @@ def _prewarm_pricing_async(
                     if _pricing_prewarm_threads.get(prewarm_key) is current_thread():
                         _pricing_prewarm_threads.pop(prewarm_key, None)
 
-        thread = Thread(target=copy_context().run, args=(_worker,),
-                        name="hermes-picker-pricing-prewarm", daemon=True)
+        thread = Thread(
+            target=copy_context().run,
+            args=(_worker,),
+            name="hermes-picker-pricing-prewarm",
+            daemon=True,
+        )
         _pricing_prewarm_threads[prewarm_key] = thread
         thread.start()
         return thread
@@ -1328,8 +1716,15 @@ def _moa_provider_row(current_provider: str = "") -> dict | None:
         if not models:
             return None
         return _row(
-            "moa", "Mixture of Agents", (current_provider or "").lower() == "moa", models=models,
-            total_models=len(models), source="virtual", authenticated=True, auth_type="virtual",
-            warning="Aggregator is the acting model billed for the run; references only advise once per user turn by default.")
+            "moa",
+            "Mixture of Agents",
+            (current_provider or "").lower() == "moa",
+            models=models,
+            total_models=len(models),
+            source="virtual",
+            authenticated=True,
+            auth_type="virtual",
+            warning="Aggregator is the acting model billed for the run; references only advise once per user turn by default.",
+        )
     except Exception:
         return None

@@ -2,8 +2,12 @@
 
 import threading
 
-_FILL_LOCK = threading.Lock()  # held only to publish: the fill itself runs holding no lock
-_FILLING = threading.local()   # .active: this thread is running the fill (it reads the table)
+_FILL_LOCK = (
+    threading.Lock()
+)  # held only to publish: the fill itself runs holding no lock
+_FILLING = (
+    threading.local()
+)  # .active: this thread is running the fill (it reads the table)
 
 
 class OptionalEnvVars(dict):
@@ -91,16 +95,30 @@ def _category(category, password, advanced):
     ``url``/``help``/``tools`` are only written when passed; ``password=None`` omits the key;
     ``advanced`` is only written when true. Key order matches the plain ``_env`` entries.
     """
-    def make(description, prompt, url=_OMIT, *, help=_OMIT, tools=_OMIT, password=password,
-             advanced=advanced):
+
+    def make(
+        description,
+        prompt,
+        url=_OMIT,
+        *,
+        help=_OMIT,
+        tools=_OMIT,
+        password=password,
+        advanced=advanced,
+    ):
         d = {"description": description, "prompt": prompt}
-        d.update((k, v) for k, v in (("help", help), ("url", url), ("tools", tools)) if v is not _OMIT)
+        d.update(
+            (k, v)
+            for k, v in (("help", help), ("url", url), ("tools", tools))
+            if v is not _OMIT
+        )
         if password is not None:
             d["password"] = password
         d["category"] = category
         if advanced:
             d["advanced"] = True
         return d
+
     return make
 
 

@@ -19,13 +19,23 @@ def _requested_provider(model_cfg) -> str | None:
 
 # Fields name lookups match on. Runtime sees them ``${VAR}``-expanded (load_config expands the
 # whole file), so matching expands only these; copied entries stay raw and secrets stay refs.
-_ROUTING_FIELDS = ("name", "provider_key", "base_url", "baseUrl", "url", "api", "enabled")
+_ROUTING_FIELDS = (
+    "name",
+    "provider_key",
+    "base_url",
+    "baseUrl",
+    "url",
+    "api",
+    "enabled",
+)
 
 
 def _expand_routing_fields(entry):
     if not isinstance(entry, dict):
         return entry
-    return {k: _expand_env_vars(v) if k in _ROUTING_FIELDS else v for k, v in entry.items()}
+    return {
+        k: _expand_env_vars(v) if k in _ROUTING_FIELDS else v for k, v in entry.items()
+    }
 
 
 def _routing_view(cfg: dict) -> dict:
@@ -95,7 +105,9 @@ def _aliases(entry, key: str = "") -> frozenset[str]:
     return custom_provider_aliases(str(entry.get("name") or key), key)
 
 
-def merge_endpoint_seed(dst_cfg: dict, seed: dict, *, claimed: frozenset[str] | None = None) -> dict:
+def merge_endpoint_seed(
+    dst_cfg: dict, seed: dict, *, claimed: frozenset[str] | None = None
+) -> dict:
     """Return a copy of *dst_cfg* with the seeded endpoint written first; a same-key destination
     entry is replaced whole. When the seed is an endpoint (it resolves), destination entries that
     claim any of its identities are dropped in both sections: Hermes has several name lookups with
@@ -109,7 +121,9 @@ def merge_endpoint_seed(dst_cfg: dict, seed: dict, *, claimed: frozenset[str] | 
     the seed is then never re-resolved here, where a different .env could hide a collision."""
     if claimed is None:
         provider = _requested_provider(seed.get("model"))
-        selected = bool(provider) and _resolve(provider, _routing_view(seed)) is not None
+        selected = (
+            bool(provider) and _resolve(provider, _routing_view(seed)) is not None
+        )
         claimed = _claimed_aliases(seed) if selected else frozenset()
     return _merge_endpoint_seed(dst_cfg, seed, claimed)
 
@@ -133,8 +147,10 @@ def prepare_inherited_endpoint_seed(source_cfg: dict) -> tuple[dict, frozenset[s
         return seed, frozenset()
 
     def freeze(entry):
-        return {k: _expand_env_vars(v) if k in {"name", "provider_key", "enabled"} else v
-                for k, v in entry.items()}
+        return {
+            k: _expand_env_vars(v) if k in {"name", "provider_key", "enabled"} else v
+            for k, v in entry.items()
+        }
 
     if "providers" in seed:
         seed["providers"] = {k: freeze(v) for k, v in seed["providers"].items()}
@@ -150,14 +166,19 @@ def _merge_endpoint_seed(dst_cfg: dict, seed: dict, claimed: frozenset[str]) -> 
     dst_providers = dst_cfg.get("providers")
     if isinstance(dst_providers, dict) or seed_providers:
         kept = {
-            k: v for k, v in (dst_providers if isinstance(dst_providers, dict) else {}).items()
-            if k not in seed_providers and not (claimed and claimed & _aliases(v, str(k)))
+            k: v
+            for k, v in (
+                dst_providers if isinstance(dst_providers, dict) else {}
+            ).items()
+            if k not in seed_providers
+            and not (claimed and claimed & _aliases(v, str(k)))
         }
         merged["providers"] = {**seed_providers, **kept}
     dst_custom = dst_cfg.get("custom_providers")
     if isinstance(dst_custom, list) or seed_custom:
         merged["custom_providers"] = seed_custom + [
-            e for e in (dst_custom if isinstance(dst_custom, list) else [])
+            e
+            for e in (dst_custom if isinstance(dst_custom, list) else [])
             if not (claimed and claimed & _aliases(e))
         ]
     return merged

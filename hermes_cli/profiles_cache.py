@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Optional
 
 
-
 # (path, kind) -> (file signature, the small derived value). `list_profiles` re-reads three YAML
 # files PER PROFILE, and it is the shared body of `GET /api/profiles` and `profiles.list`, which the
 # Bots roster polls every 5s per connection — so an installer-seeded config.yaml (the annotated
@@ -26,7 +25,9 @@ def _profile_file_signature(path: Path) -> Optional[tuple]:
     return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
 
-def _cached_profile_read(path: Path, kind: str, compute, signature_of=_profile_file_signature):
+def _cached_profile_read(
+    path: Path, kind: str, compute, signature_of=_profile_file_signature
+):
     """``compute()``'s value, reused while ``signature_of(path)`` is unchanged. A missing file is never
     cached: reading it costs nothing, and one created later must be picked up."""
     signature = signature_of(path)

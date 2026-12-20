@@ -20,7 +20,11 @@ from hermes_cli.models import provider_label
 from hermes_cli.runtime_provider import resolve_requested_provider
 from hermes_cli.vercel_auth import describe_vercel_auth
 from hermes_cli.status_auth import (  # renderers wired into _SECTIONS below
-    _render_api_keys, _render_apikey_providers, _render_auth_providers, _render_nous_gateway)
+    _render_api_keys,
+    _render_apikey_providers,
+    _render_auth_providers,
+    _render_nous_gateway,
+)
 from hermes_constants import OPENROUTER_MODELS_URL
 
 
@@ -60,7 +64,17 @@ def _configured(ok) -> str:
 
 def _first_env_value(names) -> str:
     """Return the first non-empty env value among ``names`` (a str or tuple of names)."""
-    return next((v for v in (get_env_value(n) or "" for n in ((names,) if isinstance(names, str) else names)) if v), "")
+    return next(
+        (
+            v
+            for v in (
+                get_env_value(n) or ""
+                for n in ((names,) if isinstance(names, str) else names)
+            )
+            if v
+        ),
+        "",
+    )
 
 
 def _configured_model_label(config: dict) -> str:
@@ -86,7 +100,11 @@ def _effective_provider_label() -> str:
             model_cfg = load_config().get("model")
         except Exception:
             model_cfg = None
-        config_base_url = (model_cfg.get("base_url") or "").strip() if isinstance(model_cfg, dict) else ""
+        config_base_url = (
+            (model_cfg.get("base_url") or "").strip()
+            if isinstance(model_cfg, dict)
+            else ""
+        )
         if config_base_url or get_env_value("OPENAI_BASE_URL"):
             effective = "custom"
     return provider_label(effective)
@@ -109,14 +127,24 @@ def _estop_status_line():
 
 # Simple env-driven terminal backends: (label, env var, default, empty-counts-as-unset).
 _TERMINAL_ENV_ROWS = {
-    "ssh": (("SSH Host:", "TERMINAL_SSH_HOST", "(not set)", True), ("SSH User:", "TERMINAL_SSH_USER", "(not set)", True)),
-    "docker": (("Docker Image:", "TERMINAL_DOCKER_IMAGE", DEFAULT_SANDBOX_IMAGE, False),),
-    "daytona": (("Daytona Image:", "TERMINAL_DAYTONA_IMAGE", DEFAULT_SANDBOX_IMAGE, False),),
+    "ssh": (
+        ("SSH Host:", "TERMINAL_SSH_HOST", "(not set)", True),
+        ("SSH User:", "TERMINAL_SSH_USER", "(not set)", True),
+    ),
+    "docker": (
+        ("Docker Image:", "TERMINAL_DOCKER_IMAGE", DEFAULT_SANDBOX_IMAGE, False),
+    ),
+    "daytona": (
+        ("Daytona Image:", "TERMINAL_DAYTONA_IMAGE", DEFAULT_SANDBOX_IMAGE, False),
+    ),
 }
 
 # Gateway manager label when the runtime snapshot is unavailable, keyed by platform.
-_GATEWAY_FALLBACK = {"termux": ("unknown", "Termux / manual process"), "linux": ("unknown", "systemd/manual"),
-                     "darwin": ("unknown", "launchd")}
+_GATEWAY_FALLBACK = {
+    "termux": ("unknown", "Termux / manual process"),
+    "linux": ("unknown", "systemd/manual"),
+    "darwin": ("unknown", "launchd"),
+}
 
 
 def _banner(lines, *styles) -> None:
@@ -127,14 +155,22 @@ def _banner(lines, *styles) -> None:
 
 
 def _render_header(ctx):
-    _banner(("┌─────────────────────────────────────────────────────────┐",
-             "│                 ☤ Hermes Agent Status                  │",
-             "└─────────────────────────────────────────────────────────┘"), Colors.CYAN)
+    _banner(
+        (
+            "┌─────────────────────────────────────────────────────────┐",
+            "│                 ☤ Hermes Agent Status                  │",
+            "└─────────────────────────────────────────────────────────┘",
+        ),
+        Colors.CYAN,
+    )
     paused = _estop_status_line()
     if paused:
         _banner((paused,), Colors.YELLOW, Colors.BOLD)
     from hermes_cli.profiles_run_elsewhere import keys_note_for_this_home
-    if note := keys_note_for_this_home():  # a profile a plugin runs elsewhere: why its keys show as not set
+
+    if (
+        note := keys_note_for_this_home()
+    ):  # a profile a plugin runs elsewhere: why its keys show as not set
         _banner((f"  {note}",), Colors.YELLOW)
 
 
@@ -158,34 +194,63 @@ def _render_environment(ctx):
 
 def _render_terminal(ctx):
     _section("Terminal Backend")
-    terminal_cfg = ctx.config.get("terminal", {}) if isinstance(ctx.config.get("terminal"), dict) else {}
+    terminal_cfg = (
+        ctx.config.get("terminal", {})
+        if isinstance(ctx.config.get("terminal"), dict)
+        else {}
+    )
     terminal_env = os.getenv("TERMINAL_ENV", "") or terminal_cfg.get("backend", "local")
     _kv("Backend:", terminal_env)
     if terminal_env in _TERMINAL_ENV_ROWS:
         for label, var, default, empty_is_unset in _TERMINAL_ENV_ROWS[terminal_env]:
-            value = (os.getenv(var, "") or default) if empty_is_unset else os.getenv(var, default)
+            value = (
+                (os.getenv(var, "") or default)
+                if empty_is_unset
+                else os.getenv(var, default)
+            )
             print(f"  {label:<13} {value}")
     elif terminal_env == "vercel_sandbox":
         persist = os.getenv("TERMINAL_CONTAINER_PERSISTENT")
-        persist_enabled = (bool(terminal_cfg.get("container_persistent", True)) if persist is None
-                           else persist.lower() in {"1", "true", "yes", "on"})
+        persist_enabled = (
+            bool(terminal_cfg.get("container_persistent", True))
+            if persist is None
+            else persist.lower() in {"1", "true", "yes", "on"}
+        )
         auth_status = describe_vercel_auth()
-        _kv("Image:", os.getenv('TERMINAL_VERCEL_RUNTIME') or terminal_cfg.get('vercel_runtime')
-            or os.getenv('TERMINAL_VERCEL_IMAGE') or terminal_cfg.get('vercel_image') or DEFAULT_VERCEL_IMAGE)
-        _kv_flag("SDK:", importlib.util.find_spec("vercel") is not None, "installed",
-                 "missing (run hermes setup terminal and select Vercel Sandbox, then restart Hermes)")
+        _kv(
+            "Image:",
+            os.getenv("TERMINAL_VERCEL_RUNTIME")
+            or terminal_cfg.get("vercel_runtime")
+            or os.getenv("TERMINAL_VERCEL_IMAGE")
+            or terminal_cfg.get("vercel_image")
+            or DEFAULT_VERCEL_IMAGE,
+        )
+        _kv_flag(
+            "SDK:",
+            importlib.util.find_spec("vercel") is not None,
+            "installed",
+            "missing (run hermes setup terminal and select Vercel Sandbox, then restart Hermes)",
+        )
         _kv("Auth:", f"{check_mark(auth_status.ok)} {auth_status.label}")
         for line in auth_status.detail_lines:
             _kv("Auth detail:", line)
-        _kv("Persistence:", 'snapshot filesystem' if persist_enabled else 'ephemeral filesystem')
-        _kv("Processes:", "live processes do not survive cleanup, snapshots, or sandbox recreation")
+        _kv(
+            "Persistence:",
+            "snapshot filesystem" if persist_enabled else "ephemeral filesystem",
+        )
+        _kv(
+            "Processes:",
+            "live processes do not survive cleanup, snapshots, or sandbox recreation",
+        )
     else:
         # Plugin-registered terminal backends: show availability via the provider's doctor rows
         # (fail-soft — never break `hermes status`).
         try:
             from hermes_cli.plugins import discover_plugins
+
             discover_plugins()
             from agent.terminal_env_registry import get_provider
+
             provider = get_provider(terminal_env)
             if provider is not None:
                 for ok, label, text in provider.doctor_checks():
@@ -202,30 +267,46 @@ def _render_platforms(ctx):
         from gateway.config import load_gateway_config
         from gateway.platform_registry import platform_registry
         from hermes_cli.plugins import discover_plugins
+
         discover_plugins()  # labels come from the plugin entries
         cfg = load_gateway_config()
     except Exception:
         return
     connected = {p.value for p in cfg.get_connected_platforms()}
-    homes = {p.value: pc.home_channel for p, pc in cfg.platforms.items() if pc.home_channel}
+    homes = {
+        p.value: pc.home_channel for p, pc in cfg.platforms.items() if pc.home_channel
+    }
     labels = {e.name: e.label for e in platform_registry.plugin_entries()}
     for value, label in sorted(labels.items(), key=lambda kv: kv[1].lower()):
         home = homes.get(value)
-        _row(label, value in connected,
-             _configured(value in connected) + (f" (home: {home.chat_id})" if home else ""))
+        _row(
+            label,
+            value in connected,
+            _configured(value in connected)
+            + (f" (home: {home.chat_id})" if home else ""),
+        )
 
 
 def _render_gateway(ctx):
     _section("Gateway Service")
     try:
         from hermes_cli.gateway import (
-            get_gateway_runtime_snapshot, _format_gateway_pids, named_profile_served_by_running_multiplexer)
+            get_gateway_runtime_snapshot,
+            _format_gateway_pids,
+            named_profile_served_by_running_multiplexer,
+        )
         from hermes_cli.gateway_multiplex_served import multiplexer_served_secondaries
         from hermes_cli.gateway_status_notes import gateway_manager_label
+
         snapshot = get_gateway_runtime_snapshot()
         # A satellite profile has no gateway.pid of its own; the default multiplexer is its live process.
         if not snapshot.running and named_profile_served_by_running_multiplexer():
-            _kv_flag("Status:", True, "running (via the default-profile multiplexer)", "stopped")
+            _kv_flag(
+                "Status:",
+                True,
+                "running (via the default-profile multiplexer)",
+                "stopped",
+            )
             _kv("Manage with:", "hermes gateway status   # from the default profile")
             _render_web_row(ctx)
             return
@@ -236,6 +317,7 @@ def _render_gateway(ctx):
         if snapshot.running and (served := multiplexer_served_secondaries()):
             _kv("Serves:", ", ".join(served))
             from hermes_cli.gateway_multiplex_served import served_profile_ingress_urls
+
             for name, per_platform in sorted(served_profile_ingress_urls().items()):
                 for platform, url in sorted(per_platform.items()):
                     _kv(f"  {name}/{platform}:", url)
@@ -246,7 +328,9 @@ def _render_gateway(ctx):
         _render_web_row(ctx)
     except Exception:
         platform = "linux" if sys.platform.startswith("linux") else sys.platform
-        status_text, manager = _GATEWAY_FALLBACK.get(platform, ("N/A", "(not supported on this platform)"))
+        status_text, manager = _GATEWAY_FALLBACK.get(
+            platform, ("N/A", "(not supported on this platform)")
+        )
         _kv("Status:", color(status_text, Colors.DIM))
         _kv("Manager:", manager)
 
@@ -255,6 +339,7 @@ def _render_web_row(ctx) -> None:
     """``Web:`` row on who owns this home's sessions, only where there is something to say (a Webapp, a
     standalone serve/dashboard, ``dashboard.sessions: legacy``); never on Hermes Cloud. Read-only."""
     from hermes_cli import serve_cutover
+
     if line := serve_cutover.status_line(serve_cutover.collect(thorough=False)):
         _kv("Web:", line)
 
@@ -289,6 +374,7 @@ def _render_sessions(ctx):
     # pre-migration installs.
     try:
         from persistence_assembly import open_persistence_reader
+
         with open_persistence_reader(get_hermes_home()) as store:
             gateway_rows = store.sessions.list_gateway_sessions(active_only=True)
     except Exception:
@@ -299,13 +385,20 @@ def _render_sessions(ctx):
         freshest = max((float(r.last_active or 0) for r in gateway_rows), default=0.0)
         if freshest > 0:
             from hermes_cli.timefmt import relative_time
+
             print(f"  Last activity:{relative_time(freshest):>13}")
-    elif not (sessions_file := get_hermes_home() / "sessions" / "sessions.json").exists():
+    elif not (
+        sessions_file := get_hermes_home() / "sessions" / "sessions.json"
+    ).exists():
         _kv("Active:", 0)
     else:
         try:
             data = _load_json(sessions_file, encoding="utf-8-sig")
-            entries = [k for k in data if not str(k).startswith("_")] if isinstance(data, dict) else []
+            entries = (
+                [k for k in data if not str(k).startswith("_")]
+                if isinstance(data, dict)
+                else []
+            )
             _kv("Active:", f"{len(entries)} session(s)")
         except Exception:
             _kv("Active:", "(error reading sessions file)")
@@ -316,7 +409,11 @@ def _render_sessions(ctx):
     # runtime/active_sessions.json by hand.
     try:
         from hermes_cli.active_sessions import (
-            active_session_registry_snapshot, format_age, resolve_max_concurrent_sessions)
+            active_session_registry_snapshot,
+            format_age,
+            resolve_max_concurrent_sessions,
+        )
+
         cap = resolve_max_concurrent_sessions(ctx.config)
     except Exception:
         cap = None
@@ -325,11 +422,19 @@ def _render_sessions(ctx):
             held = active_session_registry_snapshot()
         except Exception:
             held = []
-        _kv("Slots:", color(f"{len(held)}/{cap} in use", Colors.YELLOW if len(held) >= cap else Colors.GREEN))
+        _kv(
+            "Slots:",
+            color(
+                f"{len(held)}/{cap} in use",
+                Colors.YELLOW if len(held) >= cap else Colors.GREEN,
+            ),
+        )
         now = time.time()
         for entry in sorted(held, key=lambda e: e.get("started_at") or 0):
             age = format_age(now - float(entry.get("started_at") or now))
-            print(f"                {entry.get('surface') or 'unknown':<17} {entry.get('session_id') or '?':<24} {age}")
+            print(
+                f"                {entry.get('surface') or 'unknown':<17} {entry.get('session_id') or '?':<24} {age}"
+            )
 
 
 def _render_deep(ctx):
@@ -340,54 +445,90 @@ def _render_deep(ctx):
     if openrouter_key:
         try:
             import httpx
-            response = httpx.get(OPENROUTER_MODELS_URL, headers={"Authorization": f"Bearer {openrouter_key}"}, timeout=10)
-            _kv_flag("OpenRouter:", response.status_code == 200, "reachable", f"error ({response.status_code})")
+
+            response = httpx.get(
+                OPENROUTER_MODELS_URL,
+                headers={"Authorization": f"Bearer {openrouter_key}"},
+                timeout=10,
+            )
+            _kv_flag(
+                "OpenRouter:",
+                response.status_code == 200,
+                "reachable",
+                f"error ({response.status_code})",
+            )
         except Exception as e:
             _kv("OpenRouter:", f"{check_mark(False)} error: {e}")
     try:  # gateway port, informational: in use == gateway likely running
         import socket
+
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(1)
-        port_in_use = sock.connect_ex(('127.0.0.1', 18789)) == 0
+        port_in_use = sock.connect_ex(("127.0.0.1", 18789)) == 0
         sock.close()
-        _kv("Port 18789:", 'in use' if port_in_use else 'available')
+        _kv("Port 18789:", "in use" if port_in_use else "available")
     except OSError:
         pass
 
 
 def _render_footer(ctx):
-    _banner(("─" * 60, "  Run 'hermes doctor' for detailed diagnostics", "  Run 'hermes setup' to configure"),
-            Colors.DIM)
+    _banner(
+        (
+            "─" * 60,
+            "  Run 'hermes doctor' for detailed diagnostics",
+            "  Run 'hermes setup' to configure",
+        ),
+        Colors.DIM,
+    )
     print()
 
 
 def _connected_platforms() -> list:
     """Platforms the gateway would start (``GatewayConfig.get_connected_platforms``)."""
     from gateway.config import load_gateway_config
+
     return load_gateway_config().get_connected_platforms()
 
 
 def _connected_platform_labels() -> list:
     from gateway.platform_registry import platform_registry
-    return [getattr(platform_registry.get(p.value), "label", p.value) for p in _connected_platforms()]
+
+    return [
+        getattr(platform_registry.get(p.value), "label", p.value)
+        for p in _connected_platforms()
+    ]
 
 
 def _authenticated_provider_names() -> list:
     """The providers the /model picker offers: cached catalogs only, no endpoint probes."""
     from hermes_cli.inventory import load_picker_context
     from hermes_cli.model_switch import list_authenticated_providers
+
     pick = load_picker_context()
-    return [row["name"] for row in list_authenticated_providers(
-        user_providers=pick.user_providers, custom_providers=pick.custom_providers,
-        excluded_providers=pick.excluded_providers, max_models=0, non_blocking_catalogs=True,
-        probe_custom_providers=False)]
+    return [
+        row["name"]
+        for row in list_authenticated_providers(
+            user_providers=pick.user_providers,
+            custom_providers=pick.custom_providers,
+            excluded_providers=pick.excluded_providers,
+            max_models=0,
+            non_blocking_catalogs=True,
+            probe_custom_providers=False,
+        )
+    ]
 
 
 def _gateway_state() -> tuple:
-    from hermes_cli.gateway import get_gateway_runtime_snapshot, named_profile_served_by_running_multiplexer
+    from hermes_cli.gateway import (
+        get_gateway_runtime_snapshot,
+        named_profile_served_by_running_multiplexer,
+    )
+
     if get_gateway_runtime_snapshot().running:
         return True, "running"
-    if named_profile_served_by_running_multiplexer():  # satellite profile: no gateway.pid of its own
+    if (
+        named_profile_served_by_running_multiplexer()
+    ):  # satellite profile: no gateway.pid of its own
         return True, "running (via the default-profile multiplexer)"
     return False, "stopped"
 
@@ -423,16 +564,34 @@ def _render_summary(ctx):
 
 # Print order of `hermes status`; each renderer takes the shared _StatusContext.
 _SECTIONS = (
-    _render_header, _render_environment, _render_api_keys, _render_auth_providers, _render_nous_gateway,
-    _render_apikey_providers, _render_terminal, _render_platforms, _render_gateway, _render_cron,
-    _render_sessions, _render_deep, _render_footer)
+    _render_header,
+    _render_environment,
+    _render_api_keys,
+    _render_auth_providers,
+    _render_nous_gateway,
+    _render_apikey_providers,
+    _render_terminal,
+    _render_platforms,
+    _render_gateway,
+    _render_cron,
+    _render_sessions,
+    _render_deep,
+    _render_footer,
+)
 
 
 def show_status(args):
     """One-screen summary by default; ``--full``/``--deep`` print every section."""
     # Shared by section renderers: config, --deep, and the Nous login facts Auth Providers derives
     # for the later Nous Tool Gateway section.
-    ctx = SimpleNamespace(deep=getattr(args, 'deep', False), config={}, nous_logged_in=False,
-                          nous_inference_present=False, nous_account_info=None)
-    for render in _SECTIONS if getattr(args, 'full', False) or ctx.deep else (_render_summary,):
+    ctx = SimpleNamespace(
+        deep=getattr(args, "deep", False),
+        config={},
+        nous_logged_in=False,
+        nous_inference_present=False,
+        nous_account_info=None,
+    )
+    for render in (
+        _SECTIONS if getattr(args, "full", False) or ctx.deep else (_render_summary,)
+    ):
         render(ctx)

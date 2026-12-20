@@ -28,13 +28,16 @@ def _credential_headers(connection_id: str) -> tuple[str, dict[str, str]]:
     headers = dict(snap["headers"])
     if snap["entry"].get("authMode") == "oauth":
         if not snap["tokens"]:
-            raise store.ConnectionStoreError("This connection is not signed in. Sign in to it first.")
+            raise store.ConnectionStoreError(
+                "This connection is not signed in. Sign in to it first."
+            )
         headers["Authorization"] = f"Bearer {snap['tokens']['accessToken']}"
     elif snap["token"]:
         headers["X-Hermes-Session-Token"] = snap["token"]
     else:
         raise store.ConnectionStoreError(
-            "This connection has no saved session token. Edit the connection and paste one.")
+            "This connection has no saved session token. Edit the connection and paste one."
+        )
     if not snap["url"]:
         raise store.ConnectionStoreError("This connection has no gateway address.")
     return snap["url"], headers
@@ -49,16 +52,26 @@ async def _probe(base_url: str, headers: dict[str, str]) -> dict[str, Any]:
         try:
             resp = await client.get(f"{base_url}/api/status", headers=headers)
         except httpx.HTTPError as exc:
-            raise store.ConnectionStoreError(f"Could not reach the gateway: {exc}") from exc
+            raise store.ConnectionStoreError(
+                f"Could not reach the gateway: {exc}"
+            ) from exc
     if resp.status_code in (401, 403):
-        raise store.ConnectionStoreError(f"The gateway refused the saved credential (HTTP {resp.status_code}).")
+        raise store.ConnectionStoreError(
+            f"The gateway refused the saved credential (HTTP {resp.status_code})."
+        )
     if resp.status_code >= 400:
-        raise store.ConnectionStoreError(f"The gateway answered HTTP {resp.status_code}.")
+        raise store.ConnectionStoreError(
+            f"The gateway answered HTTP {resp.status_code}."
+        )
     try:
         body = resp.json()
     except ValueError:
         body = {}
-    return {"ok": True, "baseUrl": base_url, "version": (body or {}).get("version") or None}
+    return {
+        "ok": True,
+        "baseUrl": base_url,
+        "version": (body or {}).get("version") or None,
+    }
 
 
 async def probe_connection(connection_id: str, actor_token: str = "") -> dict[str, Any]:
@@ -74,6 +87,8 @@ async def probe_connection(connection_id: str, actor_token: str = "") -> dict[st
     # A Cloud machine row (the machine link, whatever its kind) is reached the way the relay
     # reaches it: with its pass, and never while its machine sleeps.
     if entry["kind"] == "ssh" or sync.machine_link(entry) is not None:
-        target = await run_in_threadpool(reach.resolve_target, connection_id, actor_token=actor_token)
+        target = await run_in_threadpool(
+            reach.resolve_target, connection_id, actor_token=actor_token
+        )
         return await _probe(*target)
     return await _probe(*_credential_headers(entry["id"]))

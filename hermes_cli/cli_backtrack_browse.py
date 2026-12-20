@@ -25,6 +25,7 @@ def transcript_turns(cli) -> list[tuple[str, str]]:
     The reply is the visible assistant text up to the next turn (tool calls and handoffs dropped)."""
     from agent.compaction_display import project_compaction_message_for_display
     from hermes_cli.cli_session_mixin import _user_turn_indices
+
     history = cli.conversation_history or []
     starts = _user_turn_indices(history)
     prompts = cli._backtrack_prompts()
@@ -32,7 +33,7 @@ def transcript_turns(cli) -> list[tuple[str, str]]:
     for k, start in enumerate(starts):
         end = starts[k + 1] if k + 1 < len(starts) else len(history)
         parts = []
-        for message in history[start + 1:end]:
+        for message in history[start + 1 : end]:
             if not isinstance(message, dict) or message.get("role") != "assistant":
                 continue
             shown = project_compaction_message_for_display(message) or {}
@@ -49,8 +50,15 @@ def _block(marker: str, text: str, width: int) -> tuple[str, ...]:
     wider than the row (a URL, a hash) is split: the pager's rows are padded, never clipped.
     Cached by (marker, text, width): every scroll or ←/→ repaints the pager, and only the
     selection's style changes, so unchanged history is never wrapped again."""
-    rows = [row for line in (text or "").splitlines() or [""]
-            for row in (_wrap_panel_text(line, width - 2, break_long_words=True) if line.strip() else [""])]
+    rows = [
+        row
+        for line in (text or "").splitlines() or [""]
+        for row in (
+            _wrap_panel_text(line, width - 2, break_long_words=True)
+            if line.strip()
+            else [""]
+        )
+    ]
     return tuple((marker if i == 0 else " ") + " " + row for i, row in enumerate(rows))
 
 
@@ -80,7 +88,9 @@ def pager_geometry(reserved_below: int, hint_rows: int = 1) -> tuple[int, int]:
     return inner, body
 
 
-def scroll_into_view(offset: int, span: tuple[int, int], visible: int, total: int) -> int:
+def scroll_into_view(
+    offset: int, span: tuple[int, int], visible: int, total: int
+) -> int:
     """Smallest scroll that shows the selected prompt (its first row when taller than the view)."""
     first, end = span
     if first < offset:
@@ -95,6 +105,7 @@ def fit_browse_hint(hint: str, width: int) -> str:
     does: full, then scroll/prompt keys without their words, then without fork, then edit + back,
     then back, then the label. ``hint`` is the localized ``label · keys word · …`` line (5 hints)."""
     from prompt_toolkit.utils import get_cwidth
+
     label, *hints = hint.split(" · ")
     if len(hints) != 5 or get_cwidth(hint) <= width:
         return hint
@@ -120,8 +131,10 @@ def render_pager(state, turns, title: str, hint: str, reserved_below: int) -> li
     if state.pop("_reveal", False):
         offset = scroll_into_view(offset, span, visible, len(rows))
     state["_scroll_offset"], state["_page"] = offset, visible
-    panel = _Panel(_BORDER, inner + 2, _clip_cells(title, inner - 2), "class:clarify-title")
-    for style, text in rows[offset:offset + visible]:
+    panel = _Panel(
+        _BORDER, inner + 2, _clip_cells(title, inner - 2), "class:clarify-title"
+    )
+    for style, text in rows[offset : offset + visible]:
         panel.row(style, text)
     for row in hint_rows:
         panel.row("class:clarify-hint", row)

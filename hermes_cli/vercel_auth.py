@@ -10,14 +10,24 @@ from typing import Optional
 from hermes_cli.gateway_multiplex_mode import default_gateway_multiplexes
 from hermes_cli.gateway_multiplex_served import recorded_served_profiles
 from hermes_cli.profiles import profiles_to_serve
-from hermes_constants import get_default_hermes_root, get_hermes_home, hermes_home_key, profile_name_for_home
+from hermes_constants import (
+    get_default_hermes_root,
+    get_hermes_home,
+    hermes_home_key,
+    profile_name_for_home,
+)
 from hermes_yaml import YAMLError
-from terminal_backends.vercel_sandbox import RoutedCredentialsMissing, multiplexed_gateway_credentials
+from terminal_backends.vercel_sandbox import (
+    RoutedCredentialsMissing,
+    multiplexed_gateway_credentials,
+)
 
 _TOKEN_TUPLE_VARS = ("VERCEL_TOKEN", "VERCEL_PROJECT_ID", "VERCEL_TEAM_ID")
-_GATEWAY_NOTE = ("note: the multi-profile gateway serves this profile and ignores VERCEL_OIDC_TOKEN; it needs "
-                 "VERCEL_TOKEN, VERCEL_PROJECT_ID and VERCEL_TEAM_ID in this profile's .env or secret source "
-                 "(the default profile's may also come from the gateway's own environment)")
+_GATEWAY_NOTE = (
+    "note: the multi-profile gateway serves this profile and ignores VERCEL_OIDC_TOKEN; it needs "
+    "VERCEL_TOKEN, VERCEL_PROJECT_ID and VERCEL_TEAM_ID in this profile's .env or secret source "
+    "(the default profile's may also come from the gateway's own environment)"
+)
 
 
 @dataclass(frozen=True)
@@ -56,7 +66,8 @@ def _gateway_missing_token_vars() -> Optional[tuple[str, ...]]:
     else:
         key = hermes_home_key(home)
         served = default_gateway_multiplexes() and any(
-            hermes_home_key(root) == key for _name, root in profiles_to_serve(True))
+            hermes_home_key(root) == key for _name, root in profiles_to_serve(True)
+        )
     if not served:
         return None
     try:
@@ -69,7 +80,9 @@ def _gateway_missing_token_vars() -> Optional[tuple[str, ...]]:
 def _session_auth() -> VercelAuthStatus:
     """What a single-profile session's SDK resolution finds in this process's env."""
     present_token_vars = tuple(name for name in _TOKEN_TUPLE_VARS if os.getenv(name))
-    missing_token_vars = tuple(name for name in _TOKEN_TUPLE_VARS if not os.getenv(name))
+    missing_token_vars = tuple(
+        name for name in _TOKEN_TUPLE_VARS if not os.getenv(name)
+    )
 
     if os.getenv("VERCEL_OIDC_TOKEN"):
         details = [
@@ -79,13 +92,18 @@ def _session_auth() -> VercelAuthStatus:
         ]
         if present_token_vars:
             details.append(f"also present: {', '.join(present_token_vars)}")
-        return VercelAuthStatus(True, "OIDC token via VERCEL_OIDC_TOKEN", tuple(details))
+        return VercelAuthStatus(
+            True, "OIDC token via VERCEL_OIDC_TOKEN", tuple(details)
+        )
 
     if not missing_token_vars:
         return VercelAuthStatus(
             True,
             "access token + project/team via VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID",
-            ("mode: access token", "active env: VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID"),
+            (
+                "mode: access token",
+                "active env: VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID",
+            ),
         )
 
     if present_token_vars:
@@ -103,8 +121,10 @@ def _session_auth() -> VercelAuthStatus:
     return VercelAuthStatus(
         False,
         "not configured",
-        ("recommended: set VERCEL_TOKEN, VERCEL_PROJECT_ID, and VERCEL_TEAM_ID",
-         "development-only alternative: set VERCEL_OIDC_TOKEN"),
+        (
+            "recommended: set VERCEL_TOKEN, VERCEL_PROJECT_ID, and VERCEL_TEAM_ID",
+            "development-only alternative: set VERCEL_OIDC_TOKEN",
+        ),
     )
 
 
@@ -114,18 +134,39 @@ def describe_vercel_auth() -> VercelAuthStatus:
     session = _session_auth()
     try:
         gateway_missing = _gateway_missing_token_vars()
-    except (OSError, UnicodeError, YAMLError) as exc:  # a broken default config.yaml must not abort doctor/status
-        where = getattr(exc, "filename", None) or get_default_hermes_root() / "config.yaml"
+    except (
+        OSError,
+        UnicodeError,
+        YAMLError,
+    ) as exc:  # a broken default config.yaml must not abort doctor/status
+        where = (
+            getattr(exc, "filename", None) or get_default_hermes_root() / "config.yaml"
+        )
         reason = f"{where} cannot be read ({type(exc).__name__})"
-        return replace(session, gateway_unknown=reason, detail_lines=session.detail_lines + (
-            f"warning: cannot tell whether the multi-profile gateway serves this profile: {reason}",))
+        return replace(
+            session,
+            gateway_unknown=reason,
+            detail_lines=session.detail_lines
+            + (
+                f"warning: cannot tell whether the multi-profile gateway serves this profile: {reason}",
+            ),
+        )
     if gateway_missing is None:
         return session
     details = session.detail_lines + (_GATEWAY_NOTE,)
     if gateway_missing:
-        return VercelAuthStatus(False, f"the multi-profile gateway refuses it (missing {', '.join(gateway_missing)} "
-                                       "in this profile's .env or secret source)", details, gateway_refuses=True)
+        return VercelAuthStatus(
+            False,
+            f"the multi-profile gateway refuses it (missing {', '.join(gateway_missing)} "
+            "in this profile's .env or secret source)",
+            details,
+            gateway_refuses=True,
+        )
     if session.label.startswith("OIDC"):
-        return VercelAuthStatus(True, "OIDC token for CLI sessions; the multi-profile gateway uses "
-                                      "VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID", details)
+        return VercelAuthStatus(
+            True,
+            "OIDC token for CLI sessions; the multi-profile gateway uses "
+            "VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID",
+            details,
+        )
     return replace(session, detail_lines=details)

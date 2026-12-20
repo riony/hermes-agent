@@ -3,6 +3,7 @@
 Shared by ``hermes gateway attach`` (any local client) and Ink's ``ui-tui/scripts/gateway_bootstrap.py``.
 The ticket is a credential for the one process that dials: never log it, never put it in a repr.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -18,9 +19,19 @@ if TYPE_CHECKING:
 # otherwise resolve every later chat's, Desktop window's and cron job's board to this terminal's
 # launch-time board instead of the profile's `kanban/current`.
 CLIENT_LAUNCH_ENV = (
-    "HERMES_MODEL", "HERMES_INFERENCE_MODEL", "HERMES_TUI_PROVIDER", "HERMES_INFERENCE_PROVIDER",
-    "HERMES_TUI_TOOLSETS", "HERMES_TUI_SKILLS", "HERMES_CWD", "TERMINAL_CWD", "HERMES_YOLO",
-    "HERMES_ACCEPT_HOOKS", "HERMES_TUI_CHECKPOINTS", "HERMES_TUI_PASS_SESSION_ID", "HERMES_KANBAN_BOARD",
+    "HERMES_MODEL",
+    "HERMES_INFERENCE_MODEL",
+    "HERMES_TUI_PROVIDER",
+    "HERMES_INFERENCE_PROVIDER",
+    "HERMES_TUI_TOOLSETS",
+    "HERMES_TUI_SKILLS",
+    "HERMES_CWD",
+    "TERMINAL_CWD",
+    "HERMES_YOLO",
+    "HERMES_ACCEPT_HOOKS",
+    "HERMES_TUI_CHECKPOINTS",
+    "HERMES_TUI_PASS_SESSION_ID",
+    "HERMES_KANBAN_BOARD",
     "HERMES_TUI_CLIENT_ENV",
 )
 # A plain attach only asks the control socket; it never waits for a start.
@@ -34,7 +45,8 @@ SERVICE_SESSION_START_WARNING = (
     "warning: this is an elevated Windows session-0 login (e.g. an administrator OpenSSH login); unless a "
     "registered Hermes Scheduled Task starts it, a gateway started here refuses the user's normal Hermes windows "
     "(gateway_other_session). Start Hermes from a normal (non-administrator) window on this machine's desktop, "
-    "then attach without --start")
+    "then attach without --start"
+)
 
 
 def windows_service_session() -> bool:
@@ -45,6 +57,7 @@ def windows_service_session() -> bool:
     False off Windows and whenever either fact cannot be read."""
     from hermes_dir_acl import process_is_elevated
     from hermes_platform.host import windows_session_id
+
     try:
         return windows_session_id() == 0 and process_is_elevated()
     except (AttributeError, OSError, TypeError, ValueError):
@@ -71,6 +84,7 @@ class TicketUnavailable(RuntimeError):
 @dataclass(frozen=True)
 class GatewayAttach:
     """``receipt`` is the discovery/ensure verdict; ``ticket`` is set only when it was attachable."""
+
     receipt: GatewayDiscovery
     ticket: str | None = field(default=None, repr=False)
 
@@ -89,7 +103,9 @@ def failure_message(receipt: GatewayDiscovery) -> str:
     return "\n".join([head, *(f"gateway {receipt.state}: {line}" for line in lines)])
 
 
-def attach_gateway(home: str | Path, *, start: bool, recover: bool = False, timeout: float) -> GatewayAttach:
+def attach_gateway(
+    home: str | Path, *, start: bool, recover: bool = False, timeout: float
+) -> GatewayAttach:
     """Attach a local client to the owner serving ``home`` (the caller's profile home).
 
     ``start`` ensures the owner (a client's first launch); otherwise this only discovers it, except
@@ -99,16 +115,28 @@ def attach_gateway(home: str | Path, *, start: bool, recover: bool = False, time
     discovery waits at most ``DISCOVER_TIMEOUT`` of it. A daemon this starts ends itself once idle.
     A failed mint (control socket I/O, a refused or changed grant) raises ``TicketUnavailable``.
     """
-    from hermes_cli.gateway_runtime import (attachable, discover_gateway_endpoint, ensure_gateway_runtime,
-                                           gateway_profile_home, run_elsewhere_verdict)
+    from hermes_cli.gateway_runtime import (
+        attachable,
+        discover_gateway_endpoint,
+        ensure_gateway_runtime,
+        gateway_profile_home,
+        run_elsewhere_verdict,
+    )
     from hermes_cli.gateway_lock_repair import lock_decision
 
-    if (refused := run_elsewhere_verdict(home)) is not None:  # as given: resolving may lead out of the root
+    if (
+        refused := run_elsewhere_verdict(home)
+    ) is not None:  # as given: resolving may lead out of the root
         return GatewayAttach(refused)
-    with lock_decision(home):  # decided for the home asked about, kept for its resolved owner
+    with lock_decision(
+        home
+    ):  # decided for the home asked about, kept for its resolved owner
         home = gateway_profile_home(home)
-        receipt = (ensure_gateway_runtime(home, timeout=timeout, idle_exit=True) if start
-                   else discover_gateway_endpoint(home, timeout=min(timeout, DISCOVER_TIMEOUT)))
+        receipt = (
+            ensure_gateway_runtime(home, timeout=timeout, idle_exit=True)
+            if start
+            else discover_gateway_endpoint(home, timeout=min(timeout, DISCOVER_TIMEOUT))
+        )
         if not start and recover and not attachable(receipt):
             receipt = ensure_gateway_runtime(home, timeout=timeout, idle_exit=True)
     if not attachable(receipt):
@@ -116,7 +144,13 @@ def attach_gateway(home: str | Path, *, start: bool, recover: bool = False, time
     return GatewayAttach(receipt, mint_ticket(home, receipt.endpoint))
 
 
-def mint_ticket(home: str | Path, endpoint, *, purpose: str = "interactive", scope: str | None = None) -> str:
+def mint_ticket(
+    home: str | Path,
+    endpoint,
+    *,
+    purpose: str = "interactive",
+    scope: str | None = None,
+) -> str:
     """One single-use ``purpose`` ticket from the owner at ``endpoint`` (an attachable discovery's).
     ``scope="host"`` (interactive only) asks for the grant Desktop's local socket gets: every
     profile the gateway serves. A failed mint (control socket I/O, a refused or changed grant)
@@ -127,8 +161,12 @@ def mint_ticket(home: str | Path, endpoint, *, purpose: str = "interactive", sco
     try:
         # A profile served by the default multiplexer has no socket of its own; the host mints its ticket.
         # An attach asks exactly as it always has (no ``purpose`` argument: the owner's default).
-        return _session_ticket(Path(home), endpoint, **({} if purpose == "interactive" else {"purpose": purpose}),
-                               **({"scope": scope} if scope else {}))
+        return _session_ticket(
+            Path(home),
+            endpoint,
+            **({} if purpose == "interactive" else {"purpose": purpose}),
+            **({"scope": scope} if scope else {}),
+        )
     except DiscoveryError as exc:
         raise TicketUnavailable(exc.reason, exc.bounded_detail(500)) from exc
     except (OSError, ValueError) as exc:

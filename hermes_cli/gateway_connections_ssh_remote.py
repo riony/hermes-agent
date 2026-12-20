@@ -23,7 +23,11 @@ from datetime import UTC, datetime
 from typing import Any, Callable
 
 from hermes_cli.gateway_connections_ssh_programs import REMOTE_MARKER_GATE_PY
-from hermes_cli.gateway_connections_ssh_transport import SshConnection, SshReachError, with_remote_timeout
+from hermes_cli.gateway_connections_ssh_transport import (
+    SshConnection,
+    SshReachError,
+    with_remote_timeout,
+)
 
 LOCKFILE_SCHEMA_VERSION = 2
 # Bumped when the client<->serve reuse contract changes so an old serve is never reattached.
@@ -152,9 +156,11 @@ def probe_remote_platform(ssh: SshConnection) -> tuple[str, str]:
     os_name = out[0].strip() if out else ""
     arch = out[1].strip() if len(out) > 1 else ""
     if os_name not in SUPPORTED_REMOTE_OS:
-        raise _err("unsupported-platform",
-                   f'Unsupported remote platform "{os_name or "unknown"}". Gateway SSH connections support '
-                   "Linux and macOS remote hosts.")
+        raise _err(
+            "unsupported-platform",
+            f'Unsupported remote platform "{os_name or "unknown"}". Gateway SSH connections support '
+            "Linux and macOS remote hosts.",
+        )
     return os_name, arch
 
 
@@ -162,22 +168,34 @@ def probe_remote_hermes_home(ssh: SshConnection) -> str:
     try:
         out = ssh.exec('echo "${HERMES_HOME:-$HOME/.hermes}"').strip().split("\n")[-1]
     except SshReachError as exc:
-        raise _err("transient-transport-error", "Could not resolve the remote Hermes home.") from exc
+        raise _err(
+            "transient-transport-error", "Could not resolve the remote Hermes home."
+        ) from exc
     return out or "~/.hermes"
 
 
-def assert_remote_install_update_clear(ssh: SshConnection, hermes_home: str, hermes_path: str = "") -> None:
+def assert_remote_install_update_clear(
+    ssh: SshConnection, hermes_home: str, hermes_path: str = ""
+) -> None:
     """Refuse reuse/spawn while the remote install is being mutated (fail closed on any doubt).
 
     The gate travels on stdin (``python3 -``), not argv: over a mux socket a large argv can leave
     no buffer room for ssh's SCM_RIGHTS descriptor pass (EMSGSIZE on macOS's 8 KB buffers)."""
-    marker = expand_remote_path(f"{remote_install_root(hermes_home)}/.hermes-update-in-progress")
+    marker = expand_remote_path(
+        f"{remote_install_root(hermes_home)}/.hermes-update-in-progress"
+    )
     hermes = f" '' {expand_remote_path(hermes_path)}" if hermes_path else ""
     try:
-        lines = ssh.exec(f"python3 - {marker}{hermes}", stdin_data=REMOTE_MARKER_GATE_PY).strip().splitlines()
+        lines = (
+            ssh.exec(f"python3 - {marker}{hermes}", stdin_data=REMOTE_MARKER_GATE_PY)
+            .strip()
+            .splitlines()
+        )
     except SshReachError as exc:
-        raise _err("update-in-progress",
-                   "Could not prove that the remote Hermes install is clear for SSH startup.") from exc
+        raise _err(
+            "update-in-progress",
+            "Could not prove that the remote Hermes install is clear for SSH startup.",
+        ) from exc
     observation = lines[-1] if lines else ""
     if observation == "CLEAR":
         return
@@ -194,7 +212,12 @@ def assert_remote_install_update_clear(ssh: SshConnection, hermes_home: str, her
 def _is_executable(ssh: SshConnection, candidate: str) -> bool:
     try:
         validate_remote_path(candidate)
-        return ssh.exec(f"[ -x {expand_remote_path(candidate)} ] && echo OK || true").strip() == "OK"
+        return (
+            ssh.exec(
+                f"[ -x {expand_remote_path(candidate)} ] && echo OK || true"
+            ).strip()
+            == "OK"
+        )
     except SshReachError:
         return False
 
@@ -204,10 +227,12 @@ def locate_hermes(ssh: SshConnection, remote_hermes_path: str) -> str:
     if remote_hermes_path:
         if _is_executable(ssh, remote_hermes_path):
             return remote_hermes_path
-        raise _err("hermes-not-found",
-                   f'The Hermes path set for this connection is not an executable on the remote host: '
-                   f'"{remote_hermes_path}". It must be the full path to the remote `hermes` binary, or blank '
-                   "to auto-detect.")
+        raise _err(
+            "hermes-not-found",
+            f"The Hermes path set for this connection is not an executable on the remote host: "
+            f'"{remote_hermes_path}". It must be the full path to the remote `hermes` binary, or blank '
+            "to auto-detect.",
+        )
     candidates: list[str] = []
     try:
         found = ssh.exec(f"bash -lc {shq('command -v hermes')}").strip()
@@ -216,18 +241,26 @@ def locate_hermes(ssh: SshConnection, remote_hermes_path: str) -> str:
     except SshReachError:
         pass
     # The installer's command locations (scripts/install.sh): per-user, root/FHS, legacy venv.
-    candidates += ["~/.local/bin/hermes", "/usr/local/bin/hermes", "~/.hermes/hermes-agent/venv/bin/hermes"]
+    candidates += [
+        "~/.local/bin/hermes",
+        "/usr/local/bin/hermes",
+        "~/.hermes/hermes-agent/venv/bin/hermes",
+    ]
     for candidate in candidates:
         if candidate and _is_executable(ssh, candidate):
             return candidate
-    raise _err("hermes-not-found",
-               "Hermes is not installed on the remote host (no `hermes` executable found). Install it there, "
-               "or set the Hermes path explicitly on the connection.")
+    raise _err(
+        "hermes-not-found",
+        "Hermes is not installed on the remote host (no `hermes` executable found). Install it there, "
+        "or set the Hermes path explicitly on the connection.",
+    )
 
 
 def probe_hermes_version(ssh: SshConnection, hermes_path: str) -> str:
     try:
-        out = ssh.exec(with_remote_timeout(f"{expand_remote_path(hermes_path)} --version 2>&1")).strip()
+        out = ssh.exec(
+            with_remote_timeout(f"{expand_remote_path(hermes_path)} --version 2>&1")
+        ).strip()
     except SshReachError:
         return ""
     return out.split("\n")[0].strip()
@@ -239,7 +272,8 @@ def remote_supports_ssh_ownership(ssh: SshConnection, hermes_path: str) -> bool:
     out = ssh.exec(
         f'help="$( {with_remote_timeout(f"{hermes} serve --help 2>&1")} )"; '
         "printf '%s' \"$help\" | grep -q ssh-session-token-file && "
-        "printf '%s' \"$help\" | grep -q ssh-owner-nonce && echo YES || echo NO")
+        "printf '%s' \"$help\" | grep -q ssh-owner-nonce && echo YES || echo NO"
+    )
     return out.strip().endswith("YES")
 
 
@@ -275,7 +309,10 @@ def parse_lockfile(text: str, ownership_id: str) -> dict | LockfileSkew | None:
         return LockfileSkew("unparseable-json")
     if not isinstance(parsed, dict):
         return LockfileSkew("non-object")
-    if parsed.get("schemaVersion") != LOCKFILE_SCHEMA_VERSION or type(parsed.get("schemaVersion")) is not int:
+    if (
+        parsed.get("schemaVersion") != LOCKFILE_SCHEMA_VERSION
+        or type(parsed.get("schemaVersion")) is not int
+    ):
         return LockfileSkew(f"schema-version {json.dumps(parsed.get('schemaVersion'))}")
     if not _valid_int(parsed.get("pid"), 1, 4194304):
         return LockfileSkew("malformed-pid")
@@ -283,7 +320,11 @@ def parse_lockfile(text: str, ownership_id: str) -> dict | LockfileSkew | None:
     if not _valid_int(parsed.get("port"), 0, 65535):
         return LockfileSkew("malformed-port")
     nonce = parsed.get("spawnNonce")
-    if parsed.get("ownershipId") != ownership_id or not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{16}", nonce):
+    if (
+        parsed.get("ownershipId") != ownership_id
+        or not isinstance(nonce, str)
+        or not re.fullmatch(r"[0-9a-f]{16}", nonce)
+    ):
         return LockfileSkew("ownership-mismatch")
     fp = parsed.get("tokenFingerprint")
     if not isinstance(fp, str) or not re.fullmatch(r"[0-9a-f]{32}", fp):
@@ -307,7 +348,10 @@ def read_lockfile(ssh: SshConnection, ownership_id: str) -> dict | LockfileSkew 
     try:
         raw = ssh.exec(f"if [ ! -e {lpath} ]; then exit 0; fi; cat {lpath}")
     except SshReachError as exc:
-        raise _err("transient-transport-error", "Could not read the SSH backend ownership record.") from exc
+        raise _err(
+            "transient-transport-error",
+            "Could not read the SSH backend ownership record.",
+        ) from exc
     return parse_lockfile(raw, ownership_id)
 
 
@@ -319,9 +363,11 @@ def write_lockfile(ssh: SshConnection, ownership_id: str, lock: dict) -> None:
     directory = ownership_directory(ownership_id)
     temporary = f"{directory}/.{secrets.token_hex(8)}.lock.tmp"
     payload = _lock_json({**lock, "schemaVersion": LOCKFILE_SCHEMA_VERSION})
-    ssh.exec(f"umask 077 && mkdir -p {expand_remote_path(directory)} && "
-             f"printf '%s' {shq(payload)} > {expand_remote_path(temporary)} && "
-             f"mv -f {expand_remote_path(temporary)} {expand_remote_path(lockfile_path(ownership_id))}")
+    ssh.exec(
+        f"umask 077 && mkdir -p {expand_remote_path(directory)} && "
+        f"printf '%s' {shq(payload)} > {expand_remote_path(temporary)} && "
+        f"mv -f {expand_remote_path(temporary)} {expand_remote_path(lockfile_path(ownership_id))}"
+    )
 
 
 def remove_lockfile(ssh: SshConnection, ownership_id: str) -> None:
@@ -336,7 +382,9 @@ def remove_lockfile(ssh: SshConnection, ownership_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def exec_probe_verdict(ssh: SshConnection, command: str, sentinels: tuple[str, ...], failure: str) -> str:
+def exec_probe_verdict(
+    ssh: SshConnection, command: str, sentinels: tuple[str, ...], failure: str
+) -> str:
     """An exec that answers with neither sentinel (a channel dying mid-teardown) is indeterminate,
     not the negative verdict: retry briefly, then fail closed so callers keep the record."""
     for attempt in range(PROBE_VERDICT_ATTEMPTS):
@@ -354,8 +402,15 @@ def exec_probe_verdict(ssh: SshConnection, command: str, sentinels: tuple[str, .
 def remote_pid_alive(ssh: SshConnection, pid: object) -> bool:
     if type(pid) is not int or pid <= 0:
         return False
-    return exec_probe_verdict(ssh, f"kill -0 {pid} 2>/dev/null && echo ALIVE || echo DEAD",
-                              ("ALIVE", "DEAD"), "Could not verify the SSH backend process.") == "ALIVE"
+    return (
+        exec_probe_verdict(
+            ssh,
+            f"kill -0 {pid} 2>/dev/null && echo ALIVE || echo DEAD",
+            ("ALIVE", "DEAD"),
+            "Could not verify the SSH backend process.",
+        )
+        == "ALIVE"
+    )
 
 
 _CREATION_TIME_PY = """import subprocess,sys
@@ -447,36 +502,61 @@ def pid_is_our_serve(ssh: SshConnection, lock: dict, ownership_id: str) -> bool:
 
     A profile literally named ``serve`` puts its value before the subcommand, so the ``serve``
     index/count skip the ``--profile`` value token."""
-    pid, nonce, hermes_path = lock.get("pid"), str(lock.get("spawnNonce") or ""), lock.get("hermesPath") or ""
+    pid, nonce, hermes_path = (
+        lock.get("pid"),
+        str(lock.get("spawnNonce") or ""),
+        lock.get("hermesPath") or "",
+    )
     if not pid or not re.fullmatch(r"[0-9a-f]{16}", nonce) or not hermes_path:
         return False
     # Values enter the Python source as Python literals; shell quoting wraps only the whole script.
     script = _OWNED_PY.format(
-        pid=int(pid), hermes_path=repr(str(hermes_path)), hermes_home=repr(str(lock.get("hermesHome") or "")),
-        token_path=repr(spawn_token_path(ownership_id, nonce)), profile=repr(str(lock.get("profile") or "")),
-        nonce=repr(nonce))
-    return exec_probe_verdict(ssh, f"python3 -c {shq(script)}", ("OWNED", "FOREIGN"),
-                              "Could not verify SSH backend process ownership.") == "OWNED"
+        pid=int(pid),
+        hermes_path=repr(str(hermes_path)),
+        hermes_home=repr(str(lock.get("hermesHome") or "")),
+        token_path=repr(spawn_token_path(ownership_id, nonce)),
+        profile=repr(str(lock.get("profile") or "")),
+        nonce=repr(nonce),
+    )
+    return (
+        exec_probe_verdict(
+            ssh,
+            f"python3 -c {shq(script)}",
+            ("OWNED", "FOREIGN"),
+            "Could not verify SSH backend process ownership.",
+        )
+        == "OWNED"
+    )
 
 
 def _terminate(ssh: SshConnection, pid: int) -> None:
     try:
-        ssh.exec(f"kill {pid} && i=0; while kill -0 {pid} 2>/dev/null; do "
-                 'i=$((i+1)); [ "$i" -ge 50 ] && exit 1; sleep 0.1; done')
+        ssh.exec(
+            f"kill {pid} && i=0; while kill -0 {pid} 2>/dev/null; do "
+            'i=$((i+1)); [ "$i" -ge 50 ] && exit 1; sleep 0.1; done'
+        )
         return
     except SshReachError:
         pass
     # A serve mid-turn can ride out SIGTERM past the graceful wait; giving up would reparent it to
     # pid 1 (a leak). Escalate and require a confirmed exit before the record counts as reclaimed.
     try:
-        ssh.exec(f"kill -9 {pid} 2>/dev/null; i=0; while kill -0 {pid} 2>/dev/null; do "
-                 'i=$((i+1)); [ "$i" -ge 20 ] && exit 1; sleep 0.1; done')
+        ssh.exec(
+            f"kill -9 {pid} 2>/dev/null; i=0; while kill -0 {pid} 2>/dev/null; do "
+            'i=$((i+1)); [ "$i" -ge 20 ] && exit 1; sleep 0.1; done'
+        )
     except SshReachError as exc:
-        raise _err("transient-transport-error", "Could not terminate the stale SSH backend.") from exc
+        raise _err(
+            "transient-transport-error", "Could not terminate the stale SSH backend."
+        ) from exc
 
 
-def cleanup_stale(ssh: SshConnection, ownership_id: str, lock: dict | LockfileSkew | None,
-                  pid_alive: bool = True) -> None:
+def cleanup_stale(
+    ssh: SshConnection,
+    ownership_id: str,
+    lock: dict | LockfileSkew | None,
+    pid_alive: bool = True,
+) -> None:
     """Kill the stale serve ONLY if provably ours, then drop its log and the lockfile."""
     if isinstance(lock, LockfileSkew):
         return
@@ -529,17 +609,25 @@ def _spawn_payload_prefix(plan: SpawnPlan) -> tuple[str, str, str]:
     pinned = backend_profile_arg(plan.profile)
     profile_args = f"--profile {shq(pinned)} " if pinned else ""
     log_path = expand_remote_path(plan.log_path)
-    sub = (f"serve --isolated --host 127.0.0.1 --port 0 --ssh-session-token-file "
-           f"{expand_remote_path(plan.token_file_path)} --ssh-owner-nonce {validate_spawn_nonce(plan.spawn_nonce)}")
+    sub = (
+        f"serve --isolated --host 127.0.0.1 --port 0 --ssh-session-token-file "
+        f"{expand_remote_path(plan.token_file_path)} --ssh-owner-nonce {validate_spawn_nonce(plan.spawn_nonce)}"
+    )
     # A value the remote login shell exports is cleared first; gateway connections never hand a
     # dev renderer origin on (Desktop's HERMES_DESKTOP_DEV_SERVER is always empty here).
-    dash = (f"ulimit -n {REMOTE_NOFILE_SOFT_LIMIT} 2>/dev/null || true; unset HERMES_DESKTOP_DEV_SERVER; "
-            f"exec env HERMES_DESKTOP=1 {hermes} {profile_args}{sub}")
-    detached_shell = f'eval "exec $1>&-"; {dash} </dev/null >> {log_path} 2>&1 & echo $!'
+    dash = (
+        f"ulimit -n {REMOTE_NOFILE_SOFT_LIMIT} 2>/dev/null || true; unset HERMES_DESKTOP_DEV_SERVER; "
+        f"exec env HERMES_DESKTOP=1 {hermes} {profile_args}{sub}"
+    )
+    detached_shell = (
+        f'eval "exec $1>&-"; {dash} </dev/null >> {log_path} 2>&1 & echo $!'
+    )
     # setsid (Linux) starts a new session; macOS has no setsid, so nohup. The inner shell
     # backgrounds Hermes and reports ITS pid, which is what the lock publishes.
-    detached_spawn = (f'child=$("$(command -v setsid || echo nohup)" sh -c {shq(detached_shell)} '
-                      'hermes-update-child "$1")')
+    detached_spawn = (
+        f'child=$("$(command -v setsid || echo nohup)" sh -c {shq(detached_shell)} '
+        'hermes-update-child "$1")'
+    )
     return hermes, log_path, detached_spawn
 
 
@@ -550,15 +638,22 @@ def build_spawn_command(plan: SpawnPlan) -> str:
     lock, so the child is reaped (exit 75). The reservation is an atomic mkdir reclaimed only when
     its owning remote shell is dead. Plain sh (dash): no ``${var//pat/rep}``."""
     hermes, log_path, detached_spawn = _spawn_payload_prefix(plan)
-    marker = expand_remote_path(f"{remote_install_root(plan.hermes_home or '~/.hermes')}/.hermes-update-in-progress")
+    marker = expand_remote_path(
+        f"{remote_install_root(plan.hermes_home or '~/.hermes')}/.hermes-update-in-progress"
+    )
     marker_absent = f"[ ! -e {marker} ]"
     reap = 'kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true;'
     reservation = expand_remote_path(connect_reservation_path(plan.ownership_id))
     lock_path = expand_remote_path(lockfile_path(plan.ownership_id))
     token_path = expand_remote_path(plan.token_file_path)
-    metadata = _lock_json({"schemaVersion": LOCKFILE_SCHEMA_VERSION,
-                           **plan.lock_metadata, "profile": backend_profile_arg(plan.profile) or "",
-                           "pid": "__PID__"})
+    metadata = _lock_json(
+        {
+            "schemaVersion": LOCKFILE_SCHEMA_VERSION,
+            **plan.lock_metadata,
+            "profile": backend_profile_arg(plan.profile) or "",
+            "pid": "__PID__",
+        }
+    )
     nonce = validate_spawn_nonce(plan.spawn_nonce)
     payload = (
         f'(umask 077 && mkdir -p "$(dirname {reservation})"); '
@@ -566,22 +661,22 @@ def build_spawn_command(plan: SpawnPlan) -> str:
         f"reservation_nonce={shq(nonce)}; "
         'i=0; while ! mkdir "$reservation" 2>/dev/null; do '
         'owner_data=$(cat "$owner_file" 2>/dev/null || true); owner_pid=${owner_data%%:*}; '
-        "case \"$owner_pid\" in ''|*[!0-9]*) ;; *) kill -0 \"$owner_pid\" 2>/dev/null || "
+        'case "$owner_pid" in \'\'|*[!0-9]*) ;; *) kill -0 "$owner_pid" 2>/dev/null || '
         '{ rm -rf "$reservation"; continue; };; esac; '
         'i=$((i+1)); [ "$i" -ge 600 ] && exit 75; sleep 0.05; done; '
-        "printf '%s:%s' \"$$\" \"$reservation_nonce\" > \"$owner_file\"; "
+        'printf \'%s:%s\' "$$" "$reservation_nonce" > "$owner_file"; '
         "trap 'rm -rf \"$reservation\"' EXIT; "
         'if [ -f "$lock" ]; then '
-        "existing_pid=$(sed -n 's/.*\"pid\":\\([0-9][0-9]*\\).*/\\1/p' \"$lock\" | head -n 1); "
-        "case \"$existing_pid\" in ''|*[!0-9]*) rm -f \"$lock\";; *) "
+        'existing_pid=$(sed -n \'s/.*"pid":\\([0-9][0-9]*\\).*/\\1/p\' "$lock" | head -n 1); '
+        'case "$existing_pid" in \'\'|*[!0-9]*) rm -f "$lock";; *) '
         f'if kill -0 "$existing_pid" 2>/dev/null; then rm -f {token_path}; printf EXISTING; exit 0; fi; '
         'rm -f "$lock";; esac; fi; '
         f'mkdir -p "$(dirname {log_path})" && '
         f"{detached_spawn}; "
         f"{marker_absent} || {{ {reap} exit 75; }}; "
-        f"lock_json=$(printf '%s' {shq(metadata)} | sed \"s/\\\"pid\\\":\\\"__PID__\\\"/\\\"pid\\\":${{child}}/\"); "
+        f'lock_json=$(printf \'%s\' {shq(metadata)} | sed "s/\\"pid\\":\\"__PID__\\"/\\"pid\\":${{child}}/"); '
         f'temporary_lock="${{lock}}.{nonce}.tmp"; '
-        f"printf '%s' \"$lock_json\" > \"$temporary_lock\" && mv -f \"$temporary_lock\" \"$lock\" || {{ {reap} exit 76; }}; "
+        f'printf \'%s\' "$lock_json" > "$temporary_lock" && mv -f "$temporary_lock" "$lock" || {{ {reap} exit 76; }}; '
         'echo "$child"'
     )
     return with_remote_update_mutex(payload, marker, hermes)
@@ -633,23 +728,51 @@ class Spawned:
     token_file_path: str = ""
 
 
-def spawn_remote_serve(ssh: SshConnection, *, hermes_path: str, profile: str, token: str, ownership_id: str,
-                       hermes_home: str, assert_install_clear: Callable[[], None]) -> Spawned:
+def spawn_remote_serve(
+    ssh: SshConnection,
+    *,
+    hermes_path: str,
+    profile: str,
+    token: str,
+    ownership_id: str,
+    hermes_home: str,
+    assert_install_clear: Callable[[], None],
+) -> Spawned:
     if not remote_supports_ssh_ownership(ssh, hermes_path):
-        raise _err("update-required", "The remote Hermes install does not support --ssh-session-token-file and "
-                                      "--ssh-owner-nonce. Update Hermes on the remote host.")
+        raise _err(
+            "update-required",
+            "The remote Hermes install does not support --ssh-session-token-file and "
+            "--ssh-owner-nonce. Update Hermes on the remote host.",
+        )
     nonce = secrets.token_hex(8)
     plan = SpawnPlan(
-        hermes_path=hermes_path, profile=profile, spawn_nonce=nonce, ownership_id=ownership_id,
-        token_file_path=spawn_token_path(ownership_id, nonce), log_path=spawn_log_path(ownership_id, nonce),
+        hermes_path=hermes_path,
+        profile=profile,
+        spawn_nonce=nonce,
+        ownership_id=ownership_id,
+        token_file_path=spawn_token_path(ownership_id, nonce),
+        log_path=spawn_log_path(ownership_id, nonce),
         hermes_home=hermes_home,
-        lock_metadata={"ownershipId": ownership_id, "spawnNonce": nonce, "port": 0, "profile": profile,
-                       "hermesPath": hermes_path, "hermesHome": hermes_home,
-                       "logPath": spawn_log_path(ownership_id, nonce), "tokenFingerprint": fingerprint_token(token),
-                       "protocolVersion": PROTOCOL_VERSION, "devServer": "", "startedAt": _now_iso()})
+        lock_metadata={
+            "ownershipId": ownership_id,
+            "spawnNonce": nonce,
+            "port": 0,
+            "profile": profile,
+            "hermesPath": hermes_path,
+            "hermesHome": hermes_home,
+            "logPath": spawn_log_path(ownership_id, nonce),
+            "tokenFingerprint": fingerprint_token(token),
+            "protocolVersion": PROTOCOL_VERSION,
+            "devServer": "",
+            "startedAt": _now_iso(),
+        },
+    )
     try:
         # The token travels on stdin, never argv.
-        ssh.exec(f"python3 -c {shq(_TOKEN_UPLOAD_PY.format(path=repr(plan.token_file_path)))}", stdin_data=token)
+        ssh.exec(
+            f"python3 -c {shq(_TOKEN_UPLOAD_PY.format(path=repr(plan.token_file_path)))}",
+            stdin_data=token,
+        )
         # Close the marker race after the token write and immediately before process creation.
         assert_install_clear()
         out = ssh.exec(build_spawn_command(plan))
@@ -661,7 +784,10 @@ def spawn_remote_serve(ssh: SshConnection, *, hermes_path: str, profile: str, to
         return Spawned(existing=True)
     if not lines or not lines[-1].isdigit() or int(lines[-1]) <= 0:
         _remove_remote(ssh, plan.token_file_path)
-        raise _err("spawn-failed", "Failed to launch the remote Hermes serve (no pid returned).")
+        raise _err(
+            "spawn-failed",
+            "Failed to launch the remote Hermes serve (no pid returned).",
+        )
     return Spawned(False, int(lines[-1]), nonce, plan.log_path, plan.token_file_path)
 
 
@@ -670,18 +796,29 @@ def _now_iso() -> str:
 
 
 def remote_profile_missing_error(output: str) -> SshReachError | None:
-    match = re.search(r"""Error: Profile ['"]([^'"]+)['"] does not exist\.?(?: Create it with: ([^\n]+))?""",
-                      str(output or ""), re.IGNORECASE)
+    match = re.search(
+        r"""Error: Profile ['"]([^'"]+)['"] does not exist\.?(?: Create it with: ([^\n]+))?""",
+        str(output or ""),
+        re.IGNORECASE,
+    )
     if not match:
         return None
     create = (match.group(2) or "").strip()
     hint = f" or create it with: {create}" if create else "."
-    return _err("spawn-failed", f"The remote Hermes profile '{match.group(1)}' does not exist. "
-                                f"Select an existing remote profile{hint}")
+    return _err(
+        "spawn-failed",
+        f"The remote Hermes profile '{match.group(1)}' does not exist. "
+        f"Select an existing remote profile{hint}",
+    )
 
 
-def scrape_ready_port(ssh: SshConnection, log_path: str, *, timeout_s: float = DEFAULT_READY_TIMEOUT_S,
-                      is_alive: Callable[[], bool] | None = None) -> int:
+def scrape_ready_port(
+    ssh: SshConnection,
+    log_path: str,
+    *,
+    timeout_s: float = DEFAULT_READY_TIMEOUT_S,
+    is_alive: Callable[[], bool] | None = None,
+) -> int:
     deadline = time.monotonic() + timeout_s
     remote_log = expand_remote_path(log_path)
     while time.monotonic() < deadline:
@@ -691,12 +828,16 @@ def scrape_ready_port(ssh: SshConnection, log_path: str, *, timeout_s: float = D
             tail = ""
         if is_alive is not None and not is_alive():
             raise remote_profile_missing_error(tail) or _err(
-                "spawn-failed", "Remote Hermes serve exited before announcing its port.")
+                "spawn-failed", "Remote Hermes serve exited before announcing its port."
+            )
         match = READY_RE.search(tail)
         if match:
             return int(match.group(1))
         time.sleep(READY_POLL_INTERVAL_S)
-    raise _err("ready-timeout", f"Timed out waiting for the remote Hermes serve to announce its port ({timeout_s:.0f}s).")
+    raise _err(
+        "ready-timeout",
+        f"Timed out waiting for the remote Hermes serve to announce its port ({timeout_s:.0f}s).",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -705,20 +846,38 @@ def scrape_ready_port(ssh: SshConnection, log_path: str, *, timeout_s: float = D
 
 
 def classify_ssh_reuse_proof(proof: Any, spawn_nonce: str) -> str:
-    ok = (isinstance(proof, dict) and proof.get("ok") is True and proof.get("sshOwnerNonce") == spawn_nonce
-          and proof.get("protocolVersion") == PROTOCOL_VERSION and proof.get("runtimeIntact") is not False)
+    ok = (
+        isinstance(proof, dict)
+        and proof.get("ok") is True
+        and proof.get("sshOwnerNonce") == spawn_nonce
+        and proof.get("protocolVersion") == PROTOCOL_VERSION
+        and proof.get("runtimeIntact") is not False
+    )
     return "authenticated-ok" if ok else "authenticated-stale"
 
 
-def lock_serves_connect(lock: dict, *, profile: str, reuse_token: str, hermes_path: str, hermes_home: str) -> bool:
-    return (lock["port"] > 0 and lock["profile"] == profile and bool(reuse_token)
-            and lock["tokenFingerprint"] == fingerprint_token(reuse_token)
-            and lock["hermesPath"] == hermes_path and lock["hermesHome"] == hermes_home
-            and (lock.get("devServer") or "") == "")
+def lock_serves_connect(
+    lock: dict, *, profile: str, reuse_token: str, hermes_path: str, hermes_home: str
+) -> bool:
+    return (
+        lock["port"] > 0
+        and lock["profile"] == profile
+        and bool(reuse_token)
+        and lock["tokenFingerprint"] == fingerprint_token(reuse_token)
+        and lock["hermesPath"] == hermes_path
+        and lock["hermesHome"] == hermes_home
+        and (lock.get("devServer") or "") == ""
+    )
 
 
 def is_forward_bind_collision(error: BaseException) -> bool:
-    return bool(re.search(r"address already in use|cannot listen to port|bind.*failed", str(error), re.IGNORECASE))
+    return bool(
+        re.search(
+            r"address already in use|cannot listen to port|bind.*failed",
+            str(error),
+            re.IGNORECASE,
+        )
+    )
 
 
 @dataclass
@@ -752,7 +911,9 @@ class Connected:
     platform: tuple[str, str]
 
 
-def open_forward(ssh: SshConnection, pick: Callable[[], int], remote_port: int, attempts: int = 3) -> int:
+def open_forward(
+    ssh: SshConnection, pick: Callable[[], int], remote_port: int, attempts: int = 3
+) -> int:
     for attempt in range(attempts):
         local_port = pick()
         try:
@@ -764,7 +925,9 @@ def open_forward(ssh: SshConnection, pick: Callable[[], int], remote_port: int, 
     raise AssertionError("unreachable")
 
 
-def wait_for_remote_spawn_completion(ssh: SshConnection, ownership_id: str, timeout_s: float) -> bool:
+def wait_for_remote_spawn_completion(
+    ssh: SshConnection, ownership_id: str, timeout_s: float
+) -> bool:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         lock = read_lockfile(ssh, ownership_id)
@@ -773,7 +936,10 @@ def wait_for_remote_spawn_completion(ssh: SshConnection, ownership_id: str, time
         if lock["port"] > 0:
             return True
         time.sleep(READY_POLL_INTERVAL_S)
-    raise _err("spawn-failed", "Timed out waiting for a concurrent SSH connection to publish its backend.")
+    raise _err(
+        "spawn-failed",
+        "Timed out waiting for a concurrent SSH connection to publish its backend.",
+    )
 
 
 @dataclass(frozen=True)
@@ -787,10 +953,12 @@ class _Remote:
 
 def _skew_error(ownership_id: str, skew: LockfileSkew) -> SshReachError:
     path = lockfile_path(ownership_id)
-    return _err("remote-lockfile-skew",
-                f"The remote ownership record {path} does not match this Hermes build ({skew.reason}). It was "
-                "probably written by a different build sharing this remote, or the file is corrupt. Refusing to "
-                "reap or overwrite it. If nothing else uses this remote, delete that file there and reconnect.")
+    return _err(
+        "remote-lockfile-skew",
+        f"The remote ownership record {path} does not match this Hermes build ({skew.reason}). It was "
+        "probably written by a different build sharing this remote, or the file is corrupt. Refusing to "
+        "reap or overwrite it. If nothing else uses this remote, delete that file there and reconnect.",
+    )
 
 
 def _try_reuse(deps: ConnectDeps, remote: _Remote, lock: dict) -> Connected | None:
@@ -798,8 +966,13 @@ def _try_reuse(deps: ConnectDeps, remote: _Remote, lock: dict) -> Connected | No
     ssh, oid = deps.ssh, deps.ownership_id
     pid_alive = remote_pid_alive(ssh, lock["pid"])
     owned = pid_alive and pid_is_our_serve(ssh, lock, oid)
-    reusable = owned and lock_serves_connect(lock, profile=remote.profile, reuse_token=deps.reuse_token,
-                                             hermes_path=remote.hermes_path, hermes_home=remote.hermes_home)
+    reusable = owned and lock_serves_connect(
+        lock,
+        profile=remote.profile,
+        reuse_token=deps.reuse_token,
+        hermes_path=remote.hermes_path,
+        hermes_home=remote.hermes_home,
+    )
     if not reusable:
         assert_remote_install_update_clear(ssh, remote.hermes_home, remote.hermes_path)
         cleanup_stale(ssh, oid, lock, pid_alive)
@@ -816,7 +989,9 @@ def _try_reuse(deps: ConnectDeps, remote: _Remote, lock: dict) -> Connected | No
         verdict = deps.probe_reuse_proof(base_url, deps.reuse_token, lock["spawnNonce"])
     except Exception as exc:
         ssh.cancel_forward(local_port, lock["port"])
-        raise _err("transient-transport-error", "Could not verify the existing SSH backend.") from exc
+        raise _err(
+            "transient-transport-error", "Could not verify the existing SSH backend."
+        ) from exc
     if verdict != "authenticated-ok":
         ssh.cancel_forward(local_port, lock["port"])
         assert_remote_install_update_clear(ssh, remote.hermes_home, remote.hermes_path)
@@ -824,10 +999,23 @@ def _try_reuse(deps: ConnectDeps, remote: _Remote, lock: dict) -> Connected | No
         return None
     if not remote_pid_alive(ssh, lock["pid"]):
         ssh.cancel_forward(local_port, lock["port"])
-        raise _err("spawn-failed", "The reused remote Hermes serve exited while it was being verified.")
-    return Connected(base_url, deps.reuse_token, local_port, lock["port"], lock["pid"], True,
-                     remote.hermes_version, remote.hermes_path, remote.hermes_home, lock["spawnNonce"],
-                     remote.platform)
+        raise _err(
+            "spawn-failed",
+            "The reused remote Hermes serve exited while it was being verified.",
+        )
+    return Connected(
+        base_url,
+        deps.reuse_token,
+        local_port,
+        lock["port"],
+        lock["pid"],
+        True,
+        remote.hermes_version,
+        remote.hermes_path,
+        remote.hermes_home,
+        lock["spawnNonce"],
+        remote.platform,
+    )
 
 
 def _spawn_fresh(deps: ConnectDeps, remote: _Remote) -> Connected | None:
@@ -836,41 +1024,86 @@ def _spawn_fresh(deps: ConnectDeps, remote: _Remote) -> Connected | None:
     assert_remote_install_update_clear(ssh, remote.hermes_home, remote.hermes_path)
     token = mint_token()
     spawned = spawn_remote_serve(
-        ssh, hermes_path=remote.hermes_path, profile=remote.profile, token=token, ownership_id=oid,
+        ssh,
+        hermes_path=remote.hermes_path,
+        profile=remote.profile,
+        token=token,
+        ownership_id=oid,
         hermes_home=remote.hermes_home,
-        assert_install_clear=lambda: assert_remote_install_update_clear(ssh, remote.hermes_home, remote.hermes_path))
+        assert_install_clear=lambda: assert_remote_install_update_clear(
+            ssh, remote.hermes_home, remote.hermes_path
+        ),
+    )
     if spawned.existing:
         if not deps.reuse_token:
-            raise _err("remote-ownership-contended",
-                       "Another SSH connection owns this remote serve; a session token is required to reuse it.")
+            raise _err(
+                "remote-ownership-contended",
+                "Another SSH connection owns this remote serve; a session token is required to reuse it.",
+            )
         wait_for_remote_spawn_completion(ssh, oid, deps.ready_timeout_s)
         return None
     creation = remote_process_creation_time(ssh, spawned.pid)
-    owned = {"ownershipId": oid, "spawnNonce": spawned.spawn_nonce, "pid": spawned.pid, "port": 0,
-             "profile": remote.profile, "hermesPath": remote.hermes_path, "hermesHome": remote.hermes_home,
-             "logPath": spawned.log_path, "tokenFingerprint": fingerprint_token(token),
-             "protocolVersion": PROTOCOL_VERSION, "devServer": "", "startedAt": _now_iso(),
-             **({"creationTime": creation} if creation else {})}
+    owned = {
+        "ownershipId": oid,
+        "spawnNonce": spawned.spawn_nonce,
+        "pid": spawned.pid,
+        "port": 0,
+        "profile": remote.profile,
+        "hermesPath": remote.hermes_path,
+        "hermesHome": remote.hermes_home,
+        "logPath": spawned.log_path,
+        "tokenFingerprint": fingerprint_token(token),
+        "protocolVersion": PROTOCOL_VERSION,
+        "devServer": "",
+        "startedAt": _now_iso(),
+        **({"creationTime": creation} if creation else {}),
+    }
     local_port = remote_port = 0
     try:
         # Publish the record immediately (port=0) so an interrupted attempt leaves no lockless orphan.
         write_lockfile(ssh, oid, owned)
-        remote_port = scrape_ready_port(ssh, spawned.log_path, timeout_s=deps.ready_timeout_s)
+        remote_port = scrape_ready_port(
+            ssh, spawned.log_path, timeout_s=deps.ready_timeout_s
+        )
         local_port = open_forward(ssh, deps.pick_local_port, remote_port)
         base_url = f"http://127.0.0.1:{local_port}"
         deps.wait_for_health(base_url)
-        if deps.probe_reuse_proof(base_url, token, spawned.spawn_nonce) != "authenticated-ok":
-            raise _err("spawn-failed", "The remote serve on the announced port did not prove it is ours.")
+        if (
+            deps.probe_reuse_proof(base_url, token, spawned.spawn_nonce)
+            != "authenticated-ok"
+        ):
+            raise _err(
+                "spawn-failed",
+                "The remote serve on the announced port did not prove it is ours.",
+            )
         write_lockfile(ssh, oid, {**owned, "port": remote_port})
     except BaseException as exc:
         _rollback_spawn(ssh, oid, owned, spawned, local_port, remote_port, exc)
         raise
-    return Connected(base_url, token, local_port, remote_port, spawned.pid, False, remote.hermes_version,
-                     remote.hermes_path, remote.hermes_home, spawned.spawn_nonce, remote.platform)
+    return Connected(
+        base_url,
+        token,
+        local_port,
+        remote_port,
+        spawned.pid,
+        False,
+        remote.hermes_version,
+        remote.hermes_path,
+        remote.hermes_home,
+        spawned.spawn_nonce,
+        remote.platform,
+    )
 
 
-def _rollback_spawn(ssh: SshConnection, oid: str, owned: dict, spawned: Spawned, local_port: int,
-                    remote_port: int, error: BaseException) -> None:
+def _rollback_spawn(
+    ssh: SshConnection,
+    oid: str,
+    owned: dict,
+    spawned: Spawned,
+    local_port: int,
+    remote_port: int,
+    error: BaseException,
+) -> None:
     if local_port and remote_port:
         ssh.cancel_forward(local_port, remote_port)
     _remove_remote(ssh, spawned.token_file_path)
@@ -892,8 +1125,13 @@ def _probe_remote(deps: ConnectDeps) -> _Remote:
     hermes_home = probe_remote_hermes_home(ssh)
     assert_remote_install_update_clear(ssh, hermes_home)
     hermes_path = locate_hermes(ssh, deps.remote_hermes_path)
-    return _Remote(platform, hermes_home, hermes_path, probe_hermes_version(ssh, hermes_path),
-                   backend_profile_arg(deps.profile) or "")
+    return _Remote(
+        platform,
+        hermes_home,
+        hermes_path,
+        probe_hermes_version(ssh, hermes_path),
+        backend_profile_arg(deps.profile) or "",
+    )
 
 
 def connect(deps: ConnectDeps) -> Connected:
@@ -908,4 +1146,7 @@ def connect(deps: ConnectDeps) -> Connected:
         result = result or _spawn_fresh(deps, remote)
         if result is not None:
             return result
-    raise _err("remote-ownership-contended", "The remote serve kept changing owners while connecting.")
+    raise _err(
+        "remote-ownership-contended",
+        "The remote serve kept changing owners while connecting.",
+    )

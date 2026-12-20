@@ -20,7 +20,9 @@ def request_allowed() -> bool:
         return False
     if getattr(app.state, "auth_required", False):
         return True
-    return (getattr(app.state, "bound_host", "") or "").strip().lower() in _LOOPBACK_HOSTS
+    return (
+        getattr(app.state, "bound_host", "") or ""
+    ).strip().lower() in _LOOPBACK_HOSTS
 
 
 def shell_command(candidate: str) -> Optional[str]:
@@ -45,9 +47,23 @@ def shell_spec() -> tuple[list[str], str]:
     not ride on ``HERMES_*`` environment variables.
     """
     if os.name == "nt":
-        system_root = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
-        windows_powershell = Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        ladder = ("pwsh.exe", "pwsh", str(windows_powershell), "powershell.exe", os.environ.get("COMSPEC", ""))
+        system_root = (
+            os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
+        )
+        windows_powershell = (
+            Path(system_root)
+            / "System32"
+            / "WindowsPowerShell"
+            / "v1.0"
+            / "powershell.exe"
+        )
+        ladder = (
+            "pwsh.exe",
+            "pwsh",
+            str(windows_powershell),
+            "powershell.exe",
+            os.environ.get("COMSPEC", ""),
+        )
         fallback = "cmd.exe"
     else:
         ladder = (os.environ.get("SHELL", ""), "/bin/zsh", "/bin/bash", "/bin/sh")
@@ -98,20 +114,25 @@ def terminal_lc_ctype(env: Mapping[str, str], platform: str) -> Optional[str]:
 
 
 def resolve_argv(
-    *, home: Path, requested_cwd: Optional[str] = None,
+    *,
+    home: Path,
+    requested_cwd: Optional[str] = None,
 ) -> tuple[list[str], str, dict[str, str], str]:
     """Return argv/cwd/env/name for Webapp's authenticated host terminal in ``home``."""
     from gateway.run import _profile_runtime_scope
     from hermes_cli import __version__
     from hermes_cli.config import TERMINAL_CONFIG_ENV_MAP
     from hermes_constants import (
-        get_process_hermes_home, reset_hermes_home_override, set_hermes_home_override,
+        get_process_hermes_home,
+        reset_hermes_home_override,
+        set_hermes_home_override,
     )
     from hermes_platform.host.facts import os_family
     from terminal_backends.local import build_subprocess_env, served_profile_child_env
     from terminal_backends.terminal_scope import enforce_no_refusal, get_terminal_scope
     from tui_gateway.launch_profile_policy import (
-        activate_multi_profile_hosting, launch_profile_runtime_scope,
+        activate_multi_profile_hosting,
+        launch_profile_runtime_scope,
     )
 
     if home.resolve() != get_process_hermes_home().resolve():
@@ -130,7 +151,9 @@ def resolve_argv(
             for env_var in TERMINAL_CONFIG_ENV_MAP.values():
                 base_env.pop(env_var, None)
             terminal_scope = get_terminal_scope()
-            assert terminal_scope is not None  # both runtime scopes bind the complete policy
+            assert (
+                terminal_scope is not None
+            )  # both runtime scopes bind the complete policy
             base_env.update(terminal_scope)
             env = build_subprocess_env(base=base_env, scrub_secrets=True)
     finally:

@@ -33,7 +33,9 @@ def _flip_console_code_page_to_utf8() -> None:
         pass
 
 
-def _reconfigure_stream(stream, *, encoding: str = "utf-8", errors: str = "replace") -> None:
+def _reconfigure_stream(
+    stream, *, encoding: str = "utf-8", errors: str = "replace"
+) -> None:
     """Reconfigure a text stream to UTF-8 in place; skips streams without ``reconfigure`` (e.g. an
     ``io.StringIO`` substituted during tests)."""
     try:
@@ -55,7 +57,12 @@ def configure_windows_stdio() -> bool:
 
     if _CONFIGURED:
         return False
-    if not is_windows() or os.environ.get("HERMES_DISABLE_WINDOWS_UTF8") in {"1", "true", "True", "yes"}:
+    if not is_windows() or os.environ.get("HERMES_DISABLE_WINDOWS_UTF8") in {
+        "1",
+        "true",
+        "True",
+        "yes",
+    }:
         _CONFIGURED = True  # repeated calls on POSIX / opted-out are true no-ops
         return False
 
@@ -68,7 +75,11 @@ def configure_windows_stdio() -> bool:
     # that don't exist on Windows — Ctrl+X Ctrl+E and ``/edit`` silently do nothing there
     # otherwise, even with full Git for Windows installed.
     _default_editor = _default_windows_editor()
-    if _default_editor and not os.environ.get("EDITOR") and not os.environ.get("VISUAL"):
+    if (
+        _default_editor
+        and not os.environ.get("EDITOR")
+        and not os.environ.get("VISUAL")
+    ):
         os.environ["EDITOR"] = _default_editor
 
     _augment_path_with_known_tools()
@@ -87,6 +98,7 @@ def _default_windows_editor() -> str:
     window closes). The bare name keeps prompt_toolkit's shlex split away from paths with spaces;
     "" when even notepad is missing (WinPE, Nano Server) so prompt_toolkit's no-op applies."""
     import shutil
+
     return "notepad" if shutil.which("notepad") else ""
 
 
@@ -112,9 +124,14 @@ def _augment_path_with_known_tools() -> None:
         os.path.join(local_appdata, "hermes", "git", "bin"),
         os.path.join(local_appdata, "hermes", "git", "usr", "bin"),
         os.path.join(local_appdata, "hermes", "hermes-agent", "venv", "Scripts"),
-        os.path.join(local_appdata, "Microsoft", "WinGet", "Links")]
+        os.path.join(local_appdata, "Microsoft", "WinGet", "Links"),
+    ]
     existing = os.environ.get("PATH", "")
     existing_lower = {p.lower() for p in existing.split(os.pathsep) if p}
-    prepend = [d for d in candidate_dirs if os.path.isdir(d) and d.lower() not in existing_lower]
+    prepend = [
+        d
+        for d in candidate_dirs
+        if os.path.isdir(d) and d.lower() not in existing_lower
+    ]
     if prepend:
         os.environ["PATH"] = os.pathsep.join([*prepend, existing])

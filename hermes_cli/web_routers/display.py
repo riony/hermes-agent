@@ -50,6 +50,7 @@ def _should_evict(held: dict, lease, viewer_id: str) -> bool:
     hand-back also forgets that this viewer ever held: after it, they are a plain watcher again and a
     later takeover by someone else must not evict them. ``held`` is the per-connection memory."""
     from bots.desktop import lease as _lease
+
     if lease.holder != _lease.HUMAN:
         held["ever"] = False
         return False
@@ -61,6 +62,7 @@ def _should_evict(held: dict, lease, viewer_id: str) -> bool:
 
 def _consume_display_ticket(ws: WebSocket) -> Optional[dict]:
     from hermes_cli.dashboard_auth.ws_tickets import TicketInvalid, consume_ticket
+
     ticket = ws.query_params.get("display_ticket", "")
     if not ticket:
         return None
@@ -92,7 +94,9 @@ async def display_ws(ws: WebSocket) -> None:
         await relay.relay_display(ws, ws.query_params["display_ticket"])
         return
     if info is None:
-        await ws.close(code=_CLOSE_BAD_TICKET, reason="display ticket missing, expired or used")
+        await ws.close(
+            code=_CLOSE_BAD_TICKET, reason="display ticket missing, expired or used"
+        )
         return
     if _signed_out(ws, info):
         await ws.close(code=_CLOSE_BAD_TICKET, reason="Signed out")
@@ -107,6 +111,7 @@ def _signed_out(ws: WebSocket, info: dict) -> bool:
     credential and is left alone."""
     from hermes_cli.browser_credential import is_current
     from hermes_cli.web_session_sockets import track
+
     admitted = info.get("admitted_with")
     if admitted is None:
         return False
@@ -124,15 +129,22 @@ def _dial_sandbox(profile_home: Path):
     inspect``, a re-attach), so the caller runs it off the event loop."""
     from agent.runtime_scope import bind_profile_scope
     from bots.desktop import runtime as _bd_runtime
+
     with bind_profile_scope(profile_home, hydrate_secrets=False):
-        return _bd_runtime.open_rfb_stream() if _bd_runtime.sandbox_screen_running() else None
+        return (
+            _bd_runtime.open_rfb_stream()
+            if _bd_runtime.sandbox_screen_running()
+            else None
+        )
 
 
 async def _open_rfb(profile_home: Path):
     """``(reader, writer, relay)`` for THIS profile's Xvnc. Gateway-hosted screen: its unix socket. Screen inside
     the terminal backend: a ``docker exec`` / ``ssh`` relay whose stdio IS the RFB stream (``relay`` is that
     Popen; None for a socket). Raises OSError / RuntimeError when nothing is reachable."""
-    relay = await asyncio.to_thread(_dial_sandbox, profile_home)  # to_thread copies the context
+    relay = await asyncio.to_thread(
+        _dial_sandbox, profile_home
+    )  # to_thread copies the context
     if relay is None:
         sock = profile_home / "bot-desktop" / "rfb.sock"
         if not sock.exists():
@@ -141,10 +153,14 @@ async def _open_rfb(profile_home: Path):
         return reader, writer, None
     loop = asyncio.get_running_loop()
     reader = asyncio.StreamReader()
-    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), relay.stdout)
+    await loop.connect_read_pipe(
+        lambda: asyncio.StreamReaderProtocol(reader), relay.stdout
+    )
     # StreamReaderProtocol (not the bare FlowControlMixin) so ``writer.wait_closed()`` in the bridge's teardown has
     # a close waiter to await; on the bare mixin it raises NotImplementedError.
-    w_transport, w_protocol = await loop.connect_write_pipe(lambda: asyncio.StreamReaderProtocol(asyncio.StreamReader()), relay.stdin)
+    w_transport, w_protocol = await loop.connect_write_pipe(
+        lambda: asyncio.StreamReaderProtocol(asyncio.StreamReader()), relay.stdin
+    )
     writer = asyncio.StreamWriter(w_transport, w_protocol, None, loop)
     return reader, writer, relay
 
@@ -165,7 +181,9 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
     except (OSError, RuntimeError, TerminalPolicyUnavailable) as exc:
         # An unreachable sandbox is "screen is gone" (4001), never an unhandled error: that dropped the
         # socket (1006), left the pane black with nothing logged, and the mobile viewer reconnecting forever.
-        _log.warning("display ws: cannot reach RFB endpoint for %s: %s", profile_home, exc)
+        _log.warning(
+            "display ws: cannot reach RFB endpoint for %s: %s", profile_home, exc
+        )
         await ws.close(code=_CLOSE_DESKTOP_GONE, reason="Bot Desktop is not running")
         return
 
@@ -194,6 +212,7 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
         loop.call_soon_threadsafe(_refresh_allowed, lease)
         if _should_evict(held, lease, viewer_id):
             loop.call_soon_threadsafe(evicted.set)
+
     unsubscribe = _lease.on_change(_on_lease)
 
     rfb_filter = RfbClientFilter(_may_send_input)
@@ -218,7 +237,9 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
             if not chunk:
                 return
             _stamp_activity()
-            await ws.send_bytes(chunk)  # awaiting the send is the backpressure toward Xvnc
+            await ws.send_bytes(
+                chunk
+            )  # awaiting the send is the backpressure toward Xvnc
 
     async def ws_to_rfb() -> None:
         while True:
@@ -245,8 +266,11 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
         await evicted.wait()
         await ws.close(code=_CLOSE_CONTROL_TAKEN, reason="control-taken")
 
-    tasks = [asyncio.create_task(rfb_to_ws()), asyncio.create_task(ws_to_rfb()),
-             asyncio.create_task(watch_eviction())]
+    tasks = [
+        asyncio.create_task(rfb_to_ws()),
+        asyncio.create_task(ws_to_rfb()),
+        asyncio.create_task(watch_eviction()),
+    ]
     try:
         done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for t in pending:
@@ -270,7 +294,9 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
         # Closing the viewer window hands control back. A DROPPED link (laptop lid, Wi-Fi, 1006)
         # keeps the human's exclusion: they may be mid-login on that screen and the agent must not
         # resume into it. The Desktop reconnects into the same lease, or the human hands back.
-        if viewer_closed.is_set() and _lease.viewer_may_send_input(viewer_id, profile_key=profile_home):
+        if viewer_closed.is_set() and _lease.viewer_may_send_input(
+            viewer_id, profile_key=profile_home
+        ):
             _lease.release(viewer_id, profile_key=profile_home)
         try:
             await ws.close()

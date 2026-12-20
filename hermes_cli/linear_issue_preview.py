@@ -38,7 +38,11 @@ import time
 import urllib.error
 import urllib.request
 from collections import OrderedDict
-from concurrent.futures import CancelledError, Future, TimeoutError as FuturesTimeoutError
+from concurrent.futures import (
+    CancelledError,
+    Future,
+    TimeoutError as FuturesTimeoutError,
+)
 from typing import Any, Callable, Optional
 
 from hermes_cli.github_pr_preview import body_excerpt
@@ -69,7 +73,9 @@ _IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,9}-[1-9][0-9]{0,9}$")
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
 _URL_PREFIX = "https://linear.app/"
 
-STATE_TYPES = frozenset({"triage", "backlog", "unstarted", "started", "completed", "canceled"})
+STATE_TYPES = frozenset(
+    {"triage", "backlog", "unstarted", "started", "completed", "canceled"}
+)
 _SETTLED_STATES = frozenset({"completed", "canceled"})
 PRIORITY_LABELS = {0: "No priority", 1: "Urgent", 2: "High", 3: "Medium", 4: "Low"}
 MAX_LABELS = 3
@@ -107,7 +113,9 @@ _DISCONNECTED_CODES = frozenset(
 )
 
 # ``_UpstreamError.reason`` values.
-_UNCONFIGURED = "unconfigured"  # no credential, rejected credential, or disconnected connector
+_UNCONFIGURED = (
+    "unconfigured"  # no credential, rejected credential, or disconnected connector
+)
 _MISMATCH = "mismatch"  # the credential's organization is another workspace
 _AMBIGUOUS = "ambiguous"  # not found, and the answer did not name the organization
 
@@ -125,7 +133,9 @@ class _UpstreamError(Exception):
     """A failed upstream call. ``cooldown_s`` is set when Linear rate-limited it: how long to stay
     away (``0`` when an existing cooldown already covers it)."""
 
-    def __init__(self, status: int, cooldown_s: Optional[float] = None, *, reason: str = ""):
+    def __init__(
+        self, status: int, cooldown_s: Optional[float] = None, *, reason: str = ""
+    ):
         super().__init__(f"Linear answered {status}")
         self.status = status
         self.reason = reason
@@ -181,7 +191,10 @@ def _connector_ready() -> bool:
     """Whether the hosted Linear connector may be asked: a Nous identity is held and connectors
     are available. Cheapest checks first; none of them creates an identity."""
     try:
-        from tools.connectors.gateway.config import connectors_available, guest_identity_pending
+        from tools.connectors.gateway.config import (
+            connectors_available,
+            guest_identity_pending,
+        )
         from tools.managed_tool_gateway import peek_nous_access_token
 
         if not peek_nous_access_token() or guest_identity_pending():
@@ -265,7 +278,9 @@ def _retry_delay(headers: Any) -> float:
     seconds = _number(retry_after)
     if seconds is None:
         try:
-            seconds = email.utils.parsedate_to_datetime(retry_after).timestamp() - _wall()
+            seconds = (
+                email.utils.parsedate_to_datetime(retry_after).timestamp() - _wall()
+            )
         except (TypeError, ValueError, IndexError, OverflowError):
             return _reset_delay(headers)
     return _clamp_cooldown(seconds)
@@ -301,13 +316,19 @@ def _error_code(error: dict) -> str:
 
 def _error_text(error: dict) -> str:
     extensions = error.get("extensions")
-    extra = extensions.get("userPresentableMessage") if isinstance(extensions, dict) else None
+    extra = (
+        extensions.get("userPresentableMessage")
+        if isinstance(extensions, dict)
+        else None
+    )
     return f"{error.get('message') or ''} {extra or ''}".lower()
 
 
 def _graphql_error(errors: Any, headers: Any = None) -> _UpstreamError:
     """The upstream error a GraphQL ``errors`` list stands for."""
-    found = [e for e in errors if isinstance(e, dict)] if isinstance(errors, list) else []
+    found = (
+        [e for e in errors if isinstance(e, dict)] if isinstance(errors, list) else []
+    )
     codes = {_error_code(e) for e in found}
     text = " ".join(_error_text(e) for e in found)
     if "RATELIMITED" in codes or "rate limit" in text:
@@ -375,20 +396,26 @@ def _http_error(exc: urllib.error.HTTPError) -> _UpstreamError:
 
 
 def _api_fetch(identifier: str, key: str) -> dict:
-    payload = json.dumps({"query": _ISSUE_QUERY, "variables": {"id": identifier}}).encode("utf-8")
+    payload = json.dumps(
+        {"query": _ISSUE_QUERY, "variables": {"id": identifier}}
+    ).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
         "User-Agent": USER_AGENT,
         "Authorization": _auth_header(key),
     }
-    request = urllib.request.Request(API_URL, data=payload, headers=headers, method="POST")
+    request = urllib.request.Request(
+        API_URL, data=payload, headers=headers, method="POST"
+    )
     try:
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S) as response:
             reserve = _reserve_cooldown(response.headers)
             if reserve is not None:
                 _start_cooldown(_budget_key("key"), reserve)
-            return _graphql_data(json.loads(response.read().decode("utf-8")), response.headers)
+            return _graphql_data(
+                json.loads(response.read().decode("utf-8")), response.headers
+            )
     except urllib.error.HTTPError as exc:
         raise _http_error(exc) from None
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
@@ -411,7 +438,9 @@ def _maybe_json(value: Any) -> Any:
 
 def _envelope_errors(envelope: dict) -> list[dict]:
     errors = envelope.get("errors")
-    found = [e for e in errors if isinstance(e, dict)] if isinstance(errors, list) else []
+    found = (
+        [e for e in errors if isinstance(e, dict)] if isinstance(errors, list) else []
+    )
     message = envelope.get("error")
     if isinstance(message, dict):
         found.append(message)
@@ -451,7 +480,10 @@ def _connector_execute(identifier: str) -> list:
             name=CONNECTOR_TOOL_NAME,
             connector=CONNECTOR,
             tool=slug,
-            arguments={"query_or_mutation": _ISSUE_QUERY, "variables": {"id": identifier}},
+            arguments={
+                "query_or_mutation": _ISSUE_QUERY,
+                "variables": {"id": identifier},
+            },
         )
         results = client.execute([call])
         entry = results[0] if results else None
@@ -462,7 +494,11 @@ def _connector_execute(identifier: str) -> list:
 
 
 def _gateway_error(exc: Exception) -> _UpstreamError:
-    from tools.connectors.gateway.errors import GatewayAuthError, GatewayUnavailable, RateLimited
+    from tools.connectors.gateway.errors import (
+        GatewayAuthError,
+        GatewayUnavailable,
+        RateLimited,
+    )
 
     if isinstance(exc, RateLimited):
         return _UpstreamError(429, _clamp_cooldown(float(exc.retry_after or 0.0)))
@@ -560,7 +596,11 @@ def _labels(issue: dict) -> list[dict]:
 
 def _issue_url(issue: dict, workspace: str, identifier: str) -> str:
     url = _text(issue.get("url"))
-    return url if url.startswith(_URL_PREFIX) else f"{_URL_PREFIX}{workspace}/issue/{identifier}"
+    return (
+        url
+        if url.startswith(_URL_PREFIX)
+        else f"{_URL_PREFIX}{workspace}/issue/{identifier}"
+    )
 
 
 def _canonical_identifier(issue: dict, identifier: str) -> str:
@@ -572,7 +612,11 @@ def _canonical_identifier(issue: dict, identifier: str) -> str:
 def _state(issue: dict) -> tuple[str, str, str]:
     state = _dict_at(issue, "state")
     state_type = _text(state.get("type")).lower()
-    return _text(state.get("name")), state_type if state_type in STATE_TYPES else "unstarted", _color(state.get("color"))
+    return (
+        _text(state.get("name")),
+        state_type if state_type in STATE_TYPES else "unstarted",
+        _color(state.get("color")),
+    )
 
 
 def _person(issue: dict) -> str:
@@ -582,7 +626,9 @@ def _person(issue: dict) -> str:
 
 def normalize_issue(workspace: str, identifier: str, data: dict) -> dict:
     issue = _dict_at(data, "issue")
-    canonical_workspace = _text(_dict_at(data, "organization").get("urlKey")) or workspace.lower()
+    canonical_workspace = (
+        _text(_dict_at(data, "organization").get("urlKey")) or workspace.lower()
+    )
     canonical_identifier = _canonical_identifier(issue, identifier)
     state_name, state_type, state_color = _state(issue)
     priority = _priority(issue.get("priority"))
@@ -629,7 +675,9 @@ _clock: Callable[[], float] = time.monotonic
 
 
 def _ttl_for(payload: dict) -> float:
-    return TTL_SETTLED_S if payload.get("stateType") in _SETTLED_STATES else TTL_ACTIVE_S
+    return (
+        TTL_SETTLED_S if payload.get("stateType") in _SETTLED_STATES else TTL_ACTIVE_S
+    )
 
 
 def _store(key: _CacheKey, value: Any, ttl: float) -> None:
@@ -672,10 +720,14 @@ def _claim(key: _CacheKey) -> tuple[Optional[dict], Optional[dict], Future, bool
         return None, expired, pending, True
 
 
-def _resolve(key: _CacheKey, workspace: str, identifier: str, expired: Optional[dict]) -> Any:
+def _resolve(
+    key: _CacheKey, workspace: str, identifier: str, expired: Optional[dict]
+) -> Any:
     """The leader's lookup: a payload, or the ``LinearPreviewError`` to answer with."""
     try:
-        payload = normalize_issue(workspace, identifier, _fetch_raw(workspace, identifier))
+        payload = normalize_issue(
+            workspace, identifier, _fetch_raw(workspace, identifier)
+        )
         _store(key, payload, _ttl_for(payload))
         return payload
     except _UpstreamError as exc:
@@ -686,7 +738,11 @@ def _resolve(key: _CacheKey, workspace: str, identifier: str, expired: Optional[
         _store(key, error, ttl)
         return error
     except Exception:
-        logger.exception("Unexpected error resolving Linear issue preview for %s/%s", workspace, identifier)
+        logger.exception(
+            "Unexpected error resolving Linear issue preview for %s/%s",
+            workspace,
+            identifier,
+        )
         error = LinearPreviewError(502, UNAVAILABLE_DETAIL)
         _store(key, error, TTL_ERROR_S)
         return error

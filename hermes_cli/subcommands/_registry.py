@@ -70,7 +70,9 @@ class CliHandlers:
     cmd_whatsapp_cloud: Callable
 
 
-RegisterFn = Callable[[argparse._SubParsersAction, argparse.ArgumentParser, CliHandlers], None]
+RegisterFn = Callable[
+    [argparse._SubParsersAction, argparse.ArgumentParser, CliHandlers], None
+]
 
 
 class SubcommandEntry(NamedTuple):
@@ -136,7 +138,10 @@ def _reg_gateway(sp, _p, h: CliHandlers) -> None:
     from hermes_cli.subcommands.gateway import build_gateway_parser
 
     build_gateway_parser(
-        sp, cmd_gateway=h.cmd_gateway, cmd_proxy=h.cmd_proxy, cmd_gateway_enroll=h.cmd_gateway_enroll
+        sp,
+        cmd_gateway=h.cmd_gateway,
+        cmd_proxy=h.cmd_proxy,
+        cmd_gateway_enroll=h.cmd_gateway_enroll,
     )
 
 
@@ -482,7 +487,11 @@ def _reg_completion(sp, parser, h: CliHandlers) -> None:
 def _reg_dashboard(sp, _p, h: CliHandlers) -> None:
     from hermes_cli.subcommands.dashboard import build_dashboard_parser
 
-    build_dashboard_parser(sp, cmd_dashboard=h.cmd_dashboard, cmd_dashboard_register=h.cmd_dashboard_register)
+    build_dashboard_parser(
+        sp,
+        cmd_dashboard=h.cmd_dashboard,
+        cmd_dashboard_register=h.cmd_dashboard_register,
+    )
 
 
 def _reg_webapp(sp, _p, h: CliHandlers) -> None:

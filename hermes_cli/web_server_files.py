@@ -1,5 +1,4 @@
-"""Managed-files policy for the dashboard file browser: root resolution, path containment, entry metadata.
-"""
+"""Managed-files policy for the dashboard file browser: root resolution, path containment, entry metadata."""
 
 import logging
 import mimetypes
@@ -31,7 +30,9 @@ def _resolve_fs_candidate(raw: str, *, cwd: str | None = None) -> Path:
     if not candidate.is_absolute():
         base = Path(cwd).expanduser() if cwd is not None else Path.cwd()
         if not base.is_absolute():
-            raise HTTPException(status_code=400, detail="Session working directory is unavailable")
+            raise HTTPException(
+                status_code=400, detail="Session working directory is unavailable"
+            )
         candidate = base / candidate
     return candidate.resolve(strict=False)
 
@@ -65,7 +66,9 @@ def _file_url_path(url: str) -> str:
     host = "" if parsed.netloc.lower() == "localhost" else parsed.netloc
     drive = re.match(r"/[a-z]:", urllib.parse.unquote(uri_path), re.IGNORECASE)
     windows = os.name == "nt" or bool(host) or drive is not None
-    if re.search(r"%2f", uri_path, re.IGNORECASE) or (windows and re.search(r"%5c", uri_path, re.IGNORECASE)):
+    if re.search(r"%2f", uri_path, re.IGNORECASE) or (
+        windows and re.search(r"%5c", uri_path, re.IGNORECASE)
+    ):
         raise ValueError("file: URL encodes a path separator")
     if host:
         if os.name != "nt":
@@ -74,7 +77,9 @@ def _file_url_path(url: str) -> str:
     return urllib.request.url2pathname(uri_path)
 
 
-def _fs_path(raw_path: str, *, cwd: str | None = None, decode_fallback: bool = True) -> Path:
+def _fs_path(
+    raw_path: str, *, cwd: str | None = None, decode_fallback: bool = True
+) -> Path:
     raw = str(raw_path or "").strip()
     if not raw:
         raise HTTPException(status_code=400, detail="Path is required")
@@ -133,11 +138,16 @@ def _session_workspace(session_id: str, cwd: str | None) -> tuple[str, str]:
 
 
 def _is_container_cwd(host: str) -> bool:
-    return any(host == root or host.startswith(root + "/") for root in ("/workspace", "/root"))
+    return any(
+        host == root or host.startswith(root + "/") for root in ("/workspace", "/root")
+    )
 
 
 def _translate_agent_path(
-    candidate: Path, workspace_key: str = "", own_sandbox_only: bool = False, workspace_cwd: str = "",
+    candidate: Path,
+    workspace_key: str = "",
+    own_sandbox_only: bool = False,
+    workspace_cwd: str = "",
 ) -> Path | None:
     """One translation attempt under whatever scope is bound; None off the docker backend.
 
@@ -145,17 +155,28 @@ def _translate_agent_path(
     mount sources in place of real host files. Quiet: fs callers also see ordinary host
     paths, which are not MEDIA misses worth a warning. ``own_sandbox_only`` (a session's
     Save) refuses with 409 a file the translator found only in a fallback sandbox."""
-    from gateway.platforms.base import _docker_env_active, _translate_docker_container_media_path
+    from gateway.platforms.base import (
+        _docker_env_active,
+        _translate_docker_container_media_path,
+    )
     from tools.terminal_tool import _ensure_terminal_env_bridged
 
     _ensure_terminal_env_bridged()
     if not _docker_env_active():
         return None
     translated = _translate_docker_container_media_path(
-        candidate, quiet=True, workspace_key=workspace_key, workspace_cwd=workspace_cwd,
+        candidate,
+        quiet=True,
+        workspace_key=workspace_key,
+        workspace_cwd=workspace_cwd,
     )
-    if own_sandbox_only and translated is not None and (
-        _in_fallback_sandbox(translated, workspace_key) or _in_shared_cwd_mount_guess(translated, workspace_key)
+    if (
+        own_sandbox_only
+        and translated is not None
+        and (
+            _in_fallback_sandbox(translated, workspace_key)
+            or _in_shared_cwd_mount_guess(translated, workspace_key)
+        )
     ):
         raise HTTPException(status_code=409, detail=SANDBOX_COPY_MISSING)
     return translated
@@ -184,7 +205,9 @@ def _in_shared_cwd_mount_guess(target: Path, workspace_key: str) -> bool:
     change a file the agent never sees."""
     from gateway.platforms.docker_media_paths import _shared_cwd_mount_guess
 
-    return any(_path_is_under(root, target) for root in _shared_cwd_mount_guess(workspace_key))
+    return any(
+        _path_is_under(root, target) for root in _shared_cwd_mount_guess(workspace_key)
+    )
 
 
 @contextmanager
@@ -201,18 +224,31 @@ def _agent_path_scope(profile_home: Path | None = None) -> Iterator[None]:
     """
     from hermes_cli.config import get_hermes_home
     from hermes_constants import (
-        get_hermes_home_override, get_process_hermes_home, reset_hermes_home_override,
+        get_hermes_home_override,
+        get_process_hermes_home,
+        reset_hermes_home_override,
         set_hermes_home_override,
     )
-    from terminal_backends.terminal_scope import get_terminal_scope, install_profile_terminal_scope, reset_terminal_scope
+    from terminal_backends.terminal_scope import (
+        get_terminal_scope,
+        install_profile_terminal_scope,
+        reset_terminal_scope,
+    )
 
     home_token = scope_token = None
-    if profile_home is not None and Path(profile_home).resolve() != get_hermes_home().resolve():
+    if (
+        profile_home is not None
+        and Path(profile_home).resolve() != get_hermes_home().resolve()
+    ):
         home_token = set_hermes_home_override(str(profile_home))
     try:
-        foreign_override = (get_hermes_home_override() is not None
-                            and get_hermes_home().resolve() != get_process_hermes_home().resolve())
-        if home_token is not None or (foreign_override and get_terminal_scope() is None):
+        foreign_override = (
+            get_hermes_home_override() is not None
+            and get_hermes_home().resolve() != get_process_hermes_home().resolve()
+        )
+        if home_token is not None or (
+            foreign_override and get_terminal_scope() is None
+        ):
             scope_token = install_profile_terminal_scope(get_hermes_home())
         yield
     finally:
@@ -223,7 +259,11 @@ def _agent_path_scope(profile_home: Path | None = None) -> Iterator[None]:
 
 
 def _agent_container_path(
-    raw: str, *, profile_home: Path | None = None, workspace_key: str = "", own_sandbox_only: bool = False,
+    raw: str,
+    *,
+    profile_home: Path | None = None,
+    workspace_key: str = "",
+    own_sandbox_only: bool = False,
     workspace_cwd: str = "",
 ) -> Path | None:
     """Map an agent-visible container path to its host bind mount, or None.
@@ -246,34 +286,51 @@ def _agent_container_path(
     try:
         from hermes_cli.config import get_hermes_home
         from terminal_backends.terminal_scope import (
-            build_profile_terminal_scope, get_terminal_scope, reset_terminal_scope,
+            build_profile_terminal_scope,
+            get_terminal_scope,
+            reset_terminal_scope,
         )
         from agent.runtime_scope import bind_terminal_policy
 
         candidate = Path(raw)
         with _agent_path_scope(profile_home):
-            translated = _translate_agent_path(candidate, workspace_key, own_sandbox_only, workspace_cwd)
+            translated = _translate_agent_path(
+                candidate, workspace_key, own_sandbox_only, workspace_cwd
+            )
             if translated is not None or get_terminal_scope() is not None:
                 return translated
             home = get_hermes_home()
-            token = bind_terminal_policy(build_profile_terminal_scope(home), profile_home=home)
+            token = bind_terminal_policy(
+                build_profile_terminal_scope(home), profile_home=home
+            )
             try:
-                return _translate_agent_path(candidate, workspace_key, own_sandbox_only, workspace_cwd)
+                return _translate_agent_path(
+                    candidate, workspace_key, own_sandbox_only, workspace_cwd
+                )
             finally:
                 reset_terminal_scope(token)
     except HTTPException:
         raise  # a Save refused in a fallback sandbox
     except Exception:  # fail open: translation is additive, the host path still serves
-        logger.debug("agent container path translation failed for %s", raw, exc_info=True)
+        logger.debug(
+            "agent container path translation failed for %s", raw, exc_info=True
+        )
         return None
 
 
-SANDBOX_NOT_FOUND = "File not found on the gateway host: the path may live inside the agent sandbox"
+SANDBOX_NOT_FOUND = (
+    "File not found on the gateway host: the path may live inside the agent sandbox"
+)
 
 
 def _agent_fs_path(
-    raw_path: str, *, cwd: str | None = None, profile_home: Path | None = None,
-    workspace_key: str = "", decode_fallback: bool = True, own_sandbox_only: bool = False,
+    raw_path: str,
+    *,
+    cwd: str | None = None,
+    profile_home: Path | None = None,
+    workspace_key: str = "",
+    decode_fallback: bool = True,
+    own_sandbox_only: bool = False,
     workspace_cwd: str = "",
 ) -> Path:
     """``_fs_path`` for agent-facing reads; container paths resolve to their host
@@ -292,12 +349,18 @@ def _agent_fs_path(
         if os.access(host, os.R_OK):
             return host
         translated = _agent_container_path(
-            _file_url_container_text(raw), profile_home=profile_home, workspace_key=workspace_key,
-            own_sandbox_only=own_sandbox_only, workspace_cwd=workspace_cwd,
+            _file_url_container_text(raw),
+            profile_home=profile_home,
+            workspace_key=workspace_key,
+            own_sandbox_only=own_sandbox_only,
+            workspace_cwd=workspace_cwd,
         )
         return translated if translated is not None else host
     translated = _agent_container_path(
-        raw, profile_home=profile_home, workspace_key=workspace_key, own_sandbox_only=own_sandbox_only,
+        raw,
+        profile_home=profile_home,
+        workspace_key=workspace_key,
+        own_sandbox_only=own_sandbox_only,
         workspace_cwd=workspace_cwd,
     )
     if translated is not None:
@@ -326,13 +389,20 @@ def _is_unmapped_container_path(raw: str, *, profile_home: Path | None = None) -
     if not raw.startswith("/") or raw.startswith("//"):
         return False
     try:
-        from gateway.platforms.base import _docker_env_active, _parse_docker_volume_mounts
+        from gateway.platforms.base import (
+            _docker_env_active,
+            _parse_docker_volume_mounts,
+        )
         from terminal_backends.local import _msys_to_windows_path
 
         with _agent_path_scope(profile_home):
             if not _docker_env_active() or _msys_to_windows_path(raw) != raw:
                 return False
-            roots = {"/workspace", "/root", *(c.as_posix() for _, c in _parse_docker_volume_mounts())}
+            roots = {
+                "/workspace",
+                "/root",
+                *(c.as_posix() for _, c in _parse_docker_volume_mounts()),
+            }
     except Exception:  # a refusal scope or import failure: just skip the hint
         logger.debug("container path classification failed for %s", raw, exc_info=True)
         return False
@@ -356,9 +426,13 @@ def _ensure_managed_root(raw_path: str | Path) -> Path:
         root.mkdir(parents=True, exist_ok=True)
         resolved = root.resolve()
     except (OSError, RuntimeError) as exc:
-        raise HTTPException(status_code=500, detail=f"Managed files root is unavailable: {exc}")
+        raise HTTPException(
+            status_code=500, detail=f"Managed files root is unavailable: {exc}"
+        )
     if not resolved.is_dir():
-        raise HTTPException(status_code=500, detail="Managed files root is not a directory")
+        raise HTTPException(
+            status_code=500, detail="Managed files root is not a directory"
+        )
     return resolved
 
 
@@ -414,6 +488,7 @@ def _dashboard_local_update_managed_externally() -> bool:
     """
     from hermes_cli.web_server import PROJECT_ROOT
     from hermes_cli.config import detect_install_method
+
     if _default_hermes_root_is_opt_data():
         return True
     try:
@@ -431,33 +506,55 @@ def _dashboard_local_update_managed_externally() -> bool:
     return True
 
 
-def _managed_files_policy(request: Optional[Request], *, create_root: bool = True) -> ManagedFilesPolicy:
+def _managed_files_policy(
+    request: Optional[Request], *, create_root: bool = True
+) -> ManagedFilesPolicy:
     raw_forced_root = os.environ.get(_MANAGED_FILES_ROOT_ENV, "").strip()
     if raw_forced_root:
-        root = _ensure_managed_root(raw_forced_root) if create_root else _canonical_path(Path(raw_forced_root))
-        return ManagedFilesPolicy(default_path=root, locked_root=root, can_change_path=False)
+        root = (
+            _ensure_managed_root(raw_forced_root)
+            if create_root
+            else _canonical_path(Path(raw_forced_root))
+        )
+        return ManagedFilesPolicy(
+            default_path=root, locked_root=root, can_change_path=False
+        )
 
     # Remote/OAuth access does not imply a hosted container (a gated macOS launchd
     # install still browses its home). Lock to /opt/data only when the Hermes
     # root actually IS /opt/data or HERMES_DASHBOARD_FILES_ROOT is set.
     if _default_hermes_root_is_opt_data():
-        root = _ensure_managed_root(_HOSTED_MANAGED_FILES_ROOT) if create_root else _HOSTED_MANAGED_FILES_ROOT
-        return ManagedFilesPolicy(default_path=root, locked_root=root, can_change_path=False)
+        root = (
+            _ensure_managed_root(_HOSTED_MANAGED_FILES_ROOT)
+            if create_root
+            else _HOSTED_MANAGED_FILES_ROOT
+        )
+        return ManagedFilesPolicy(
+            default_path=root, locked_root=root, can_change_path=False
+        )
 
     home = _canonical_path(Path.home())
     return ManagedFilesPolicy(default_path=home, locked_root=None, can_change_path=True)
 
 
 def _resolve_managed_path(
-    raw_path: str | None, request: Request, *, for_write: bool = False, create_root: bool = True,
+    raw_path: str | None,
+    request: Request,
+    *,
+    for_write: bool = False,
+    create_root: bool = True,
     for_agent_read: bool = False,
 ) -> tuple[ManagedFilesPolicy, Path, str]:
     policy = _managed_files_policy(request, create_root=create_root)
     text = _path_text(raw_path)
     root = policy.locked_root
 
-    if for_agent_read and text and not text.startswith("file:") and (
-            os.name == "nt" or not os.access(text, os.R_OK)):
+    if (
+        for_agent_read
+        and text
+        and not text.startswith("file:")
+        and (os.name == "nt" or not os.access(text, os.R_OK))
+    ):
         # Agent-emitted container paths (/workspace/...) resolve to their host
         # bind mount before the root checks, so the locked-root refusal below
         # still governs the translated target (#85238). A readable host path wins.
@@ -498,18 +595,30 @@ def _resolve_managed_path(
 
 def _managed_response_meta(policy: ManagedFilesPolicy) -> dict[str, Any]:
     locked_root = str(policy.locked_root) if policy.locked_root is not None else None
-    return {"root": locked_root, "locked_root": locked_root, "can_change_path": policy.can_change_path}
+    return {
+        "root": locked_root,
+        "locked_root": locked_root,
+        "can_change_path": policy.can_change_path,
+    }
 
 
 def _hosted_fs_path_allowed(root: Path, target: Path) -> bool:
-    from hermes_cli.web_routers.files import _is_local_sensitive_path, _is_sensitive_path
+    from hermes_cli.web_routers.files import (
+        _is_local_sensitive_path,
+        _is_sensitive_path,
+    )
 
     resolved = _canonical_path(target)
-    return (_path_is_under(root, resolved)
-            and not _is_sensitive_path(target) and not _is_local_sensitive_path(resolved))
+    return (
+        _path_is_under(root, resolved)
+        and not _is_sensitive_path(target)
+        and not _is_local_sensitive_path(resolved)
+    )
 
 
-def _hosted_fs_read_guard(target: Path, request: Optional[Request] = None) -> Path | None:
+def _hosted_fs_read_guard(
+    target: Path, request: Optional[Request] = None
+) -> Path | None:
     """Preview and Git reads share managed-file restrictions on locked deployments.
 
     ``request`` is unused (the policy is env/home driven) and optional so the
@@ -517,7 +626,9 @@ def _hosted_fs_read_guard(target: Path, request: Optional[Request] = None) -> Pa
     """
     root = _managed_files_policy(request, create_root=False).locked_root
     if root is not None and not _hosted_fs_path_allowed(root, target):
-        raise HTTPException(status_code=403, detail="Path is outside the managed read boundary")
+        raise HTTPException(
+            status_code=403, detail="Path is outside the managed read boundary"
+        )
     return root
 
 
@@ -545,7 +656,9 @@ def _managed_file_entry(
             if policy.locked_root is not None and not _path_is_under(
                 policy.locked_root, target.parent.resolve() / target.name
             ):
-                raise HTTPException(status_code=403, detail="Path outside managed files root")
+                raise HTTPException(
+                    status_code=403, detail="Path outside managed files root"
+                )
             return {
                 "name": target.name or resolved.name or str(resolved),
                 "path": str(target),
@@ -558,7 +671,9 @@ def _managed_file_entry(
         except OSError:
             pass
 
-    if policy.locked_root is not None and not _path_is_under(policy.locked_root, resolved):
+    if policy.locked_root is not None and not _path_is_under(
+        policy.locked_root, resolved
+    ):
         raise HTTPException(status_code=403, detail="Path outside managed files root")
 
     if st is None:
@@ -572,7 +687,11 @@ def _managed_file_entry(
             raise HTTPException(status_code=500, detail=f"Could not stat path: {exc}")
 
     is_dir = stat.S_ISDIR(st.st_mode)
-    mime_type = None if is_dir else (mimetypes.guess_type(resolved.name)[0] or "application/octet-stream")
+    mime_type = (
+        None
+        if is_dir
+        else (mimetypes.guess_type(resolved.name)[0] or "application/octet-stream")
+    )
     return {
         "name": target.name or resolved.name or str(resolved),
         "path": str(resolved),

@@ -59,7 +59,9 @@ def plugin_event_name(plugin_id: str, event: str, *, kind: str = "event") -> str
     mangled name would strand the desktop half waiting on a name nobody emits.
     """
     if not isinstance(plugin_id, str) or not _PLUGIN_ID_RE.match(plugin_id):
-        raise ValueError(f"invalid plugin id {plugin_id!r}: expected [a-z0-9_-]{{1,64}}")
+        raise ValueError(
+            f"invalid plugin id {plugin_id!r}: expected [a-z0-9_-]{{1,64}}"
+        )
     if not isinstance(event, str) or len(event) > 128 or not _EVENT_RE.match(event):
         raise ValueError(
             f"invalid plugin {kind} {event!r}: expected dot-separated segments of [A-Za-z0-9_-] "
@@ -68,7 +70,9 @@ def plugin_event_name(plugin_id: str, event: str, *, kind: str = "event") -> str
     return f"{PLUGIN_EVENT_PREFIX}{plugin_id}.{event}"
 
 
-def broadcast_plugin_event(plugin_id: str, event: str, payload: Optional[dict[str, Any]] = None) -> None:
+def broadcast_plugin_event(
+    plugin_id: str, event: str, payload: Optional[dict[str, Any]] = None
+) -> None:
     """Emit ``plugin.<plugin_id>.<event>`` to every connected client.
 
     Fire-and-forget and safe to call from any request handler: delivery fans out
@@ -76,7 +80,9 @@ def broadcast_plugin_event(plugin_id: str, event: str, payload: Optional[dict[st
     stalling the caller. ``payload`` must be a dict (or ``None`` for ``{}``).
     """
     if payload is not None and not isinstance(payload, dict):
-        raise TypeError(f"plugin event payload must be a dict or None, got {type(payload).__name__}")
+        raise TypeError(
+            f"plugin event payload must be a dict or None, got {type(payload).__name__}"
+        )
     name = plugin_event_name(plugin_id, event)
 
     # Late import: plugin backends load before the gateway server is up in some
@@ -87,14 +93,22 @@ def broadcast_plugin_event(plugin_id: str, event: str, payload: Optional[dict[st
     except ImportError:
         # A plugin-only process (``hermes plugins validate`` importing the backend, a trimmed
         # install) has no gateway at all: nobody to deliver to, and the handler must not die for it.
-        logger.warning("plugin event %s dropped: no tui_gateway in this process", name, exc_info=True)
+        logger.warning(
+            "plugin event %s dropped: no tui_gateway in this process",
+            name,
+            exc_info=True,
+        )
         return
 
     _broadcast_global_event(name, dict(payload or {}))
 
 
-def emit_plugin_session_event(plugin_id: str, session_id: str, event: str,
-                              payload: Optional[dict[str, Any]] = None) -> bool:
+def emit_plugin_session_event(
+    plugin_id: str,
+    session_id: str,
+    event: str,
+    payload: Optional[dict[str, Any]] = None,
+) -> bool:
     """Emit ``plugin.<plugin_id>.<event>`` to the viewers of ``session_id`` only, on that session's
     event stream (so a viewer that reconnects replays it). True when a live viewer took it; False when
     none did, or when this process holds no session authority with that session.
@@ -110,7 +124,9 @@ def emit_plugin_session_event(plugin_id: str, session_id: str, event: str,
     if not isinstance(session_id, str) or not session_id:
         raise ValueError("plugin session event needs a session_id")
     if payload is not None and not isinstance(payload, dict):
-        raise TypeError(f"plugin event payload must be a dict or None, got {type(payload).__name__}")
+        raise TypeError(
+            f"plugin event payload must be a dict or None, got {type(payload).__name__}"
+        )
     name = plugin_event_name(plugin_id, event)
     # Encoded here, at the caller: a frame the viewer's socket cannot encode would end that connection,
     # and NaN/Infinity are not JSON (a client's JSON.parse would drop the frame and its replay).
@@ -118,4 +134,5 @@ def emit_plugin_session_event(plugin_id: str, session_id: str, event: str,
     if _session_event_forwarder is not None:
         return bool(_session_event_forwarder(plugin_id, session_id, event, body))
     from gateway.session_plugin_rpc import publish_session_event
+
     return publish_session_event(session_id, name, body)

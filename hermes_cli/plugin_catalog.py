@@ -42,7 +42,17 @@ CATALOG_TIERS = ("official", "verified", "community")
 DEFAULT_TIERS = frozenset({"official", "verified"})
 # Browse taxonomy for the catalog page / picker. Entries without one land on the Desktop shelf
 # (the common case for community submissions); "general" is for plugins that fit no shelf.
-CATALOG_CATEGORIES = ("desktop", "memory", "platform", "web", "tools", "voice", "automation", "models", "general")
+CATALOG_CATEGORIES = (
+    "desktop",
+    "memory",
+    "platform",
+    "web",
+    "tools",
+    "voice",
+    "automation",
+    "models",
+    "general",
+)
 # Tried in order. deploy-site.yml mirrors the docs feed to hermes-assets after every Pages deploy.
 LIVE_CATALOG_URLS = (
     "https://hermes-assets.nousresearch.com/api/plugin-catalog.json",
@@ -63,8 +73,13 @@ _MAX_LIVE_BYTES = 16 * 1024 * 1024
 # The docs host 301s the document to GitHub Pages. A redirect anywhere else (or to plain http) is
 # refused: the document names the repo + sha every catalog install clones, so its integrity rests on
 # HTTPS to hosts Nous publishes to, and an open redirect must not extend that trust to a third host.
-_LIVE_CATALOG_HOSTS = frozenset({
-    "hermes-assets.nousresearch.com", "hermes-agent.nousresearch.com", "nousresearch.github.io"})
+_LIVE_CATALOG_HOSTS = frozenset(
+    {
+        "hermes-assets.nousresearch.com",
+        "hermes-agent.nousresearch.com",
+        "nousresearch.github.io",
+    }
+)
 _MAX_LIVE_REDIRECTS = 5
 
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -77,19 +92,29 @@ IMAGE_HOST_SUFFIX = ".githubusercontent.com"
 
 def is_allowed_image_url(url: str) -> bool:
     from urllib.parse import urlsplit
+
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
-    return parts.scheme == "https" and bool(host) and (host in IMAGE_HOSTS or host.endswith(IMAGE_HOST_SUFFIX))
+    return (
+        parts.scheme == "https"
+        and bool(host)
+        and (host in IMAGE_HOSTS or host.endswith(IMAGE_HOST_SUFFIX))
+    )
 
 
 def is_https_url(url: str) -> bool:
     """``docs_url`` lands in an ``<a href>`` on the dashboard: any https host, never ``javascript:``/``data:``."""
     from urllib.parse import urlsplit
+
     try:
         parts = urlsplit(url)
-    except ValueError:  # "https://[": a malformed authority drops the link, never the whole catalog
+    except (
+        ValueError
+    ):  # "https://[": a malformed authority drops the link, never the whole catalog
         return False
     return parts.scheme == "https" and bool((parts.hostname or "").strip())
+
+
 _NAME_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
 # One clause of a ``default: ">=X"`` spec: the validator's requires_hermes comparator, so a typo is no default.
 _DEFAULT_SPEC_CLAUSE_RE = re.compile(r"^\s*(>=|<=|==|!=|>|<)\s*\d+(\.\d+)*\s*$")
@@ -101,10 +126,14 @@ def _default_here(raw: Any) -> bool:
     plugin replacing a platform those cores still bundle becomes a default only on the release that drops it."""
     if raw is True:
         return True
-    if not isinstance(raw, str) or not raw.strip() or not all(
-            _DEFAULT_SPEC_CLAUSE_RE.match(clause) for clause in raw.split(",")):
+    if (
+        not isinstance(raw, str)
+        or not raw.strip()
+        or not all(_DEFAULT_SPEC_CLAUSE_RE.match(clause) for clause in raw.split(","))
+    ):
         return False
     from hermes_cli.plugins_manifest import requires_hermes_error
+
     return requires_hermes_error({"requires_hermes": raw}) is None
 
 
@@ -133,6 +162,7 @@ class ReviewedScanFinding:
     the pin, so those lines are too, and an occurrence at any other line (a broadened pattern, a new
     match) is not the one reviewed. ``reason`` is shown wherever the finding is reported. It binds to
     the entry's ``sha`` only: an install at any other commit, or from a URL, never sees it."""
+
     pattern_id: str
     file: str
     lines: tuple[int, ...]
@@ -141,9 +171,9 @@ class ReviewedScanFinding:
 
 @dataclass
 class PluginCatalogEntry:
-    name: str                 # catalog key, [a-z0-9_-]{1,64}
-    repo: str                 # https:// git URL
-    sha: str                  # 40-hex pinned commit — mandatory
+    name: str  # catalog key, [a-z0-9_-]{1,64}
+    repo: str  # https:// git URL
+    sha: str  # 40-hex pinned commit — mandatory
     description: str
     maintainer: str
     tier: str = "community"
@@ -151,17 +181,25 @@ class PluginCatalogEntry:
     requires_hermes: str = ""
     subdir: str = ""
     docs_url: str = ""
-    version: str = ""            # human label for the pinned sha ("1.4.0"); cosmetic, never parsed
-    image: str = ""              # https image URL on a GitHub host; shown on catalog cards
-    screenshots: list[str] = field(default_factory=list)  # GitHub-hosted https URLs; gallery on /marketplace/<name>
-    readme: bool = False         # the Marketplace renders the README from the pinned commit on the entry's page
+    version: str = (
+        ""  # human label for the pinned sha ("1.4.0"); cosmetic, never parsed
+    )
+    image: str = ""  # https image URL on a GitHub host; shown on catalog cards
+    screenshots: list[str] = field(
+        default_factory=list
+    )  # GitHub-hosted https URLs; gallery on /marketplace/<name>
+    readme: bool = False  # the Marketplace renders the README from the pinned commit on the entry's page
     platforms: list[str] = field(default_factory=list)  # empty = all OSes
-    title: str = ""              # human name ("NVIDIA App"); empty = derived from ``name``
-    onboarding: bool = False     # curated: offered on the desktop onboarding card
-    default: bool = False        # installed and enabled once in every home (official/verified only); a
+    title: str = ""  # human name ("NVIDIA App"); empty = derived from ``name``
+    onboarding: bool = False  # curated: offered on the desktop onboarding card
+    default: bool = (
+        False  # installed and enabled once in every home (official/verified only); a
+    )
     #                              ``default: ">=X"`` spec is resolved against the running Hermes here
     capabilities: CatalogCapabilities = field(default_factory=CatalogCapabilities)
-    known_issues: list[str] = field(default_factory=list)  # #124058: informational; drivers come from plugin-catalog/*.yaml
+    known_issues: list[str] = field(
+        default_factory=list
+    )  # #124058: informational; drivers come from plugin-catalog/*.yaml
     # Maintainer-set: scanner findings reviewed at ``sha`` that stop counting toward the scan verdict there.
     reviewed_scan_findings: tuple[ReviewedScanFinding, ...] = ()
     # Lookup-time, not catalog data: True when the live catalog could not be read and this entry is the
@@ -176,16 +214,29 @@ class PluginCatalogEntry:
     def to_dict(self) -> dict[str, Any]:
         caps = self.capabilities
         return {
-            "name": self.name, "repo": self.repo, "sha": self.sha, "description": self.description,
-            "maintainer": self.maintainer, "tier": self.tier, "category": self.category,
+            "name": self.name,
+            "repo": self.repo,
+            "sha": self.sha,
+            "description": self.description,
+            "maintainer": self.maintainer,
+            "tier": self.tier,
+            "category": self.category,
             "requires_hermes": self.requires_hermes,
-            "subdir": self.subdir, "docs_url": self.docs_url, "version": self.version, "image": self.image,
-            "screenshots": list(self.screenshots), "readme": self.readme,
-            "platforms": list(self.platforms), "title": self.title, "onboarding": self.onboarding,
+            "subdir": self.subdir,
+            "docs_url": self.docs_url,
+            "version": self.version,
+            "image": self.image,
+            "screenshots": list(self.screenshots),
+            "readme": self.readme,
+            "platforms": list(self.platforms),
+            "title": self.title,
+            "onboarding": self.onboarding,
             "default": self.default,
             "capabilities": {
-                "provides_tools": list(caps.provides_tools), "provides_hooks": list(caps.provides_hooks),
-                "provides_middleware": list(caps.provides_middleware), "requires_env": list(caps.requires_env),
+                "provides_tools": list(caps.provides_tools),
+                "provides_hooks": list(caps.provides_hooks),
+                "provides_middleware": list(caps.provides_middleware),
+                "requires_env": list(caps.requires_env),
             },
             "known_issues": list(self.known_issues),
         }
@@ -198,8 +249,13 @@ def get_catalog_dir() -> Path:
 
 # ── Parsing ──────────────────────────────────────────────────────────────────
 
+
 def _str_list(raw: Any) -> list[str]:
-    return [str(x) for x in raw if isinstance(x, (str, int, float))] if isinstance(raw, list) else []
+    return (
+        [str(x) for x in raw if isinstance(x, (str, int, float))]
+        if isinstance(raw, list)
+        else []
+    )
 
 
 # A path the scanner reports (``a/b/c``), never a pattern: no wildcard, no ``.``/``..`` segment.
@@ -209,22 +265,41 @@ _PATTERN_ID_RE = re.compile(r"^[a-z0-9_]{1,64}$")
 
 def _reviewed_scan_finding(raw: Any) -> Optional[ReviewedScanFinding]:
     """One well-formed ``reviewed_scan_findings`` item, or ``None``."""
-    if not isinstance(raw, dict) or set(raw) != {"pattern_id", "file", "lines", "reason"}:
+    if not isinstance(raw, dict) or set(raw) != {
+        "pattern_id",
+        "file",
+        "lines",
+        "reason",
+    }:
         return None
-    pattern_id, file, lines, reason = raw["pattern_id"], raw["file"], raw["lines"], raw["reason"]
-    if not (isinstance(pattern_id, str) and _PATTERN_ID_RE.match(pattern_id)
-            and isinstance(file, str) and _REVIEWED_FILE_RE.match(file)
-            and not any(seg in (".", "..") for seg in file.split("/"))
-            and _reviewed_lines(lines)
-            and isinstance(reason, str) and reason.strip()):
+    pattern_id, file, lines, reason = (
+        raw["pattern_id"],
+        raw["file"],
+        raw["lines"],
+        raw["reason"],
+    )
+    if not (
+        isinstance(pattern_id, str)
+        and _PATTERN_ID_RE.match(pattern_id)
+        and isinstance(file, str)
+        and _REVIEWED_FILE_RE.match(file)
+        and not any(seg in (".", "..") for seg in file.split("/"))
+        and _reviewed_lines(lines)
+        and isinstance(reason, str)
+        and reason.strip()
+    ):
         return None
     return ReviewedScanFinding(pattern_id, file, tuple(lines), reason.strip())
 
 
 def _reviewed_lines(lines: Any) -> bool:
     """A non-empty list of distinct 1-based line numbers (``bool`` is not a line number)."""
-    return (isinstance(lines, list) and bool(lines)
-            and all(type(n) is int and n > 0 for n in lines) and len(set(lines)) == len(lines))
+    return (
+        isinstance(lines, list)
+        and bool(lines)
+        and all(type(n) is int and n > 0 for n in lines)
+        and len(set(lines)) == len(lines)
+    )
 
 
 def _reviewed_scan_findings(raw: Any, label: str) -> tuple[ReviewedScanFinding, ...]:
@@ -233,7 +308,10 @@ def _reviewed_scan_findings(raw: Any, label: str) -> tuple[ReviewedScanFinding, 
     items = raw if isinstance(raw, list) else []
     parsed = tuple(r for r in map(_reviewed_scan_finding, items) if r is not None)
     if len(parsed) != len(items) or (raw is not None and not isinstance(raw, list)):
-        logger.warning("Plugin catalog: %s: ignoring malformed reviewed_scan_findings item(s)", label)
+        logger.warning(
+            "Plugin catalog: %s: ignoring malformed reviewed_scan_findings item(s)",
+            label,
+        )
     return parsed
 
 
@@ -248,13 +326,18 @@ def entry_from_mapping(data: Any, label: str) -> Optional[PluginCatalogEntry]:
     tier = str(data.get("tier") or "community")
     category = str(data.get("category") or "desktop")
     problem = (
-        f"invalid name {name!r} (must match [a-z0-9_-]{{1,64}})" if not _NAME_RE.match(name)
-        else f"repo must be an https:// URL (got {repo!r})" if not repo.startswith("https://")
-        else f"sha must be a full 40-character hex commit SHA (got {data.get('sha')!r})" if not _SHA_RE.match(sha)
-        else f"tier must be one of {'/'.join(CATALOG_TIERS)} (got {tier!r})" if tier not in CATALOG_TIERS
+        f"invalid name {name!r} (must match [a-z0-9_-]{{1,64}})"
+        if not _NAME_RE.match(name)
+        else f"repo must be an https:// URL (got {repo!r})"
+        if not repo.startswith("https://")
+        else f"sha must be a full 40-character hex commit SHA (got {data.get('sha')!r})"
+        if not _SHA_RE.match(sha)
+        else f"tier must be one of {'/'.join(CATALOG_TIERS)} (got {tier!r})"
+        if tier not in CATALOG_TIERS
         else f"category must be one of {'/'.join(CATALOG_CATEGORIES)} (got {category!r})"
         if category not in CATALOG_CATEGORIES
-        else None)
+        else None
+    )
     if problem:
         logger.warning("Plugin catalog: %s: %s", label, problem)
         return None
@@ -262,39 +345,73 @@ def entry_from_mapping(data: Any, label: str) -> Optional[PluginCatalogEntry]:
     caps: dict[str, Any] = caps_raw if isinstance(caps_raw, dict) else {}
     version = str(data.get("version") or "").strip()
     if version and not _VERSION_RE.match(version):
-        logger.warning("Plugin catalog: %s: ignoring version %r (max 32 chars of [A-Za-z0-9._+-])", label, version)
+        logger.warning(
+            "Plugin catalog: %s: ignoring version %r (max 32 chars of [A-Za-z0-9._+-])",
+            label,
+            version,
+        )
         version = ""
     image = str(data.get("image") or "").strip()
     if image and not is_allowed_image_url(image):
-        logger.warning("Plugin catalog: %s: ignoring image %r (must be https on a GitHub host)", label, image)
+        logger.warning(
+            "Plugin catalog: %s: ignoring image %r (must be https on a GitHub host)",
+            label,
+            image,
+        )
         image = ""
     docs_url = str(data.get("docs_url") or "").strip()
     if docs_url and not is_https_url(docs_url):
-        logger.warning("Plugin catalog: %s: ignoring docs_url %r (must be an https URL)", label, docs_url)
+        logger.warning(
+            "Plugin catalog: %s: ignoring docs_url %r (must be an https URL)",
+            label,
+            docs_url,
+        )
         docs_url = ""
     default = _default_here(data.get("default"))
     if default and tier not in DEFAULT_TIERS:
-        logger.warning("Plugin catalog: %s: ignoring default: true (tier %s; only %s entries ship by default)",
-                       label, tier, "/".join(sorted(DEFAULT_TIERS)))
+        logger.warning(
+            "Plugin catalog: %s: ignoring default: true (tier %s; only %s entries ship by default)",
+            label,
+            tier,
+            "/".join(sorted(DEFAULT_TIERS)),
+        )
         default = False
-    screenshots = [s for s in _str_list(data.get("screenshots")) if is_allowed_image_url(s)]
+    screenshots = [
+        s for s in _str_list(data.get("screenshots")) if is_allowed_image_url(s)
+    ]
     if len(screenshots) != len(_str_list(data.get("screenshots"))):
-        logger.warning("Plugin catalog: %s: ignoring screenshots off GitHub hosts", label)
+        logger.warning(
+            "Plugin catalog: %s: ignoring screenshots off GitHub hosts", label
+        )
     return PluginCatalogEntry(
-        name=name, repo=repo, sha=sha,
+        name=name,
+        repo=repo,
+        sha=sha,
         description=str(data.get("description") or "").strip(),
-        maintainer=str(data.get("maintainer") or "").strip(), tier=tier, category=category,
+        maintainer=str(data.get("maintainer") or "").strip(),
+        tier=tier,
+        category=category,
         requires_hermes=str(data.get("requires_hermes") or "").strip(),
-        subdir=str(data.get("subdir") or "").strip(), docs_url=docs_url,
-        version=version, image=image, screenshots=screenshots, readme=data.get("readme") is not False,
+        subdir=str(data.get("subdir") or "").strip(),
+        docs_url=docs_url,
+        version=version,
+        image=image,
+        screenshots=screenshots,
+        readme=data.get("readme") is not False,
         platforms=_str_list(data.get("platforms")),
-        title=str(data.get("title") or "").strip(), onboarding=data.get("onboarding") is True, default=default,
+        title=str(data.get("title") or "").strip(),
+        onboarding=data.get("onboarding") is True,
+        default=default,
         known_issues=_str_list(data.get("known_issues")),
-        reviewed_scan_findings=_reviewed_scan_findings(data.get("reviewed_scan_findings"), label),
+        reviewed_scan_findings=_reviewed_scan_findings(
+            data.get("reviewed_scan_findings"), label
+        ),
         capabilities=CatalogCapabilities(
-            provides_tools=_str_list(caps.get("provides_tools")), provides_hooks=_str_list(caps.get("provides_hooks")),
+            provides_tools=_str_list(caps.get("provides_tools")),
+            provides_hooks=_str_list(caps.get("provides_hooks")),
             provides_middleware=_str_list(caps.get("provides_middleware")),
-            requires_env=_str_list(caps.get("requires_env"))),
+            requires_env=_str_list(caps.get("requires_env")),
+        ),
     )
 
 
@@ -312,6 +429,7 @@ def _read_yaml(path: Path) -> Any:
     install of a default-plugins pass reads the whole in-tree catalog, thousands of files, again; the caller
     gets its own copy."""
     from utils import file_cache_version
+
     with _YAML_CACHE_LOCK:
         try:
             signature = file_cache_version(path)
@@ -333,12 +451,19 @@ def _removed_from_list(raw_list: Any) -> list[RemovedEntry]:
     if not isinstance(raw_list, list):
         return []
     return [
-        RemovedEntry(name=str(r["name"]), repo=str(r.get("repo") or ""), reason=str(r.get("reason") or ""),
-                     date=str(r.get("date") or ""))
-        for r in raw_list if isinstance(r, dict) and r.get("name")]
+        RemovedEntry(
+            name=str(r["name"]),
+            repo=str(r.get("repo") or ""),
+            reason=str(r.get("reason") or ""),
+            date=str(r.get("date") or ""),
+        )
+        for r in raw_list
+        if isinstance(r, dict) and r.get("name")
+    ]
 
 
 # ── In-tree catalog ──────────────────────────────────────────────────────────
+
 
 def load_catalog(catalog_dir: Optional[Path] = None) -> list[PluginCatalogEntry]:
     """Every valid ``*.yaml`` entry in the catalog dir (``removed.yaml`` excluded), sorted by file name.
@@ -364,17 +489,27 @@ def load_removed_list(catalog_dir: Optional[Path] = None) -> list[RemovedEntry]:
     return _removed_from_list(data.get("removed")) if isinstance(data, dict) else []
 
 
-def get_catalog_entry(name: str, catalog_dir: Optional[Path] = None) -> Optional[PluginCatalogEntry]:
+def get_catalog_entry(
+    name: str, catalog_dir: Optional[Path] = None
+) -> Optional[PluginCatalogEntry]:
     return next((e for e in load_catalog(catalog_dir) if e.name == name), None)
 
 
-def filter_entries(entries: list[PluginCatalogEntry], query: str) -> list[PluginCatalogEntry]:
+def filter_entries(
+    entries: list[PluginCatalogEntry], query: str
+) -> list[PluginCatalogEntry]:
     """Case-insensitive substring match over name, description and declared tools; empty query = all."""
     q = (query or "").strip().lower()
     if not q:
         return entries
-    return [e for e in entries
-            if any(q in h.lower() for h in (e.name, e.description, *e.capabilities.provides_tools))]
+    return [
+        e
+        for e in entries
+        if any(
+            q in h.lower()
+            for h in (e.name, e.description, *e.capabilities.provides_tools)
+        )
+    ]
 
 
 def search_catalog(query: str) -> list[PluginCatalogEntry]:
@@ -383,7 +518,9 @@ def search_catalog(query: str) -> list[PluginCatalogEntry]:
 
 # ── Removed / blocklist ──────────────────────────────────────────────────────
 
-_SCP_URL_RE = re.compile(r"^(?:[^@/\s]+@)?([^:/\s]+):(?!//)(.+)$")  # git@host:owner/repo
+_SCP_URL_RE = re.compile(
+    r"^(?:[^@/\s]+@)?([^:/\s]+):(?!//)(.+)$"
+)  # git@host:owner/repo
 
 
 def _normalize_repo(url: str) -> str:
@@ -391,6 +528,7 @@ def _normalize_repo(url: str) -> str:
     spelling, not identity — the kill list must match ``git@github.com:Evil/Bad.git`` when it names
     ``https://github.com/evil/bad``."""
     from urllib.parse import urlsplit
+
     text = url.strip()
     scp = _SCP_URL_RE.match(text)
     if scp:
@@ -398,7 +536,9 @@ def _normalize_repo(url: str) -> str:
     else:
         try:
             parts = urlsplit(text) if "://" in text else None
-        except ValueError:  # a malformed URL (``https://[bad``) is compared as plain text
+        except (
+            ValueError
+        ):  # a malformed URL (``https://[bad``) is compared as plain text
             parts = None
         host, path = (parts.hostname or "", parts.path) if parts else ("", text)
     host = host.lower().removeprefix("www.")
@@ -406,7 +546,9 @@ def _normalize_repo(url: str) -> str:
     return f"{host}/{path}" if host else path
 
 
-def find_removed(name_or_repo: str, catalog_dir: Optional[Path] = None) -> Optional[RemovedEntry]:
+def find_removed(
+    name_or_repo: str, catalog_dir: Optional[Path] = None
+) -> Optional[RemovedEntry]:
     """Match a catalog name or repo URL (``.git``/trailing-slash insensitive) against the kill list.
 
     The in-tree list and the live-fetched list are UNIONED: a removal published after this checkout
@@ -452,8 +594,10 @@ def match_removed(
 
 # ── Live catalog ─────────────────────────────────────────────────────────────
 
+
 def _live_cache_path() -> Path:
     from hermes_constants import get_hermes_home
+
     return get_hermes_home() / "cache" / "plugin-catalog.json"
 
 
@@ -470,7 +614,9 @@ def invalidate_live_cache_for_home(home: Path) -> None:
     try:
         (Path(home) / "cache" / "plugin-catalog.json").unlink(missing_ok=True)
     except Exception as exc:
-        logger.debug("Plugin catalog: could not drop the live cache under %s: %s", home, exc)
+        logger.debug(
+            "Plugin catalog: could not drop the live cache under %s: %s", home, exc
+        )
 
 
 # Wall-clock deadline of the last failed live fetch. Without it a dead catalog host costs one
@@ -533,12 +679,19 @@ def _check_live_payload(body: bytes) -> None:
 def _download_from(httpx: Any, url: str, deadline: float) -> bytes:
     for _hop in range(_MAX_LIVE_REDIRECTS + 1):
         timeout = max(0.1, min(_REQUEST_TIMEOUT, deadline - time.monotonic()))
-        with httpx.stream("GET", url, headers={"Accept-Encoding": "gzip"}, timeout=timeout,
-                          follow_redirects=False) as resp:
+        with httpx.stream(
+            "GET",
+            url,
+            headers={"Accept-Encoding": "gzip"},
+            timeout=timeout,
+            follow_redirects=False,
+        ) as resp:
             if resp.next_request is not None:
                 target = resp.next_request.url
                 if target.scheme != "https" or target.host not in _LIVE_CATALOG_HOSTS:
-                    raise ValueError(f"live catalog redirected off the catalog hosts: {target}")
+                    raise ValueError(
+                        f"live catalog redirected off the catalog hosts: {target}"
+                    )
                 url = str(target)
                 continue
             resp.raise_for_status()
@@ -564,13 +717,20 @@ def _read_capped(resp: Any, deadline: float) -> bytes:
         raw_len += len(chunk)
         if inflate is None:
             body += chunk
-        while inflate is not None and chunk and not inflate.eof and len(body) <= _MAX_LIVE_BYTES:
+        while (
+            inflate is not None
+            and chunk
+            and not inflate.eof
+            and len(body) <= _MAX_LIVE_BYTES
+        ):
             body += inflate.decompress(chunk, _MAX_LIVE_BYTES + 1 - len(body))
             chunk = inflate.unconsumed_tail
         if len(body) > _MAX_LIVE_BYTES or raw_len > _MAX_LIVE_BYTES:
             raise ValueError("live catalog payload too large")
         if time.monotonic() > deadline:
-            raise TimeoutError(f"live catalog download exceeded {_DOWNLOAD_DEADLINE_SECONDS:g}s")
+            raise TimeoutError(
+                f"live catalog download exceeded {_DOWNLOAD_DEADLINE_SECONDS:g}s"
+            )
     if inflate is not None and not inflate.eof:
         raise ValueError("live catalog: truncated gzip body")
     return bytes(body)
@@ -585,7 +745,11 @@ def fetch_live_catalog(*, force: bool = False) -> Optional[dict[str, Any]]:
     global _live_fetch_failed_until
     cache = _live_cache_path()
     try:
-        if not force and cache.is_file() and time.time() - cache.stat().st_mtime < LIVE_CATALOG_TTL_SECONDS:
+        if (
+            not force
+            and cache.is_file()
+            and time.time() - cache.stat().st_mtime < LIVE_CATALOG_TTL_SECONDS
+        ):
             data = json.loads(cache.read_text(encoding="utf-8-sig"))
             _live_fetch_failed_until = 0.0
             return data
@@ -613,7 +777,9 @@ def fetch_live_catalog(*, force: bool = False) -> Optional[dict[str, Any]]:
         return _stale_live_cache(cache)
 
 
-_in_tree_catalog_time: Optional[float] = -1.0  # -1 = not resolved yet; None = no usable in-tree time
+_in_tree_catalog_time: Optional[
+    float
+] = -1.0  # -1 = not resolved yet; None = no usable in-tree time
 
 
 def in_tree_catalog_time() -> Optional[float]:
@@ -634,7 +800,16 @@ def in_tree_catalog_time() -> Optional[float]:
             # Path history needs missing trees on tree:0 clones. The shared probe disables
             # lazy fetch only for its child and bounds timeout cleanup on every platform.
             out = bounded_git_probe(
-                ["git", "-C", str(root), "log", "-1", "--format=%ct", "--", "plugin-catalog"],
+                [
+                    "git",
+                    "-C",
+                    str(root),
+                    "log",
+                    "-1",
+                    "--format=%ct",
+                    "--",
+                    "plugin-catalog",
+                ],
                 timeout=10,
             )
             resolved = float(out) if out else None
@@ -667,13 +842,16 @@ def _live_generated_time(data: dict[str, Any]) -> Optional[float]:
         return None
     try:
         from datetime import datetime, timezone
+
         parsed = datetime.fromisoformat(raw)
         return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp()
     except ValueError:
         return None
 
 
-def _prefer_in_tree_entry(tree: PluginCatalogEntry, live: PluginCatalogEntry, tree_is_newer: Optional[bool]) -> bool:
+def _prefer_in_tree_entry(
+    tree: PluginCatalogEntry, live: PluginCatalogEntry, tree_is_newer: Optional[bool]
+) -> bool:
     """For one entry present in both sources with a different pin: the newer catalog wins. Newer is
     decided by the checkout's catalog commit time vs the doc's ``generated_at`` when both resolve;
     otherwise by the entries' ``version`` labels when both parse; otherwise the live doc wins (a release
@@ -685,6 +863,7 @@ def _prefer_in_tree_entry(tree: PluginCatalogEntry, live: PluginCatalogEntry, tr
     if tree.version and live.version:
         try:
             from packaging.version import Version
+
             return Version(tree.version) > Version(live.version)
         except Exception:
             return False
@@ -699,17 +878,28 @@ def entries_from_live_payload(data: Any) -> Optional[list[PluginCatalogEntry]]:
     raw_entries = data.get("entries")
     if not isinstance(raw_entries, list) or not raw_entries:
         return None
-    entries = [e for i, raw in enumerate(raw_entries)
-               if (e := entry_from_mapping(raw, f"{LIVE_CATALOG_URLS[0]}#{i}")) is not None]
+    entries = [
+        e
+        for i, raw in enumerate(raw_entries)
+        if (e := entry_from_mapping(raw, f"{LIVE_CATALOG_URLS[0]}#{i}")) is not None
+    ]
     if not entries:
         return None
     in_tree = {e.name: e for e in load_catalog()}
     live_t, tree_t = _live_generated_time(data), in_tree_catalog_time()
-    tree_is_newer = (tree_t > live_t) if (live_t is not None and tree_t is not None) else None
-    raw_by_name = {str(raw.get("name")): raw for raw in raw_entries if isinstance(raw, dict)}
-    return [in_tree[e.name] if e.name in in_tree and _prefer_in_tree_entry(in_tree[e.name], e, tree_is_newer)
-            else _with_curated_fields(e, in_tree.get(e.name), raw_by_name.get(e.name) or {})
-            for e in entries]
+    tree_is_newer = (
+        (tree_t > live_t) if (live_t is not None and tree_t is not None) else None
+    )
+    raw_by_name = {
+        str(raw.get("name")): raw for raw in raw_entries if isinstance(raw, dict)
+    }
+    return [
+        in_tree[e.name]
+        if e.name in in_tree
+        and _prefer_in_tree_entry(in_tree[e.name], e, tree_is_newer)
+        else _with_curated_fields(e, in_tree.get(e.name), raw_by_name.get(e.name) or {})
+        for e in entries
+    ]
 
 
 def live_cache_signature(max_age: float = LIVE_CATALOG_TTL_SECONDS) -> Optional[str]:
@@ -725,7 +915,9 @@ def live_cache_signature(max_age: float = LIVE_CATALOG_TTL_SECONDS) -> Optional[
     return f"{st.st_mtime_ns}:{st.st_size}"
 
 
-def load_catalog_cached(max_age: float = LIVE_CATALOG_TTL_SECONDS) -> Optional[list[PluginCatalogEntry]]:
+def load_catalog_cached(
+    max_age: float = LIVE_CATALOG_TTL_SECONDS,
+) -> Optional[list[PluginCatalogEntry]]:
     """Merged catalog entries from the on-disk live cache when younger than *max_age* (default
     :data:`LIVE_CATALOG_TTL_SECONDS`), with ZERO network I/O. Returns ``None`` when the cache is missing,
     older, or unreadable."""
@@ -742,7 +934,8 @@ def load_catalog_cached(max_age: float = LIVE_CATALOG_TTL_SECONDS) -> Optional[l
 # One snapshot for the kill list, pin checks and re-pins in a manual operation.
 # Resolve lazily: a check without catalog installs needs no network request.
 _update_catalog: ContextVar[Callable[[], Optional[dict[str, Any]]] | None] = ContextVar(
-    "plugin_update_catalog", default=None)
+    "plugin_update_catalog", default=None
+)
 
 
 @contextmanager
@@ -778,8 +971,9 @@ def load_catalog_live() -> list[PluginCatalogEntry]:
 _CURATED_FIELDS = ("onboarding", "title", "default")
 
 
-def _with_curated_fields(live: PluginCatalogEntry, tree: Optional[PluginCatalogEntry], raw: dict[str, Any]
-                         ) -> PluginCatalogEntry:
+def _with_curated_fields(
+    live: PluginCatalogEntry, tree: Optional[PluginCatalogEntry], raw: dict[str, Any]
+) -> PluginCatalogEntry:
     if tree is None or tree.sha != live.sha:
         return live
     missing = {key: getattr(tree, key) for key in _CURATED_FIELDS if key not in raw}
@@ -800,24 +994,36 @@ def find_catalog_entry_for_user(name: str) -> Optional[PluginCatalogEntry]:
     """What a user typed (``hermes plugins install|info <name>``): the exact entry, else the one a bundled
     name that left core (``google_meet``) now names (``google-meet``)."""
     from hermes_cli.left_core_migration import legacy_plugin_alias
+
     alias = legacy_plugin_alias(name)
     entries = load_catalog_live()
     return next((e for e in entries if e.name == name), None) or (
-        next((e for e in entries if e.name == alias), None) if alias else None)
+        next((e for e in entries if e.name == alias), None) if alias else None
+    )
 
 
 # ── Human summaries ──────────────────────────────────────────────────────────
 
+
 def entry_capability_summary(entry: PluginCatalogEntry) -> str:
     """One paragraph shown at install/enable prompts: what the user is granting."""
     caps = entry.capabilities
-    parts = [f"{label} {', '.join(items)}" for label, items in (
-        ("registers tool(s):", caps.provides_tools), ("hook(s):", caps.provides_hooks),
-        ("middleware:", caps.provides_middleware), ("requires env var(s):", caps.requires_env)) if items]
+    parts = [
+        f"{label} {', '.join(items)}"
+        for label, items in (
+            ("registers tool(s):", caps.provides_tools),
+            ("hook(s):", caps.provides_hooks),
+            ("middleware:", caps.provides_middleware),
+            ("requires env var(s):", caps.requires_env),
+        )
+        if items
+    ]
     bits = [f"{entry.name} ({entry.tier}, maintained by {entry.maintainer})"]
     if entry.description:
         bits.append(entry.description)
-    bits.append(f"This plugin {'; '.join(parts) if parts else 'declares no tools, hooks, middleware, or env vars'}.")
+    bits.append(
+        f"This plugin {'; '.join(parts) if parts else 'declares no tools, hooks, middleware, or env vars'}."
+    )
     if entry.platforms:
         bits.append(f"Platforms: {', '.join(entry.platforms)}.")
     if entry.requires_hermes:

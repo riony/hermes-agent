@@ -7,9 +7,7 @@ import shutil
 import sys
 from typing import Optional, Sequence
 
-from hermes_cli._parser import (
-    PRE_ARGPARSE_INHERITED_FLAGS, build_top_level_parser
-)
+from hermes_cli._parser import PRE_ARGPARSE_INHERITED_FLAGS, build_top_level_parser
 
 
 def _build_inherited_flag_table() -> list[tuple[str, bool]]:
@@ -51,7 +49,11 @@ def _extract_inherited_flags(argv: Sequence[str]) -> list[str]:
         for flag, takes_value in _INHERITED_FLAGS_TABLE:
             if arg == flag:
                 flags.append(arg)
-                if takes_value and i + 1 < len(argv) and not argv[i + 1].startswith("-"):
+                if (
+                    takes_value
+                    and i + 1 < len(argv)
+                    and not argv[i + 1].startswith("-")
+                ):
                     flags.append(argv[i + 1])
                     i += 1
                 break
@@ -85,7 +87,9 @@ def resolve_hermes_bin() -> Optional[str]:
 
     # Absolute executable (nix store, venv wrappers, …), then relative-to-CWD, then PATH.
     if (
-        os.path.isabs(argv0) and os.path.isfile(argv0) and os.access(argv0, os.X_OK)
+        os.path.isabs(argv0)
+        and os.path.isfile(argv0)
+        and os.access(argv0, os.X_OK)
         and not _is_unsafe_python_launcher(argv0)
     ):
         return argv0
@@ -100,7 +104,10 @@ def resolve_hermes_bin() -> Optional[str]:
 
 
 def build_relaunch_argv(
-    extra_args: Sequence[str], *, preserve_inherited: bool = True, original_argv: Optional[Sequence[str]] = None
+    extra_args: Sequence[str],
+    *,
+    preserve_inherited: bool = True,
+    original_argv: Optional[Sequence[str]] = None,
 ) -> list[str]:
     """Construct an argv list for replacing the current process with hermes."""
     bin_path = resolve_hermes_bin()
@@ -113,7 +120,10 @@ def build_relaunch_argv(
 
 
 def relaunch(
-    extra_args: Sequence[str], *, preserve_inherited: bool = True, original_argv: Optional[Sequence[str]] = None
+    extra_args: Sequence[str],
+    *,
+    preserve_inherited: bool = True,
+    original_argv: Optional[Sequence[str]] = None,
 ) -> None:
     """Replace the current process with a fresh hermes invocation.
 
@@ -122,10 +132,13 @@ def relaunch(
     """
     from hermes_cli.terminal_notify import restore_osc7577_token
 
-    new_argv = build_relaunch_argv(extra_args, preserve_inherited=preserve_inherited, original_argv=original_argv)
+    new_argv = build_relaunch_argv(
+        extra_args, preserve_inherited=preserve_inherited, original_argv=original_argv
+    )
     restore_osc7577_token()
     if sys.platform == "win32":
         import subprocess
+
         try:
             result = subprocess.run(new_argv, check=False)
             sys.exit(result.returncode)
@@ -143,7 +156,9 @@ def relaunch(
             sys.exit(1)
     else:
         from hermes_cli.cpu_profile import write_cpu_profile
-        from hermes_cli.observability.shared_metrics_startup import mark_in_place_relaunch
+        from hermes_cli.observability.shared_metrics_startup import (
+            mark_in_place_relaunch,
+        )
 
         mark_in_place_relaunch()
         write_cpu_profile()  # exec skips atexit

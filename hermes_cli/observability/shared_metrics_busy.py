@@ -33,27 +33,44 @@ from typing import Any, Callable
 logger = logging.getLogger(__name__)
 
 BUSY_ARRIVAL_METRIC = "hermes.gateway.busy_arrival.count"
-BUSY_ARRIVAL_DISPOSITIONS = frozenset({"queued", "steered", "interrupted", "merged", "dropped", "other"})
-BUSY_WAIT_BUCKETS = frozenset({"lt_5s", "5s_to_30s", "30s_to_2m", "2m_to_10m", "gte_10m", "never"})
+BUSY_ARRIVAL_DISPOSITIONS = frozenset(
+    {"queued", "steered", "interrupted", "merged", "dropped", "other"}
+)
+BUSY_WAIT_BUCKETS = frozenset(
+    {"lt_5s", "5s_to_30s", "30s_to_2m", "2m_to_10m", "gte_10m", "never"}
+)
 BUSY_PEAK_FIELD = "gateway_peak_busy_chats_bucket"
 # Terminal FIFO outcomes of a row that reached the agent; any other (``cancelled``, ``rejected``, a
 # deleted row) never ran.
-_REACHED_OUTCOMES = frozenset({"completed", "interrupted", "failed", "steered", "steering"})
-_WAIT_THRESHOLDS = ((5.0, "lt_5s"), (30.0, "5s_to_30s"), (120.0, "30s_to_2m"), (600.0, "2m_to_10m"))
+_REACHED_OUTCOMES = frozenset(
+    {"completed", "interrupted", "failed", "steered", "steering"}
+)
+_WAIT_THRESHOLDS = (
+    (5.0, "lt_5s"),
+    (30.0, "5s_to_30s"),
+    (120.0, "30s_to_2m"),
+    (600.0, "2m_to_10m"),
+)
 
 
 def wait_bucket(seconds: float | None) -> str:
     if seconds is None:
         return "never"
     seconds = max(0.0, seconds)
-    return next((label for limit, label in _WAIT_THRESHOLDS if seconds < limit), "gte_10m")
+    return next(
+        (label for limit, label in _WAIT_THRESHOLDS if seconds < limit), "gte_10m"
+    )
 
 
-def busy_arrival_fields(*, platform: Any, disposition: str, seconds: float | None) -> dict[str, str]:
+def busy_arrival_fields(
+    *, platform: Any, disposition: str, seconds: float | None
+) -> dict[str, str]:
     from .shared_metrics_gateway import _platform
 
     return {
-        "disposition": disposition if disposition in BUSY_ARRIVAL_DISPOSITIONS else "other",
+        "disposition": disposition
+        if disposition in BUSY_ARRIVAL_DISPOSITIONS
+        else "other",
         "platform": _platform(platform),
         "wait_bucket": wait_bucket(seconds),
     }
@@ -61,18 +78,33 @@ def busy_arrival_fields(*, platform: Any, disposition: str, seconds: float | Non
 
 # ---- busy arrivals ----
 
+
 class _Arrival:
-    __slots__ = ("admission_id", "admitting", "arrived", "disposition", "done", "home", "merged", "parked", "platform")
+    __slots__ = (
+        "admission_id",
+        "admitting",
+        "arrived",
+        "disposition",
+        "done",
+        "home",
+        "merged",
+        "parked",
+        "platform",
+    )
 
     def __init__(self, platform: Any, home: str | None) -> None:
         self.arrived = time.monotonic()
         self.platform, self.home = platform, home
-        self.disposition = "queued"  # admitted to the FIFO unless the busy resolution says otherwise
+        self.disposition = (
+            "queued"  # admitted to the FIFO unless the busy resolution says otherwise
+        )
         self.admitting = False  # reached the runner's admission: from here on, never running = dropped
         self.admission_id: str | None = None
         self.merged: list[_Arrival] = []
         self.done = False
-        self.parked = False  # its row stays queued behind a paused FIFO: not dropped, owed later
+        self.parked = (
+            False  # its row stays queued behind a paused FIFO: not dropped, owed later
+        )
 
 
 # FIFO admission id -> arrival whose row is still queued. Touched only on the gateway loop.
@@ -90,7 +122,11 @@ def stamp_busy_arrival(adapter: Any, event: Any) -> None:
     (``_handle_message_while_active``, re-entered for the same event when a burst ends), or the
     runner admitting it to the FIFO while the chat's turn runs. Stamped once. Its home is the
     routing identity's runtime profile (pinned at ingress), whose collection setting decides."""
-    if getattr(event, "_busy_arrival", None) is not None or getattr(event, "internal", False) or event.get_command():
+    if (
+        getattr(event, "_busy_arrival", None) is not None
+        or getattr(event, "internal", False)
+        or event.get_command()
+    ):
         return
     try:
         from gateway.session_identity import identity_of
@@ -99,7 +135,9 @@ def stamp_busy_arrival(adapter: Any, event: Any) -> None:
 
         identity = identity_of(event.source)
         home = str(identity.runtime_home) if identity is not None else None
-        event._busy_arrival = _Arrival(_source_platform(adapter, getattr(event.source, "chat_id", None)), home)
+        event._busy_arrival = _Arrival(
+            _source_platform(adapter, getattr(event.source, "chat_id", None)), home
+        )
     except Exception:
         logger.debug("Busy arrival not stamped", exc_info=True)
 
@@ -139,7 +177,9 @@ def _bind_home(tag: _Arrival) -> None:
     tag.home = str(get_hermes_home())
 
 
-def note_busy_admitted(event: Any, admission_id: str, status: str, outcome: Any = None) -> None:
+def note_busy_admitted(
+    event: Any, admission_id: str, status: str, outcome: Any = None
+) -> None:
     """The row is committed; ``status`` (and a terminal row's ``outcome``) as read right after. A
     drain that already claimed it ran it; a row already cancelled (/stop, /new, a pre-claim refusal)
     or deleted with its chat (``outcome`` None) never did."""
@@ -151,8 +191,12 @@ def note_busy_admitted(event: Any, admission_id: str, status: str, outcome: Any 
         _queued[tag.admission_id] = tag
         while len(_queued) > _QUEUED_MAX:
             _queued.popitem(last=False)[1].done = True
-    elif status in ("started", "unknown") or (status == "terminal" and outcome in _REACHED_OUTCOMES):
-        _resolve(tag, tag.disposition, time.monotonic())  # ``unknown``: it started, then its turn was lost
+    elif status in ("started", "unknown") or (
+        status == "terminal" and outcome in _REACHED_OUTCOMES
+    ):
+        _resolve(
+            tag, tag.disposition, time.monotonic()
+        )  # ``unknown``: it started, then its turn was lost
     elif status == "terminal":
         _resolve(tag, "dropped", None)
 
@@ -224,15 +268,25 @@ def _resolve(tag: _Arrival, disposition: str, reached: float | None) -> None:
 def _emit_busy_arrival(platform: Any, disposition: str, seconds: float | None) -> None:
     from .shared_metrics_events import _emit
 
-    _emit(BUSY_ARRIVAL_METRIC, busy_arrival_fields, platform=platform, disposition=disposition, seconds=seconds)
+    _emit(
+        BUSY_ARRIVAL_METRIC,
+        busy_arrival_fields,
+        platform=platform,
+        disposition=disposition,
+        seconds=seconds,
+    )
 
 
 # ---- peak of chats with a running turn, per owning profile and UTC day ----
 
 _peak_lock = threading.Lock()
 _running: dict[str, str] = {}  # session key -> owning profile home (resolved)
-_peaks: dict[str, dict[str, int]] = {}  # home -> UTC day -> most chats running at once that day
-_PEAK_DAYS = 8  # a closing day's peak is kept until the profile's next interaction saves it
+_peaks: dict[
+    str, dict[str, int]
+] = {}  # home -> UTC day -> most chats running at once that day
+_PEAK_DAYS = (
+    8  # a closing day's peak is kept until the profile's next interaction saves it
+)
 _resolved: dict[str, str] = {}
 _now: Callable[[], float] = time.time  # test / live-probe seam
 

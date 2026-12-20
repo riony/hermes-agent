@@ -48,7 +48,9 @@ def mark_webapp_stale(project_root: Path) -> bool:
     dist = webapp_dist_dir(project_root)
     if packaged_webapp_dist() is not None or not (dist / "index.html").is_file():
         return False
-    (dist / STALE_MARKER).write_text("hermes update could not rebuild this bundle\n", encoding="utf-8")
+    (dist / STALE_MARKER).write_text(
+        "hermes update could not rebuild this bundle\n", encoding="utf-8"
+    )
     return True
 
 
@@ -61,7 +63,9 @@ def _clear_stale_mark(dist: Path) -> None:
     try:
         (dist / STALE_MARKER).unlink(missing_ok=True)
     except OSError as exc:
-        raise WebappBuildError(f"Could not mark the Webapp renderer at {dist} current: {exc}") from exc
+        raise WebappBuildError(
+            f"Could not mark the Webapp renderer at {dist} current: {exc}"
+        ) from exc
 
 
 @contextmanager
@@ -73,16 +77,22 @@ def _exclusive_build_lock(path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         handle = path.open("a+b")
     except OSError as exc:
-        raise WebappBuildError(f"Could not open Webapp build lock {path}: {exc}") from exc
+        raise WebappBuildError(
+            f"Could not open Webapp build lock {path}: {exc}"
+        ) from exc
 
     try:
         try:
             if not lock_fd(handle.fileno(), wait=False):
                 print("→ Another Hermes Webapp build is running; waiting for it...")
                 if not lock_fd(handle.fileno(), wait=True, timeout=_LOCK_WAIT_SECONDS):
-                    raise WebappBuildError(f"Timed out waiting for another Webapp build ({path})")
+                    raise WebappBuildError(
+                        f"Timed out waiting for another Webapp build ({path})"
+                    )
         except OSError as exc:
-            raise WebappBuildError(f"Could not lock Webapp build {path}: {exc}") from exc
+            raise WebappBuildError(
+                f"Could not lock Webapp build {path}: {exc}"
+            ) from exc
         yield
     finally:
         unlock_fd(handle.fileno())
@@ -101,7 +111,11 @@ def prepare_webapp_renderer(
     ``explicit`` (a requested build) may install dependencies even when lazy
     installs are disabled, like ``hermes desktop --build-only``.
     """
-    from hermes_cli.source_build import build_source_webapp, source_build_env, source_product_current
+    from hermes_cli.source_build import (
+        build_source_webapp,
+        source_build_env,
+        source_product_current,
+    )
     from hermes_cli.steward import is_bundled_payload
 
     project_root = project_root.resolve()
@@ -109,17 +123,25 @@ def prepare_webapp_renderer(
     if packaged_webapp_dist() is not None:
         # The packager built it into a read-only store; there is nothing here to rebuild.
         if not (dist / "index.html").is_file():
-            raise WebappBuildError(f"{DIST_ENV} is set but no Webapp renderer exists at {dist}")
+            raise WebappBuildError(
+                f"{DIST_ENV} is set but no Webapp renderer exists at {dist}"
+            )
         if force:
-            raise WebappBuildError(f"The Webapp renderer at {dist} comes from {DIST_ENV} and cannot be rebuilt here")
+            raise WebappBuildError(
+                f"The Webapp renderer at {dist} comes from {DIST_ENV} and cannot be rebuilt here"
+            )
         print(f"→ Using Hermes Webapp renderer from {DIST_ENV}: {dist}")
         return dist
     if is_bundled_payload(project_root):
         # A desktop app's sealed payload ships the renderer prebuilt, without the sources or scripts to build it.
         if not (dist / "index.html").is_file():
-            raise WebappBuildError(f"This desktop app ships no Webapp renderer at {dist}")
+            raise WebappBuildError(
+                f"This desktop app ships no Webapp renderer at {dist}"
+            )
         if force:
-            raise WebappBuildError(f"The Webapp renderer at {dist} ships with the desktop app and cannot be rebuilt")
+            raise WebappBuildError(
+                f"The Webapp renderer at {dist} ships with the desktop app and cannot be rebuilt"
+            )
         print(f"→ Using the desktop app's Webapp renderer: {dist}")
         return dist
     if skip_build:
@@ -133,7 +155,11 @@ def prepare_webapp_renderer(
         return dist
     # A current, unmarked bundle needs no lock either, so a read-only install
     # (the Docker image) reuses the one baked at build time.
-    if not force and not webapp_bundle_stale(dist) and source_product_current(project_root, "webapp", dist):
+    if (
+        not force
+        and not webapp_bundle_stale(dist)
+        and source_product_current(project_root, "webapp", dist)
+    ):
         print(f"✓ Hermes Webapp renderer is up to date: {dist}")
         return dist
     with _exclusive_build_lock(project_root / _LOCK_NAME):
@@ -142,9 +168,13 @@ def prepare_webapp_renderer(
             print(f"✓ Hermes Webapp renderer is up to date: {dist}")
             return dist
         try:
-            build_source_webapp(project_root, env=source_build_env(explicit=explicit), explicit=explicit)
+            build_source_webapp(
+                project_root, env=source_build_env(explicit=explicit), explicit=explicit
+            )
         except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
-            raise WebappBuildError(f"Browser-hosted Desktop build failed: {exc}") from exc
+            raise WebappBuildError(
+                f"Browser-hosted Desktop build failed: {exc}"
+            ) from exc
         _clear_stale_mark(dist)
         print(f"✓ Hermes Webapp renderer built: {dist}")
         return dist

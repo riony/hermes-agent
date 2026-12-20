@@ -22,9 +22,23 @@ from fastapi.responses import JSONResponse
 from hermes_cli.web_deps import late
 from hermes_cli.isolated_scope import scope_to_launch_profile
 from hermes_cli.web_server_cron import (
-    _create_cron_job_sync, _cron_optional_text, _cron_string_list, _keep_zero_tool_allowlist, _mutate_cron_for_profile, _normalize_dashboard_cron_script, _raise_if_cron_registration_error, _run_cron_dashboard_io, _validate_dashboard_cron_context_from, _validate_dashboard_cron_effective_job, _validate_dashboard_cron_security,
+    _create_cron_job_sync,
+    _cron_optional_text,
+    _cron_string_list,
+    _keep_zero_tool_allowlist,
+    _mutate_cron_for_profile,
+    _normalize_dashboard_cron_script,
+    _raise_if_cron_registration_error,
+    _run_cron_dashboard_io,
+    _validate_dashboard_cron_context_from,
+    _validate_dashboard_cron_effective_job,
+    _validate_dashboard_cron_security,
 )
-from hermes_cli.web_models import AutomationBlueprintInstantiate, CronJobCreate, CronJobUpdate
+from hermes_cli.web_models import (
+    AutomationBlueprintInstantiate,
+    CronJobCreate,
+    CronJobUpdate,
+)
 from hermes_cli.web_routers._common import log as _log
 from hermes_time import get_timezone as _get_timezone
 from persistence.authority.bindings import legacy_cron_run_job
@@ -38,16 +52,29 @@ from hermes_constants import (
 router = APIRouter()
 
 _find_cron_job_profile = late("_find_cron_job_profile", "hermes_cli.web_server_cron")
-_fire_cron_job_for_profile = late("_fire_cron_job_for_profile", "hermes_cli.web_server_cron")
-_run_cron_job_on_gateway = late("_run_cron_job_on_gateway", "hermes_cli.web_server_cron")
-_forward_cron_fire_to_gateway = late("_forward_cron_fire_to_gateway", "hermes_cli.web_server_cron")
-_gateway_intentionally_stopped = late("_gateway_intentionally_stopped", "hermes_cli.web_server_cron")
-_notify_cron_provider_for_profile = late("_notify_cron_provider_for_profile", "hermes_cli.web_server_cron")
+_fire_cron_job_for_profile = late(
+    "_fire_cron_job_for_profile", "hermes_cli.web_server_cron"
+)
+_run_cron_job_on_gateway = late(
+    "_run_cron_job_on_gateway", "hermes_cli.web_server_cron"
+)
+_forward_cron_fire_to_gateway = late(
+    "_forward_cron_fire_to_gateway", "hermes_cli.web_server_cron"
+)
+_gateway_intentionally_stopped = late(
+    "_gateway_intentionally_stopped", "hermes_cli.web_server_cron"
+)
+_notify_cron_provider_for_profile = late(
+    "_notify_cron_provider_for_profile", "hermes_cli.web_server_cron"
+)
 _call_cron_for_profile = late("_call_cron_for_profile", "hermes_cli.web_server_cron")
 _cron_profile_dicts = late("_cron_profile_dicts", "hermes_cli.web_server_cron")
 _cron_profile_home = late("_cron_profile_home", "hermes_cli.web_server_cron")
-_open_session_db_for_profile = late("_open_session_db_for_profile", "hermes_cli.web_server_sessions")
+_open_session_db_for_profile = late(
+    "_open_session_db_for_profile", "hermes_cli.web_server_sessions"
+)
 _config_profile_scope = late("_config_profile_scope", "hermes_cli.web_server_profiles")
+
 
 def _job_not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="Job not found")
@@ -56,15 +83,42 @@ def _job_not_found() -> HTTPException:
 # The cronjob tool's user-editable surface. Everything else on a stored job is scheduler
 # bookkeeping (manual_run_prompt, run/fire claims, state, next_run_at, ...): update_job would
 # store it verbatim, and manual_run_prompt reaches the agent as extra_prompt unscanned.
-_DASHBOARD_UPDATABLE_FIELDS = frozenset({
-    "name", "prompt", "schedule", "deliver", "failure_deliver", "skills", "skill", "repeat",
-    "enabled", "model", "provider", "base_url", "reasoning_effort", "pinned", "script",
-    "monitor_script", "monitor_url", "interpreter", "context_from", "enabled_toolsets",
-    "attach_to_session", "workdir", "no_agent", "timezone", "grace_minutes", "catch_up", "wrap_response",
-})
+_DASHBOARD_UPDATABLE_FIELDS = frozenset(
+    {
+        "name",
+        "prompt",
+        "schedule",
+        "deliver",
+        "failure_deliver",
+        "skills",
+        "skill",
+        "repeat",
+        "enabled",
+        "model",
+        "provider",
+        "base_url",
+        "reasoning_effort",
+        "pinned",
+        "script",
+        "monitor_script",
+        "monitor_url",
+        "interpreter",
+        "context_from",
+        "enabled_toolsets",
+        "attach_to_session",
+        "workdir",
+        "no_agent",
+        "timezone",
+        "grace_minutes",
+        "catch_up",
+        "wrap_response",
+    }
+)
 
 
-def _cron_list_form_field(value: Any, *, keep_empty: bool, field: str) -> Optional[list[str]]:
+def _cron_list_form_field(
+    value: Any, *, keep_empty: bool, field: str
+) -> Optional[list[str]]:
     """Normalize one list-shaped form field, refusing a shape that would silently clear it.
 
     ``CronJobUpdate.updates`` is a free-form dict, so the pydantic fields that vet the same
@@ -80,7 +134,9 @@ def _cron_list_form_field(value: Any, *, keep_empty: bool, field: str) -> Option
     return _cron_string_list(value, keep_empty=keep_empty)
 
 
-def _normalize_dashboard_cron_updates(updates: dict[str, Any], profile_home: Path) -> dict[str, Any]:
+def _normalize_dashboard_cron_updates(
+    updates: dict[str, Any], profile_home: Path
+) -> dict[str, Any]:
     """Normalize dashboard JSON into cron.jobs.update_job's storage shape.
 
     Stays in the dashboard adapter layer on purpose: cron/jobs.py is the source
@@ -91,31 +147,44 @@ def _normalize_dashboard_cron_updates(updates: dict[str, Any], profile_home: Pat
     internal = sorted(set(normalized) - _DASHBOARD_UPDATABLE_FIELDS)
     if internal:
         raise HTTPException(
-            status_code=400, detail=f"Cron job field(s) cannot be updated: {', '.join(internal)}")
+            status_code=400,
+            detail=f"Cron job field(s) cannot be updated: {', '.join(internal)}",
+        )
     for key in ("model", "provider", "workdir"):
         if key in normalized:
             normalized[key] = _cron_optional_text(normalized[key])
     for key in ("script", "monitor_script"):
         if key in normalized:
-            normalized[key] = _normalize_dashboard_cron_script(normalized[key], profile_home)
+            normalized[key] = _normalize_dashboard_cron_script(
+                normalized[key], profile_home
+            )
     if "base_url" in normalized:
-        normalized["base_url"] = _cron_optional_text(normalized["base_url"], strip_trailing_slash=True)
+        normalized["base_url"] = _cron_optional_text(
+            normalized["base_url"], strip_trailing_slash=True
+        )
     # The tool path's canonicalizer: a JSON list joins to "a,b" instead of a
     # Python list repr that the bot-chat guard and the scheduler cannot parse.
     from cron.job_args import _normalize_deliver_param
+
     if "deliver" in normalized:
-        normalized["deliver"] = _normalize_deliver_param(normalized["deliver"]) or "local"
+        normalized["deliver"] = (
+            _normalize_deliver_param(normalized["deliver"]) or "local"
+        )
     if "failure_deliver" in normalized:
         # Same normalization as deliver, but empty CLEARS the override (failures
         # fall back to deliver) rather than coalescing — the field is optional.
-        normalized["failure_deliver"] = _normalize_deliver_param(normalized["failure_deliver"])
+        normalized["failure_deliver"] = _normalize_deliver_param(
+            normalized["failure_deliver"]
+        )
     if "context_from" in normalized:
         normalized["context_from"] = _cron_list_form_field(
-            normalized["context_from"], keep_empty=False, field="context_from")
+            normalized["context_from"], keep_empty=False, field="context_from"
+        )
     if "enabled_toolsets" in normalized:
         # [] is the zero-tool allowlist, not a clear — only context_from's [] collapses to null.
         normalized["enabled_toolsets"] = _cron_list_form_field(
-            normalized["enabled_toolsets"], keep_empty=True, field="enabled_toolsets")
+            normalized["enabled_toolsets"], keep_empty=True, field="enabled_toolsets"
+        )
     return normalized
 
 
@@ -166,7 +235,9 @@ def _list_cron_jobs_sync(profile: str = "all"):
     # then resolve duplicates by id with default-profile priority, rather than
     # keeping whichever copy happened to be seen first during the profile loop.
     all_jobs: list[dict[str, Any]] = []
-    for item in scope_to_launch_profile(_cron_profile_dicts(), lambda row: row.get("name")):
+    for item in scope_to_launch_profile(
+        _cron_profile_dicts(), lambda row: row.get("name")
+    ):
         name = str(item.get("name") or "")
         if not name:
             continue
@@ -198,7 +269,9 @@ def _list_cron_jobs_sync(profile: str = "all"):
 
 
 def _get_cron_job_sync(job_id: str, profile: Optional[str] = None):
-    return _found(_call_cron_for_profile(_job_profile(job_id, profile), "get_job", job_id))
+    return _found(
+        _call_cron_for_profile(_job_profile(job_id, profile), "get_job", job_id)
+    )
 
 
 _CRON_OUTPUT_FILENAME_FORMAT = "%Y-%m-%d_%H-%M-%S"
@@ -302,7 +375,9 @@ def _cron_output_status_label(job: Optional[dict[str, Any]]) -> str:
     return status.replace("_", " ").upper()
 
 
-def _cron_output_run_row(started_at: float, title: str, preview: Optional[str]) -> dict[str, Any]:
+def _cron_output_run_row(
+    started_at: float, title: str, preview: Optional[str]
+) -> dict[str, Any]:
     return {
         "title": title,
         "preview": preview or None,
@@ -348,20 +423,24 @@ def _owner_profile_executions(canonical_job_id: str) -> list[dict[str, Any]]:
     for row in rows:
         if str(row.get("status") or "") not in _TERMINAL_STATES:
             continue
-        terminal.append({
-            "id": str(row.get("id") or ""),
-            "claimed_at": _iso_to_epoch(row.get("claimed_at")) or 0.0,
-            "finished_at": _iso_to_epoch(row.get("finished_at")),
-            "status": str(row.get("status") or ""),
-            "delivery_outcome": row.get("delivery_outcome"),
-            "error": str(row.get("error") or "").strip(),
-        })
+        terminal.append(
+            {
+                "id": str(row.get("id") or ""),
+                "claimed_at": _iso_to_epoch(row.get("claimed_at")) or 0.0,
+                "finished_at": _iso_to_epoch(row.get("finished_at")),
+                "status": str(row.get("status") or ""),
+                "delivery_outcome": row.get("delivery_outcome"),
+                "error": str(row.get("error") or "").strip(),
+            }
+        )
     terminal.sort(key=lambda r: r["claimed_at"], reverse=True)
     return terminal
 
 
 def _execution_contains(
-    attempt: dict[str, Any], started_at: float, grace_seconds: float = 300.0,
+    attempt: dict[str, Any],
+    started_at: float,
+    grace_seconds: float = 300.0,
 ) -> bool:
     """Whether an output doc's timestamp falls inside a ledger attempt's window.
 
@@ -394,7 +473,11 @@ def _execution_status_title(status: str, error: str, fallback: str) -> str:
         return fallback
     if not label:
         return fallback
-    return f"{label} · {error}" if (label in _LABELS_WITH_REASON and error) else f"{label} · {fallback}"
+    return (
+        f"{label} · {error}"
+        if (label in _LABELS_WITH_REASON and error)
+        else f"{label} · {fallback}"
+    )
 
 
 def _list_cron_output_runs(
@@ -437,10 +520,14 @@ def _list_cron_output_runs(
             except OSError:
                 started_at = 0.0
         preview = _cron_output_run_preview(path)
-        docs.append({
-            "id": f"cron_output:{canonical_job_id}:{path.stem}",
-            **_cron_output_run_row(started_at, preview or "Script-only run", preview),
-        })
+        docs.append(
+            {
+                "id": f"cron_output:{canonical_job_id}:{path.stem}",
+                **_cron_output_run_row(
+                    started_at, preview or "Script-only run", preview
+                ),
+            }
+        )
 
     if docs or any(attempt["status"] in _OUTCOME_STATES for attempt in attempts):
         return docs, attempts
@@ -458,10 +545,12 @@ def _list_cron_output_runs(
     title = _cron_output_status_label(job) or "Script-only run"
     if preview:
         title = f"{title} · {preview}"
-    return [{
-        "id": f"cron_output:{canonical_job_id}:latest",
-        **_cron_output_run_row(latest_ts, title, preview),
-    }], attempts
+    return [
+        {
+            "id": f"cron_output:{canonical_job_id}:latest",
+            **_cron_output_run_row(latest_ts, title, preview),
+        }
+    ], attempts
 
 
 # A legacy run's session row is written just AFTER its execution claim; the grace only
@@ -501,10 +590,15 @@ def _run_owned_by(session: dict[str, Any], inflight: Optional[dict[str, Any]]) -
         started_at = float(session.get("started_at") or 0)
     except (TypeError, ValueError):
         return False
-    return claimed_at is not None and started_at >= claimed_at - _OWNERSHIP_CLAIM_GRACE_SECONDS
+    return (
+        claimed_at is not None
+        and started_at >= claimed_at - _OWNERSHIP_CLAIM_GRACE_SECONDS
+    )
 
 
-def cron_run_scheduler_owned(session: dict[str, Any], profile: Optional[str] = None) -> Optional[bool]:
+def cron_run_scheduler_owned(
+    session: dict[str, Any], profile: Optional[str] = None
+) -> Optional[bool]:
     """``scheduler_owned`` for one session row, or None when it is not a cron run session.
 
     The session-detail endpoint stamps this so a client re-checking a run it
@@ -524,7 +618,9 @@ def cron_run_scheduler_owned(session: dict[str, Any], profile: Optional[str] = N
         return _run_owned_by(session, _live_inflight_execution(job_id))
 
 
-def _list_cron_job_runs_sync(job_id: str, profile: Optional[str] = None, limit: int = 20):
+def _list_cron_job_runs_sync(
+    job_id: str, profile: Optional[str] = None, limit: int = 20
+):
     """Run history for a cron job, newest first: agent sessions PLUS script-only fires.
 
     Agent runs are ordinary ``source='cron'`` sessions: a legacy
@@ -562,15 +658,22 @@ def _list_cron_job_runs_sync(job_id: str, profile: Optional[str] = None, limit: 
     with _owner_home_scope(selected):
         store = _open_session_db_for_profile(selected, read_only=True)
         try:
-            session_runs = [run.as_cron_row() for run in
-                            store.sessions.list_cron_job_runs(canonical, SessionWindow(limit=limit_n))]
+            session_runs = [
+                run.as_cron_row()
+                for run in store.sessions.list_cron_job_runs(
+                    canonical, SessionWindow(limit=limit_n)
+                )
+            ]
         finally:
             store.close()
 
         now = time.time()
         inflight = _live_inflight_execution(canonical)
         for s in session_runs:
-            s["is_active"] = s.get("ended_at") is None and (now - s.get("last_active", s.get("started_at", 0))) < 300
+            s["is_active"] = (
+                s.get("ended_at") is None
+                and (now - s.get("last_active", s.get("started_at", 0))) < 300
+            )
             s["scheduler_owned"] = _run_owned_by(s, inflight)
             s["archived"] = bool(s.get("archived"))
             if selected:
@@ -578,7 +681,10 @@ def _list_cron_job_runs_sync(job_id: str, profile: Optional[str] = None, limit: 
 
         docs, attempts = _list_cron_output_runs(job, canonical, selected, limit_n)
 
-    return {"runs": _reconcile_cron_runs(session_runs, docs, attempts, canonical, limit_n), "limit": limit_n}
+    return {
+        "runs": _reconcile_cron_runs(session_runs, docs, attempts, canonical, limit_n),
+        "limit": limit_n,
+    }
 
 
 # A doc within this of a session's span can be that session's run's doc (see _doc_matches_session).
@@ -604,30 +710,51 @@ def _reconcile_cron_runs(
     execution) by time, and otherwise is its writer's row with the ledger status. A doc
     no attempt claims is matched against every session by time, and kept if none matches.
     """
-    def matches(doc_ts: float, sessions: list[dict[str, Any]]) -> bool:
-        return any(_doc_matches_session(doc_ts, s, _SESSION_DOC_MATCH_SECONDS) for s in sessions)
 
-    by_execution = {s["cron_execution_id"]: s for s in session_runs if s.get("cron_execution_id")}
+    def matches(doc_ts: float, sessions: list[dict[str, Any]]) -> bool:
+        return any(
+            _doc_matches_session(doc_ts, s, _SESSION_DOC_MATCH_SECONDS)
+            for s in sessions
+        )
+
+    by_execution = {
+        s["cron_execution_id"]: s for s in session_runs if s.get("cron_execution_id")
+    }
     legacy = [s for s in session_runs if not s.get("cron_execution_id")]
-    terminal = [(index, a) for index, a in enumerate(attempts) if a["status"] in _OUTCOME_STATES]
+    terminal = [
+        (index, a) for index, a in enumerate(attempts) if a["status"] in _OUTCOME_STATES
+    ]
     represented = {index for index, a in terminal if a["id"] in by_execution}
     paired: set = set()
     merged = _with_execution_outcomes(session_runs, terminal)
 
     for doc in docs:
         doc_ts = float(doc.get("started_at") or 0)
-        candidates = [(index, a) for index, a in terminal
-                      if index not in paired and _execution_contains(a, doc_ts)]
+        candidates = [
+            (index, a)
+            for index, a in terminal
+            if index not in paired and _execution_contains(a, doc_ts)
+        ]
         if not candidates:
             if not matches(doc_ts, session_runs):
                 merged.append(doc)
             continue
-        index, attempt = min(candidates, key=lambda c: _doc_writer(doc_ts, c[1], by_execution.get(c[1]["id"])))
+        index, attempt = min(
+            candidates,
+            key=lambda c: _doc_writer(doc_ts, c[1], by_execution.get(c[1]["id"])),
+        )
         paired.add(index)
         represented.add(index)
         if attempt["id"] in by_execution or matches(doc_ts, legacy):
             continue
-        merged.append({**doc, "title": _execution_status_title(attempt["status"], attempt["error"], doc["title"])})
+        merged.append(
+            {
+                **doc,
+                "title": _execution_status_title(
+                    attempt["status"], attempt["error"], doc["title"]
+                ),
+            }
+        )
 
     # Attempts with neither a session nor a surviving doc (pruned, or the run never wrote one,
     # e.g. a failed fire) are still real executions: each keeps its own ledger row instead of
@@ -639,17 +766,25 @@ def _reconcile_cron_runs(
         if matches(when, legacy):
             continue
         error = attempt["error"]
-        merged.append({
-            "id": f"cron_output:{canonical_job_id}:exec:{index}",
-            **_cron_output_run_row(
-                when, _execution_status_title(attempt["status"], error, "Script-only run"), error or None),
-        })
+        merged.append(
+            {
+                "id": f"cron_output:{canonical_job_id}:exec:{index}",
+                **_cron_output_run_row(
+                    when,
+                    _execution_status_title(
+                        attempt["status"], error, "Script-only run"
+                    ),
+                    error or None,
+                ),
+            }
+        )
     merged.sort(key=lambda r: float(r.get("started_at") or 0), reverse=True)
     return merged[:limit]
 
 
 def _with_execution_outcomes(
-    session_runs: list[dict[str, Any]], terminal: list[tuple[int, dict[str, Any]]],
+    session_runs: list[dict[str, Any]],
+    terminal: list[tuple[int, dict[str, Any]]],
 ) -> list[dict[str, Any]]:
     """Attach a terminal attempt's verdict to the session that represents it.
 
@@ -669,12 +804,16 @@ def _with_execution_outcomes(
             outcome["delivery_outcome"] = delivery
         row = {**session, "execution_outcome": outcome}
         if status == "cancelled":  # keep the existing cancellation reason in the title
-            row["title"] = _execution_status_title(status, attempt["error"], session.get("title") or "")
+            row["title"] = _execution_status_title(
+                status, attempt["error"], session.get("title") or ""
+            )
         enriched.append(row)
     return enriched
 
 
-def _doc_writer(doc_ts: float, attempt: dict[str, Any], session: Optional[dict[str, Any]]) -> tuple:
+def _doc_writer(
+    doc_ts: float, attempt: dict[str, Any], session: Optional[dict[str, Any]]
+) -> tuple:
     """Sort key over a doc's candidate attempts, likeliest writer first.
 
     ``save_job_output`` runs before ``finish_execution``, so an attempt that closed before
@@ -685,12 +824,15 @@ def _doc_writer(doc_ts: float, attempt: dict[str, Any], session: Optional[dict[s
     finish = attempt["finished_at"]
     return (
         finish is not None and doc_ts > finish,
-        session is None or not _doc_matches_session(doc_ts, session, _SESSION_DOC_MATCH_SECONDS),
+        session is None
+        or not _doc_matches_session(doc_ts, session, _SESSION_DOC_MATCH_SECONDS),
         -attempt["claimed_at"],
     )
 
 
-def _doc_matches_session(doc_ts: float, session: dict[str, Any], grace_seconds: float) -> bool:
+def _doc_matches_session(
+    doc_ts: float, session: dict[str, Any], grace_seconds: float
+) -> bool:
     """Whether an output doc belongs to a session's run.
 
     The doc is written when the run FINISHES, so its filename timestamp sits
@@ -706,7 +848,9 @@ def _doc_matches_session(doc_ts: float, session: dict[str, Any], grace_seconds: 
 _EXECUTION_FIELDS = {"prompt", "skill", "skills", "script", "no_agent"}
 
 
-def _update_cron_job_sync(job_id: str, body: CronJobUpdate, profile: Optional[str] = None):
+def _update_cron_job_sync(
+    job_id: str, body: CronJobUpdate, profile: Optional[str] = None
+):
     selected = _job_profile(job_id, profile)
     try:
         profile_name, profile_home = _cron_profile_home(selected)
@@ -714,7 +858,9 @@ def _update_cron_job_sync(job_id: str, body: CronJobUpdate, profile: Optional[st
         updates = _normalize_dashboard_cron_updates(body.updates, profile_home)
         _keep_zero_tool_allowlist(updates, existing)
         if "context_from" in updates:
-            _validate_dashboard_cron_context_from(updates.get("context_from"), profile_name)
+            _validate_dashboard_cron_context_from(
+                updates.get("context_from"), profile_name
+            )
         effective = {**existing, **updates}
         if _EXECUTION_FIELDS.intersection(updates):
             if "skills" in updates and "skill" not in updates:
@@ -731,14 +877,18 @@ def _update_cron_job_sync(job_id: str, body: CronJobUpdate, profile: Optional[st
 
 def _pause_cron_job_sync(job_id: str, profile: Optional[str] = None):
     try:
-        return _found(_mutate_cron_for_profile(_job_profile(job_id, profile), "pause_job", job_id))
+        return _found(
+            _mutate_cron_for_profile(_job_profile(job_id, profile), "pause_job", job_id)
+        )
     except ValueError as exc:
         # A finished job has nothing to pause: the job's state refuses it, not a server fault.
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _resume_cron_job_sync(job_id: str, profile: Optional[str] = None):
-    return _found(_mutate_cron_for_profile(_job_profile(job_id, profile), "resume_job", job_id))
+    return _found(
+        _mutate_cron_for_profile(_job_profile(job_id, profile), "resume_job", job_id)
+    )
 
 
 def _trigger_cron_job_sync(job_id: str, profile: Optional[str] = None, app: Any = None):
@@ -761,7 +911,10 @@ def _trigger_cron_job_sync(job_id: str, profile: Optional[str] = None, app: Any 
     if refreshed and refreshed.get("last_run_at") != job.get("last_run_at"):
         return refreshed
     if not ran:
-        raise HTTPException(status_code=409, detail="Job is already running or was claimed by another scheduler")
+        raise HTTPException(
+            status_code=409,
+            detail="Job is already running or was claimed by another scheduler",
+        )
     if refreshed:
         return refreshed
     # A one-shot may remove itself after exhausting repeat=1: keep the response
@@ -775,7 +928,9 @@ def _cancel_cron_job_sync(job_id: str, profile: Optional[str] = None):
     selected = _job_profile(job_id, profile)
     job = _found(_call_cron_for_profile(selected, "resolve_job_ref", job_id))
     # The reason lands in the run history row, so it names the surface that asked.
-    result = _call_cron_for_profile(selected, "cancel_job_run", job["id"], reason="cancelled on request (Stop)")
+    result = _call_cron_for_profile(
+        selected, "cancel_job_run", job["id"], reason="cancelled on request (Stop)"
+    )
     return {**result, "job_id": job["id"]}
 
 
@@ -807,8 +962,12 @@ async def get_cron_job(job_id: str, profile: Optional[str] = None):
 
 
 @router.get("/api/cron/jobs/{job_id}/runs")
-async def list_cron_job_runs(job_id: str, profile: Optional[str] = None, limit: int = 20):
-    return await _run_cron_dashboard_io(_list_cron_job_runs_sync, job_id, profile, limit)
+async def list_cron_job_runs(
+    job_id: str, profile: Optional[str] = None, limit: int = 20
+):
+    return await _run_cron_dashboard_io(
+        _list_cron_job_runs_sync, job_id, profile, limit
+    )
 
 
 @router.post("/api/cron/jobs")
@@ -820,11 +979,15 @@ def _paused_route(profile: str) -> dict[str, str]:
     from hermes_cli.install_identity import get_install_id
 
     if not profile.strip():
-        raise HTTPException(status_code=400, detail="Paused creation requires a profile.")
+        raise HTTPException(
+            status_code=400, detail="Paused creation requires a profile."
+        )
     name, _home = _cron_profile_home(profile)
     install_id = get_install_id()
     if not install_id:
-        raise HTTPException(status_code=503, detail="Cannot verify the target installation.")
+        raise HTTPException(
+            status_code=503, detail="Cannot verify the target installation."
+        )
     return {"install_id": install_id, "profile": name}
 
 
@@ -836,17 +999,27 @@ async def paused_cron_target(draft_id: UUID, profile: str):
 
 @router.post("/api/cron/jobs/paused/{draft_id}")
 async def create_paused_cron_job(
-    draft_id: UUID, body: CronJobCreate, profile: str,
-    expected_profile: Optional[str] = None, expected_install: Optional[str] = None,
+    draft_id: UUID,
+    body: CronJobCreate,
+    profile: str,
+    expected_profile: Optional[str] = None,
+    expected_install: Optional[str] = None,
 ):
     """A separate route: an older server can ignore unknown create fields and arm the job."""
     if not profile.strip() or not body.paused:
-        raise HTTPException(status_code=400, detail="Paused creation requires a profile and paused=true.")
+        raise HTTPException(
+            status_code=400,
+            detail="Paused creation requires a profile and paused=true.",
+        )
     if expected_profile is not None or expected_install is not None:
         target = await _run_cron_dashboard_io(_paused_route, profile)
         if target != {"profile": expected_profile, "install_id": expected_install}:
-            raise HTTPException(status_code=409, detail="The target machine or profile has changed.")
-    return await _run_cron_dashboard_io(_create_cron_job_sync, body, profile, str(draft_id))
+            raise HTTPException(
+                status_code=409, detail="The target machine or profile has changed."
+            )
+    return await _run_cron_dashboard_io(
+        _create_cron_job_sync, body, profile, str(draft_id)
+    )
 
 
 @router.get("/api/cron/delivery-targets")
@@ -862,7 +1035,14 @@ async def get_cron_delivery_targets(profile: Optional[str] = None):
     inside the profile scope, exactly like the sibling cron routes — otherwise
     the poll raises ``UnscopedSecretError`` on every tick and the dropdown
     silently loses every configured platform."""
-    targets = [{"id": "local", "name": "Local (save only)", "home_target_set": True, "home_env_var": None}]
+    targets = [
+        {
+            "id": "local",
+            "name": "Local (save only)",
+            "home_target_set": True,
+            "home_env_var": None,
+        }
+    ]
     try:
         from cron.scheduler_delivery import cron_delivery_targets
 
@@ -876,7 +1056,9 @@ async def get_cron_delivery_targets(profile: Optional[str] = None):
 
 
 @router.put("/api/cron/jobs/{job_id}")
-async def update_cron_job(job_id: str, body: CronJobUpdate, profile: Optional[str] = None):
+async def update_cron_job(
+    job_id: str, body: CronJobUpdate, profile: Optional[str] = None
+):
     return await _run_cron_dashboard_io(_update_cron_job_sync, job_id, body, profile)
 
 
@@ -891,10 +1073,15 @@ async def resume_cron_job(job_id: str, profile: Optional[str] = None):
 
 
 @router.post("/api/cron/jobs/{job_id}/trigger")
-async def trigger_cron_job(job_id: str, profile: Optional[str] = None,
-                           request: Request = None):  # type: ignore[assignment]  # None when awaited in-process
-    return await _run_cron_dashboard_io(_trigger_cron_job_sync, job_id, profile,
-                                        request.app if request is not None else None)
+async def trigger_cron_job(
+    job_id: str, profile: Optional[str] = None, request: Request = None
+):  # type: ignore[assignment]  # None when awaited in-process
+    return await _run_cron_dashboard_io(
+        _trigger_cron_job_sync,
+        job_id,
+        profile,
+        request.app if request is not None else None,
+    )
 
 
 @router.post("/api/cron/jobs/{job_id}/cancel")
@@ -919,7 +1106,10 @@ async def cron_fire_webhook(request: Request):
     JWT). Gateway unreachable -> 503 so NAS retries; deliberately NO
     local-execution fallback.
     """
-    from plugins.cron_providers.chronos.verify import fire_verification_settings, get_fire_verifier
+    from plugins.cron_providers.chronos.verify import (
+        fire_verification_settings,
+        get_fire_verifier,
+    )
 
     auth = request.headers.get("Authorization", "")
     token = auth[7:].strip() if auth.startswith("Bearer ") else ""
@@ -945,7 +1135,9 @@ async def cron_fire_webhook(request: Request):
 
     # The slot NAS armed this fire for: the gateway refuses a redelivery of a slot a run already took.
     fire_at = body.get("fire_at") if isinstance(body.get("fire_at"), str) else None
-    forwarded = await _forward_cron_fire_to_gateway(profile, job_id, auth, **({"fire_at": fire_at} if fire_at else {}))
+    forwarded = await _forward_cron_fire_to_gateway(
+        profile, job_id, auth, **({"fire_at": fire_at} if fire_at else {})
+    )
     if forwarded is None:
         # Stamp the miss on the job record (last_fire_error) so the dead hop is
         # visible in `cronjob list` / the dashboard. Best-effort: visibility
@@ -972,7 +1164,8 @@ async def cron_fire_webhook(request: Request):
                 "cron fire dropped: gateway for profile %r is deliberately "
                 "stopped (desired_state=stopped); job %s will resume via "
                 "Chronos reconcile on next gateway start",
-                profile, job_id,
+                profile,
+                job_id,
             )
             return JSONResponse(
                 {
@@ -984,7 +1177,11 @@ async def cron_fire_webhook(request: Request):
                 status_code=200,
             )
         return JSONResponse(
-            {"error": "gateway unreachable; retry", "job_id": job_id, "profile": profile},
+            {
+                "error": "gateway unreachable; retry",
+                "job_id": job_id,
+                "profile": profile,
+            },
             status_code=503,
             headers={"Retry-After": str(_CRON_FIRE_RETRY_AFTER_SECONDS)},
         )
@@ -992,7 +1189,11 @@ async def cron_fire_webhook(request: Request):
     if isinstance(gateway_body, dict):
         gateway_body.setdefault("job_id", job_id)
     # The gateway's own 503s (draining, admission failure) are equally transient.
-    headers = {"Retry-After": str(_CRON_FIRE_RETRY_AFTER_SECONDS)} if status_code == 503 else None
+    headers = (
+        {"Retry-After": str(_CRON_FIRE_RETRY_AFTER_SECONDS)}
+        if status_code == 503
+        else None
+    )
     return JSONResponse(gateway_body, status_code=status_code, headers=headers)
 
 
@@ -1000,7 +1201,11 @@ def _blueprint_catalog_sync(profile: Optional[str]) -> list:
     """Built-in + ``profile``'s plugin blueprints, with the ``deliver`` slot's options rewritten
     from that profile's configured gateway platforms. Plugin discovery can import plugin code, so
     this runs off the event loop, inside the profile scope that picks the plugin manager."""
-    from cron.blueprint_catalog import blueprint_catalog_entry, blueprint_prefill, list_blueprints
+    from cron.blueprint_catalog import (
+        blueprint_catalog_entry,
+        blueprint_prefill,
+        list_blueprints,
+    )
 
     with _config_profile_scope(profile):  # an unknown ?profile= raises the scope's 404
         catalog = list_blueprints()
@@ -1011,7 +1216,10 @@ def _blueprint_catalog_sync(profile: Optional[str]) -> list:
             platforms = [t["id"] for t in cron_delivery_targets() if t.get("id")]
             deliver_options = ["origin", "local", *platforms]
         except Exception:  # health: allow BLE001 -- gateway targets are optional; static options are the fallback
-            _log.debug("cron_delivery_targets unavailable; using static deliver options", exc_info=True)
+            _log.debug(
+                "cron_delivery_targets unavailable; using static deliver options",
+                exc_info=True,
+            )
 
     entries = []
     for r in catalog:
@@ -1029,7 +1237,9 @@ def _blueprint_catalog_sync(profile: Optional[str]) -> list:
 async def list_cron_blueprints(profile: Optional[str] = None):
     """Blueprint catalog (built-ins + the profile's plugin blueprints) as form schemas."""
     try:
-        return {"blueprints": await _run_cron_dashboard_io(_blueprint_catalog_sync, profile)}
+        return {
+            "blueprints": await _run_cron_dashboard_io(_blueprint_catalog_sync, profile)
+        }
     except HTTPException:
         raise
     except Exception as e:
@@ -1045,17 +1255,25 @@ def _blueprint_for_profile(key: str, profile: Optional[str]):
 
 
 @router.post("/api/cron/blueprints/instantiate")
-async def instantiate_blueprint(body: AutomationBlueprintInstantiate, profile: str = "default"):
+async def instantiate_blueprint(
+    body: AutomationBlueprintInstantiate, profile: str = "default"
+):
     """Fill a blueprint's slots and create the cron job (form-submit path)."""
     try:
         from cron.blueprint_catalog import BlueprintFillError, fill_blueprint
 
-        blueprint = await _run_cron_dashboard_io(_blueprint_for_profile, body.blueprint, profile)
+        blueprint = await _run_cron_dashboard_io(
+            _blueprint_for_profile, body.blueprint, profile
+        )
         if blueprint is None:
-            raise HTTPException(status_code=404, detail=f"Unknown blueprint: {body.blueprint}")
+            raise HTTPException(
+                status_code=404, detail=f"Unknown blueprint: {body.blueprint}"
+            )
         try:
             spec = fill_blueprint(blueprint, body.values)
-        except BlueprintFillError as exc:  # field-level error — 422 so the form shows it inline
+        except (
+            BlueprintFillError
+        ) as exc:  # field-level error — 422 so the form shows it inline
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         # Blueprint jobs deliver to the dashboard's configured target by default;
         # the form's deliver slot overrides via spec["deliver"].
@@ -1065,7 +1283,9 @@ async def instantiate_blueprint(body: AutomationBlueprintInstantiate, profile: s
         await _run_cron_dashboard_io(_validate_dashboard_cron_security, profile, spec)
         # Off-loop like the siblings; partial keeps **spec keys from colliding
         # with the wrapper's own parameters.
-        _create = functools.partial(_call_cron_for_profile, profile, "create_job", **spec)
+        _create = functools.partial(
+            _call_cron_for_profile, profile, "create_job", **spec
+        )
         created = await _run_cron_dashboard_io(_create)
         # Reconcile the profile-scoped provider (file I/O + NAS calls) off-loop.
         await _run_cron_dashboard_io(_notify_cron_provider_for_profile, profile)

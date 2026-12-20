@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import Optional
 
 from hermes_cli.left_core_migration.homes import (
-    _auth_store, _bundled_plugin_selected, _home_env, _plugin_lists, _plugins_listed, _read_config, _toolset_listed,
+    _auth_store,
+    _bundled_plugin_selected,
+    _home_env,
+    _plugin_lists,
+    _plugins_listed,
+    _read_config,
+    _toolset_listed,
 )
 
 logger = logging.getLogger(__name__)
@@ -23,7 +29,9 @@ def spotify_in_use(home: Path, *, process_env: bool = False) -> bool:
     for a platform. The tools were opt-in and login-gated, so a client id alone is not use."""
     providers = _auth_store(home).get("providers")
     state = providers.get("spotify") if isinstance(providers, dict) else None
-    if isinstance(state, dict) and (state.get("access_token") or state.get("refresh_token")):
+    if isinstance(state, dict) and (
+        state.get("access_token") or state.get("refresh_token")
+    ):
         return True
     return _toolset_listed(_read_config(home), frozenset({"spotify"}))
 
@@ -38,7 +46,10 @@ def google_meet_in_use(home: Path, *, process_env: bool = False) -> bool:
     """What made core run Google Meet for *home*: ``google_meet`` (the bundled key and manifest name, the
     only spellings core's loader matched) in ``plugins.enabled``, with no spelling of it in
     ``plugins.disabled``. The plugin was opt-in, so its keys or a saved login alone are not use."""
-    return _plugins_listed(home, ("google_meet",))[0] and not _plugin_lists(home, "google-meet")[1]
+    return (
+        _plugins_listed(home, ("google_meet",))[0]
+        and not _plugin_lists(home, "google-meet")[1]
+    )
 
 
 def teams_pipeline_selected(home: Path) -> Optional[bool]:
@@ -46,10 +57,17 @@ def teams_pipeline_selected(home: Path) -> Optional[bool]:
     config does not read cleanly right now (a half-saved edit): the caller keeps its last answer, as the
     gateway keeps its last good config."""
     from gateway import config_loader
+
     try:
         config_loader.read_yaml_layers(home)
-    except Exception:  # whatever the reader raises on a bad file: this answer is "unknown", not "off"
-        logger.debug("left-core: unreadable config for %s; keeping the last pipeline decision", home, exc_info=True)
+    except (
+        Exception
+    ):  # whatever the reader raises on a bad file: this answer is "unknown", not "off"
+        logger.debug(
+            "left-core: unreadable config for %s; keeping the last pipeline decision",
+            home,
+            exc_info=True,
+        )
         return None
     return teams_pipeline_in_use(home)
 
@@ -72,6 +90,7 @@ def singularity_in_use(home: Path, *, process_env: bool = False) -> bool:
     is process-global (``get_secret`` never scopes it), so for any other served home it is the launch
     profile's backend, not this one's."""
     from gateway import config_loader
+
     try:
         terminal = config_loader.read_yaml_layers(home).get("terminal")
     except Exception:  # malformed config.yaml: the bridge reads nothing from it either
@@ -81,9 +100,11 @@ def singularity_in_use(home: Path, *, process_env: bool = False) -> bool:
     configured = str(terminal.get("backend") or terminal.get("env_type") or "").strip()
     if not configured:
         from hermes_cli.env_loader import resolve_home_dotenv
+
         configured = resolve_home_dotenv(home).get("TERMINAL_ENV", "").strip()
     if not configured and process_env:
         from hermes_constants import get_routing_process_hermes_home, hermes_home_key
+
         if hermes_home_key(home) == hermes_home_key(get_routing_process_hermes_home()):
             configured = os.environ.get("TERMINAL_ENV", "").strip()
     return configured.lower() == "singularity"
@@ -105,9 +126,12 @@ def camofox_in_use(home: Path, *, process_env: bool = False) -> bool:
     *process_env*). ``browser.camofox`` settings never selected it: a leftover block without an
     address ran browser_exec. Config is the raw config.yaml, as core read it; read-only."""
     from utils import is_truthy_value
+
     browser = _read_config(home).get("browser")
     browser = browser if isinstance(browser, dict) else {}
-    if str(browser.get("cdp_url") or "").strip() or _home_env(home, "BROWSER_CDP_URL", process_env=process_env):
+    if str(browser.get("cdp_url") or "").strip() or _home_env(
+        home, "BROWSER_CDP_URL", process_env=process_env
+    ):
         return False
     if is_truthy_value(browser.get("use_gateway")):
         return False

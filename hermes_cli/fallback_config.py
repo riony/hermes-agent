@@ -57,6 +57,7 @@ def resolve_entry_api_key(entry: dict[str, Any] | None) -> str | None:
         return inline
     if key_env := str(entry.get("key_env") or entry.get("api_key_env") or "").strip():
         from agent.secret_scope import get_secret
+
         return (get_secret(key_env) or "").strip() or None
     return None
 
@@ -66,7 +67,9 @@ def fallback_entry_runtime_kwargs(entry: dict[str, Any]) -> dict[str, Any]:
     and :func:`resolve_entry_api_key`. The one shape every resolution-time walker (CLI, gateway, TUI,
     cron) and ``hermes fallback check`` resolve an entry with, so a readiness verdict is the switch's."""
     kwargs: dict[str, Any] = {
-        "requested": str(entry.get("provider") or "").strip(), "target_model": str(entry.get("model") or "").strip()}
+        "requested": str(entry.get("provider") or "").strip(),
+        "target_model": str(entry.get("model") or "").strip(),
+    }
     if entry.get("base_url"):
         kwargs["explicit_base_url"] = entry["base_url"]
     if entry_key := resolve_entry_api_key(entry):
@@ -96,9 +99,7 @@ def effective_runtime_provider(
     if resolved.lower() != "custom":
         return resolved
     requested = str(
-        runtime.get("requested_provider")
-        or (entry or {}).get("provider")
-        or ""
+        runtime.get("requested_provider") or (entry or {}).get("provider") or ""
     ).strip()
     if requested and requested.lower() != "custom":
         return requested
@@ -106,19 +107,29 @@ def effective_runtime_provider(
 
 
 def pre_agent_fallback_notice(
-    primary_provider: Any, primary_model: Any, fallback_provider: Any, fallback_model: Any
+    primary_provider: Any,
+    primary_model: Any,
+    fallback_provider: Any,
+    fallback_model: Any,
 ) -> str:
     """User-visible one-shot line for a provider switch made during credential resolution, before
     any AIAgent exists (#74349). Shared by the messaging gateway, the TUI/Desktop gateway and cron
     so the three pre-agent fallback paths cannot drift in wording."""
-    primary_desc = "/".join(str(p).strip() for p in (primary_provider, primary_model) if p) or "primary"
-    fallback_desc = "/".join(str(p).strip() for p in (fallback_provider, fallback_model) if p) or "fallback"
+    primary_desc = (
+        "/".join(str(p).strip() for p in (primary_provider, primary_model) if p)
+        or "primary"
+    )
+    fallback_desc = (
+        "/".join(str(p).strip() for p in (fallback_provider, fallback_model) if p)
+        or "fallback"
+    )
     return f"⚠️ Provider fallback: {primary_desc} unavailable; using {fallback_desc} for this response."
 
 
-
 def _is_blank(entry: Any) -> bool:
-    return entry is None or entry == {} or (isinstance(entry, str) and not entry.strip())
+    return (
+        entry is None or entry == {} or (isinstance(entry, str) and not entry.strip())
+    )
 
 
 def _fallback_candidates(key: str, raw: Any) -> list[tuple[str, Any]]:
@@ -128,7 +139,11 @@ def _fallback_candidates(key: str, raw: Any) -> list[tuple[str, Any]]:
     unconfigured fallback."""
     if not isinstance(raw, list):
         return [] if _is_blank(raw) else [(key, raw)]
-    return [(f"{key}[{index}]", entry) for index, entry in enumerate(raw) if not _is_blank(entry)]
+    return [
+        (f"{key}[{index}]", entry)
+        for index, entry in enumerate(raw)
+        if not _is_blank(entry)
+    ]
 
 
 def _dropped_description(where: str, entry: Any) -> str | None:
@@ -165,7 +180,9 @@ def _warn_dropped_once(dropped: list[str]) -> None:
     The descriptions carry no entry values, so neither the log nor the set holds a credential."""
     from hermes_constants import hermes_home_key
 
-    fingerprint = hashlib.sha256("\n".join([hermes_home_key(), *dropped]).encode()).hexdigest()
+    fingerprint = hashlib.sha256(
+        "\n".join([hermes_home_key(), *dropped]).encode()
+    ).hexdigest()
     if fingerprint in _WARNED_DROPPED_FINGERPRINTS:
         return
     _WARNED_DROPPED_FINGERPRINTS.add(fingerprint)
@@ -174,7 +191,9 @@ def _warn_dropped_once(dropped: list[str]) -> None:
         "Ignoring %d unusable fallback %s declared in config: %s. Each entry must be a "
         "mapping with non-empty 'provider' and 'model' keys; a string entry must be a "
         "{provider, model} mapping.",
-        len(dropped), noun, "; ".join(dropped),
+        len(dropped),
+        noun,
+        "; ".join(dropped),
     )
 
 
@@ -226,7 +245,11 @@ def get_fallback_chain(config: dict[str, Any] | None) -> list[dict[str, Any]]:
 
 
 def scoped_fallback_chain(
-    inherited: list[dict[str, Any]] | None, declared: Any, *, pinned: bool, owner: str,
+    inherited: list[dict[str, Any]] | None,
+    declared: Any,
+    *,
+    pinned: bool,
+    owner: str,
 ) -> list[dict[str, Any]] | None:
     """Fallback chain for a route owner that can pin its own primary (delegated child, cron job).
 
@@ -244,6 +267,9 @@ def scoped_fallback_chain(
         return None
     normalized = get_fallback_chain({"fallback_providers": declared})
     if not normalized:
-        logger.warning("%s fallback_providers has no usable routes; using the %s default",
-                       owner, "pinned" if pinned else "inherited")
+        logger.warning(
+            "%s fallback_providers has no usable routes; using the %s default",
+            owner,
+            "pinned" if pinned else "inherited",
+        )
     return normalized or default

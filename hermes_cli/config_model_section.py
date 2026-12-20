@@ -35,18 +35,30 @@ def _normalize_root_model_keys(config: dict[str, Any]) -> dict[str, Any]:
     """
     model_in = config.get("model")
     model_provider = model_in.get("provider") if isinstance(model_in, dict) else None
-    needs_model_work = (model_provider is not None and not isinstance(model_provider, str)) or (
-        isinstance(model_in, dict) and (
+    needs_model_work = (
+        model_provider is not None and not isinstance(model_provider, str)
+    ) or (
+        isinstance(model_in, dict)
+        and (
             model_in.get("api_base")
-            or model_in.get("model") or model_in.get("name")
-            or any(isinstance(model_in.get(k), dict) for k in ("default", "model", "name"))))
-    has_root = any(config.get(k) for k in ("provider", "base_url", "context_length", "api_base"))
+            or model_in.get("model")
+            or model_in.get("name")
+            or any(
+                isinstance(model_in.get(k), dict) for k in ("default", "model", "name")
+            )
+        )
+    )
+    has_root = any(
+        config.get(k) for k in ("provider", "base_url", "context_length", "api_base")
+    )
     if not has_root and not needs_model_work:
         return config
 
     config = dict(config)
     model = config.get("model")
-    model = dict(model) if isinstance(model, dict) else {"default": model} if model else {}
+    model = (
+        dict(model) if isinstance(model, dict) else {"default": model} if model else {}
+    )
     config["model"] = model
 
     # Flatten ``{provider: <p>, model: <m>}``. The nested provider wins over the merged default
@@ -67,9 +79,14 @@ def _normalize_root_model_keys(config: dict[str, Any]) -> dict[str, Any]:
                 if _extra in ("model", "default", "provider"):
                     continue
                 _warn_once_per_provider(
-                    "model-section", f"discarded:{_key}.{_extra}",
+                    "model-section",
+                    f"discarded:{_key}.{_extra}",
                     "config.yaml: unsupported model.%s.%s is discarded when normalizing "
-                    "the model ID; move it to model.%s if intended", _key, _extra, _extra)
+                    "the model ID; move it to model.%s if intended",
+                    _key,
+                    _extra,
+                    _extra,
+                )
 
     for key in ("provider", "base_url", "context_length"):
         root_val = config.get(key)

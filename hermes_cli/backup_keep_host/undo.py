@@ -1,4 +1,5 @@
 """Create and extend Undo snapshots and track profile ownership across retries."""
+
 from __future__ import annotations
 
 import copy
@@ -16,7 +17,11 @@ from typing import Optional
 
 from hermes_cli.backup import _collect_external_entries, _write_full_zip_backup
 from hermes_cli.default_soul import DEFAULT_SOUL_MD
-from hermes_constants import PROFILE_ID_RE, _PROFILE_IDENTITY_MARKERS, named_profile_has_identity
+from hermes_constants import (
+    PROFILE_ID_RE,
+    _PROFILE_IDENTITY_MARKERS,
+    named_profile_has_identity,
+)
 from utils import atomic_write_text, fsync_directory, mkstemp_beside
 
 logger = logging.getLogger(__name__)
@@ -31,8 +36,12 @@ class KeepHostRefused(RuntimeError):
     """The keep-host import stopped before it wrote anything."""
 
 
-def create_undo_point(root: Path, external_targets: Mapping[str, Path], before: set[str],
-                      pending: dict[str, str]) -> Optional[Path]:
+def create_undo_point(
+    root: Path,
+    external_targets: Mapping[str, Path],
+    before: set[str],
+    pending: dict[str, str],
+) -> Optional[Path]:
     """A full backup of ``root`` as ``hermes backup`` collects it (the memory provider's files outside
     the home included), plus the existing files at ``external_targets``, the paths the archive's
     ``_external/`` members are written to, each under the name it maps from (one that restores to it).
@@ -40,29 +49,45 @@ def create_undo_point(root: Path, external_targets: Mapping[str, Path], before: 
     entries: dict[str, Path] = {}
     for name, target in external_targets.items():
         if target.is_symlink():
-            logger.warning("Undo point cannot include linked external state: %s", target)
+            logger.warning(
+                "Undo point cannot include linked external state: %s", target
+            )
             return None
         if target.is_file():
             entries[name] = target
     # A planned file is held once, under its planned name: the collector names it by its real path,
     # which need not restore to it (a declared link to a folder named ``a\b``).
     planned = {path.resolve() for path in entries.values()}
-    entries.update({arcname: path for path, arcname in _collect_external_entries()[0]
-                    if arcname not in entries and path.resolve() not in planned})
+    entries.update(
+        {
+            arcname: path
+            for path, arcname in _collect_external_entries()[0]
+            if arcname not in entries and path.resolve() not in planned
+        }
+    )
     backups = root / "backups"
     backups.mkdir(parents=True, exist_ok=True, mode=0o700)
     manifest = backups / _PROFILES_MANIFEST
     atomic_write_text(manifest, _profile_manifest(before, set(), pending), mode=0o600)
     entries[_PROFILES_MANIFEST] = manifest
-    out = backups / f"{_UNDO_PREFIX}{datetime.now():%Y-%m-%d-%H%M%S}-{secrets.token_hex(3)}.zip"
+    out = (
+        backups
+        / f"{_UNDO_PREFIX}{datetime.now():%Y-%m-%d-%H%M%S}-{secrets.token_hex(3)}.zip"
+    )
     try:
-        return _write_full_zip_backup(out, root, [(path, Path(arc)) for arc, path in entries.items()])
+        return _write_full_zip_backup(
+            out, root, [(path, Path(arc)) for arc, path in entries.items()]
+        )
     finally:
         manifest.unlink(missing_ok=True)
 
 
-def _extend_undo_point(undo: Path, external_targets: Mapping[str, Path], introduced: set[str],
-                       pending: Mapping[str, str] | None = None) -> Optional[Path]:
+def _extend_undo_point(
+    undo: Path,
+    external_targets: Mapping[str, Path],
+    introduced: set[str],
+    pending: Mapping[str, str] | None = None,
+) -> Optional[Path]:
     """Record profiles introduced on retry and extend the unfinished undo point with files at
     ``external_targets`` it lacks: running that import again can replace files its first run left
     out. The archive is extended in a copy beside it, flushed, and renamed over it: never written in
@@ -71,8 +96,11 @@ def _extend_undo_point(undo: Path, external_targets: Mapping[str, Path], introdu
         held = set(zf.namelist())
         before, created, unfinished = _undo_profiles(zf, "")
     additions = introduced - before - created
-    missing = {name: target for name, target in external_targets.items()
-               if name not in held and (target.is_symlink() or target.is_file())}
+    missing = {
+        name: target
+        for name, target in external_targets.items()
+        if name not in held and (target.is_symlink() or target.is_file())
+    }
     if any(target.is_symlink() for target in missing.values()):
         logger.warning("Undo point cannot include linked external state: %s", undo)
         return None
@@ -83,8 +111,14 @@ def _extend_undo_point(undo: Path, external_targets: Mapping[str, Path], introdu
             with open(fd, "wb") as out:
                 if additions or pending:
                     owned = created | additions
-                    partial = {n: v for n, v in unfinished.items() if n not in owned and n not in before}
-                    _replace_profile_manifest(undo, out, _profile_manifest(before, owned, partial))
+                    partial = {
+                        n: v
+                        for n, v in unfinished.items()
+                        if n not in owned and n not in before
+                    }
+                    _replace_profile_manifest(
+                        undo, out, _profile_manifest(before, owned, partial)
+                    )
                 else:
                     with undo.open("rb") as src:
                         shutil.copyfileobj(src, out)
@@ -93,7 +127,9 @@ def _extend_undo_point(undo: Path, external_targets: Mapping[str, Path], introdu
                     zf.write(target, name)
             with open(staged, "rb+") as flushed:
                 os.fsync(flushed.fileno())
-            os.replace(staged, undo)  # the copy fallbacks of atomic_replace() write over the undo point
+            os.replace(
+                staged, undo
+            )  # the copy fallbacks of atomic_replace() write over the undo point
             fsync_directory(undo.parent)
         finally:
             Path(staged).unlink(missing_ok=True)  # gone once swapped in
@@ -102,12 +138,30 @@ def _extend_undo_point(undo: Path, external_targets: Mapping[str, Path], introdu
 
 def _profile_names(root: Path) -> set[str]:
     profiles = root / "profiles"
-    return {p.name for p in profiles.iterdir() if PROFILE_ID_RE.match(p.name) and not p.is_symlink()
-            and p.is_dir() and named_profile_has_identity(p)} if profiles.is_dir() else set()
+    return (
+        {
+            p.name
+            for p in profiles.iterdir()
+            if PROFILE_ID_RE.match(p.name)
+            and not p.is_symlink()
+            and p.is_dir()
+            and named_profile_has_identity(p)
+        }
+        if profiles.is_dir()
+        else set()
+    )
 
 
-def _profile_manifest(before: set[str], created: set[str], pending: dict[str, str] | None = None) -> str:
-    return json.dumps({"before": sorted(before), "published": sorted(created), "pending": pending or {}})
+def _profile_manifest(
+    before: set[str], created: set[str], pending: dict[str, str] | None = None
+) -> str:
+    return json.dumps(
+        {
+            "before": sorted(before),
+            "published": sorted(created),
+            "pending": pending or {},
+        }
+    )
 
 
 def _directory_receipt(home: Path) -> str:
@@ -132,17 +186,29 @@ def _partial_profiles(root: Path, pending: dict[str, str]) -> set[str]:
         if marker in _PROFILE_IDENTITY_MARKERS:
             path = home / marker
             try:
-                if path.is_file() and not path.is_symlink() and receipt == _identity_receipt(path, marker):
+                if (
+                    path.is_file()
+                    and not path.is_symlink()
+                    and receipt == _identity_receipt(path, marker)
+                ):
                     partial.add(name)
             except OSError as exc:
-                logger.warning("Cannot verify interrupted transfer of %s: %s", name, exc)
+                logger.warning(
+                    "Cannot verify interrupted transfer of %s: %s", name, exc
+                )
             continue
         # A gateway restart seeds a default SOUL.md even without bot credentials.
         if receipt == _directory_receipt(home):
-            markers = {p.name for p in home.iterdir() if p.name in _PROFILE_IDENTITY_MARKERS}
+            markers = {
+                p.name for p in home.iterdir() if p.name in _PROFILE_IDENTITY_MARKERS
+            }
             soul = home / "SOUL.md"
-            if not markers or (markers == {"SOUL.md"} and not soul.is_symlink()
-                               and soul.read_bytes() == DEFAULT_SOUL_MD.replace("\n", os.linesep).encode()):
+            if not markers or (
+                markers == {"SOUL.md"}
+                and not soul.is_symlink()
+                and soul.read_bytes()
+                == DEFAULT_SOUL_MD.replace("\n", os.linesep).encode()
+            ):
                 partial.add(name)
     return partial
 
@@ -157,13 +223,17 @@ def _replace_profile_manifest(undo: Path, out, manifest: str) -> None:
         dst.writestr(_PROFILES_MANIFEST, manifest)
 
 
-def _undo_profiles(zf: zipfile.ZipFile, prefix: str) -> tuple[set[str], set[str], dict[str, str]]:
+def _undo_profiles(
+    zf: zipfile.ZipFile, prefix: str
+) -> tuple[set[str], set[str], dict[str, str]]:
     try:
         names = json.loads(zf.read(f"{prefix}{_PROFILES_MANIFEST}").decode("utf-8-sig"))
     except KeyError:
         return set(), set(), {}
     except ValueError as exc:
-        raise KeepHostRefused(f"the undo point's profile list is unreadable ({exc}); nothing was restored") from exc
+        raise KeepHostRefused(
+            f"the undo point's profile list is unreadable ({exc}); nothing was restored"
+        ) from exc
     if isinstance(names, list):  # Older undo points recorded only the original names.
         return set(map(str, names)), set(), {}
     if isinstance(names, dict) and isinstance(names.get("before"), list):
@@ -171,5 +241,9 @@ def _undo_profiles(zf: zipfile.ZipFile, prefix: str) -> tuple[set[str], set[str]
         published = names.get("published")
         owned = set(map(str, published)) if isinstance(published, list) else set()
         pending = names.get("pending")
-        return set(map(str, names["before"])), owned, pending if isinstance(pending, dict) else {}
+        return (
+            set(map(str, names["before"])),
+            owned,
+            pending if isinstance(pending, dict) else {},
+        )
     return set(), set(), {}

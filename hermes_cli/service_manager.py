@@ -1,4 +1,5 @@
 """Abstract service manager interface + systemd/launchd/Windows/s6 backends."""
+
 from __future__ import annotations
 
 import json
@@ -50,7 +51,11 @@ class ServiceManager(Protocol):
 
     def supports_runtime_registration(self) -> bool: ...
     def register_profile_gateway(
-        self, profile: str, *, extra_env: dict[str, str] | None = None, start_now: bool = True
+        self,
+        profile: str,
+        *,
+        extra_env: dict[str, str] | None = None,
+        start_now: bool = True,
     ) -> None: ...
     def unregister_profile_gateway(self, profile: str) -> None: ...
     def list_profile_gateways(self) -> list[str]: ...
@@ -67,6 +72,7 @@ def detect_service_manager() -> ServiceManagerKind:
     # Deferred so importing this module (Protocol type, validate_profile_name) doesn't drag in
     # the whole gateway dependency graph.
     from hermes_cli.gateway import is_macos, is_windows, supports_systemd_services
+
     # Gate on _s6_running() alone, NOT is_container(): the latter only detects Docker/Podman/lxc
     # and is False on Fly's Firecracker microVMs even though s6-overlay is PID 1 there — that
     # made the s6 dispatch inert on Fly, so `hermes gateway start` spawned a foreground gateway
@@ -124,6 +130,7 @@ class _HostServiceManager:
     def _backend_module(self):
         import importlib
         import hermes_cli
+
         importlib.import_module(f"hermes_cli.{self._backend}")
         return getattr(hermes_cli, self._backend)
 
@@ -148,7 +155,11 @@ class _HostServiceManager:
         )
 
     def register_profile_gateway(
-        self, profile: str, *, extra_env: dict[str, str] | None = None, start_now: bool = True
+        self,
+        profile: str,
+        *,
+        extra_env: dict[str, str] | None = None,
+        start_now: bool = True,
     ) -> None:
         raise self._unsupported("registration")
 
@@ -202,11 +213,15 @@ class WindowsServiceManager(_HostServiceManager):
         elevated_handoff: bool = False,
     ) -> None:
         self._backend_module().install(
-            force=force, start_now=start_now, start_on_login=start_on_login, elevated_handoff=elevated_handoff
+            force=force,
+            start_now=start_now,
+            start_on_login=start_on_login,
+            elevated_handoff=elevated_handoff,
         )
 
     def is_running(self, name: str) -> bool:
         from hermes_cli.gateway import find_gateway_pids
+
         if not self._backend_module().is_installed():
             return False
         return bool(find_gateway_pids())
@@ -264,7 +279,11 @@ def _write_gateway_desired_state(name: str, desired_state: str) -> None:
         if not profile_dir.exists():
             return
         try:
-            data = json.loads(state_file.read_text(encoding="utf-8-sig")) if state_file.exists() else {}
+            data = (
+                json.loads(state_file.read_text(encoding="utf-8-sig"))
+                if state_file.exists()
+                else {}
+            )
             if not isinstance(data, dict):
                 data = {}
         except (OSError, json.JSONDecodeError):
@@ -307,7 +326,11 @@ def _s6_run(cmd: str, *args: str, timeout: float = 5, check: bool = False):
     """Run an s6 binary by absolute path with the shared capture/decode settings."""
     return subprocess.run(
         [f"{_S6_BIN_DIR}/{cmd}", *args],
-        check=check, capture_output=True, text=True, encoding='utf-8', errors='replace',
+        check=check,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
     )
 
@@ -374,7 +397,9 @@ def _root_staging_dir(scandir: Path) -> Path:
         pass
     st = _require_root_controlled(staging, private=True)
     if os.stat(scandir).st_dev != st.st_dev:
-        raise RuntimeError(f"{staging} and {scandir} must share a filesystem for an atomic publish")
+        raise RuntimeError(
+            f"{staging} and {scandir} must share a filesystem for an atomic publish"
+        )
     return staging
 
 
@@ -453,7 +478,9 @@ class S6CommandError(S6Error):
     """An s6 command failed for a reason other than a missing slot (EACCES on the control FIFO,
     unexpected non-zero exit); carries the command's stderr."""
 
-    def __init__(self, *, service: str, action: str, returncode: int, stderr: str) -> None:
+    def __init__(
+        self, *, service: str, action: str, returncode: int, stderr: str
+    ) -> None:
         self.action = action
         self.returncode = returncode
         self.stderr = stderr
@@ -480,8 +507,14 @@ class S6ServiceManager:
         follow a hermes-planted symlink and write to or create entries in any root-owned path.
         """
         if _root_hermes_account() is not None:
-            return _s6_run("s6-setuidgid", "hermes", f"{_S6_BIN_DIR}/{cmd}", *args,
-                           timeout=timeout, check=check)
+            return _s6_run(
+                "s6-setuidgid",
+                "hermes",
+                f"{_S6_BIN_DIR}/{cmd}",
+                *args,
+                timeout=timeout,
+                check=check,
+            )
         return _s6_run(cmd, *args, timeout=timeout, check=check)
 
     def _service_dir(self, profile: str) -> Path:
@@ -556,8 +589,12 @@ class S6ServiceManager:
         else:
             gateway_cmd = f"hermes -p {shlex.quote(profile)} gateway run --replace"
         # Skip the drop when already non-root (setgroups() lacks CAP_SETGID → s6 boot-loop).
-        lines.append(f'[ "$(/usr/bin/id -u)" = 0 ] || {{ PATH="$hermes_path"; exec {gateway_cmd}; }}')
-        lines.append(f'exec /command/s6-setuidgid hermes /usr/bin/env PATH="$hermes_path" {gateway_cmd}')
+        lines.append(
+            f'[ "$(/usr/bin/id -u)" = 0 ] || {{ PATH="$hermes_path"; exec {gateway_cmd}; }}'
+        )
+        lines.append(
+            f'exec /command/s6-setuidgid hermes /usr/bin/env PATH="$hermes_path" {gateway_cmd}'
+        )
         return "\n".join(lines) + "\n"
 
     @staticmethod
@@ -573,6 +610,7 @@ class S6ServiceManager:
         provider token reset). See #51228, #76435.
         """
         from gateway.restart import GATEWAY_FATAL_CONFIG_EXIT_CODE
+
         code = GATEWAY_FATAL_CONFIG_EXIT_CODE
         return (
             "#!/command/with-contenv sh\n"
@@ -608,10 +646,10 @@ class S6ServiceManager:
             f'if [ "$(id -u)" = 0 ]; then\n'
             f'  s6-setuidgid hermes mkdir -p "$log_dir"\n'
             f'  s6-setuidgid hermes rm -f "$log_dir/lock"\n'
-            f'else\n'
+            f"else\n"
             f'  mkdir -p "$log_dir"\n'
             f'  rm -f "$log_dir/lock"\n'
-            f'fi\n'
+            f"fi\n"
             # Skip the drop when already non-root (CAP_SETGID).
             f'[ "$(id -u)" = 0 ] || exec s6-log 1 n10 s1000000 T "$log_dir"\n'
             f'exec s6-setuidgid hermes s6-log 1 n10 s1000000 T "$log_dir"\n'
@@ -629,7 +667,10 @@ class S6ServiceManager:
             self._s6("s6-svc", action_flag, str(service_dir), check=True)
         except subprocess.CalledProcessError as exc:
             raise S6CommandError(
-                service=name, action=action_label, returncode=exc.returncode, stderr=exc.stderr or ""
+                service=name,
+                action=action_label,
+                returncode=exc.returncode,
+                stderr=exc.stderr or "",
             ) from exc
 
     def start(self, name: str) -> None:
@@ -666,6 +707,7 @@ class S6ServiceManager:
         if pid is not None:
             try:
                 from gateway.status import write_planned_stop_marker
+
                 write_planned_stop_marker(pid)
             except Exception:
                 pass
@@ -687,7 +729,11 @@ class S6ServiceManager:
         return True
 
     def register_profile_gateway(
-        self, profile: str, *, extra_env: dict[str, str] | None = None, start_now: bool = True
+        self,
+        profile: str,
+        *,
+        extra_env: dict[str, str] | None = None,
+        start_now: bool = True,
     ) -> None:
         """Create the s6 service directory and ``s6-svscanctl -a`` so it is picked up immediately.
 
@@ -697,7 +743,9 @@ class S6ServiceManager:
         """
         svc_dir = self._service_dir(profile)
         if os.path.lexists(svc_dir):
-            raise ValueError(f"profile gateway {profile!r} already registered at {svc_dir}")
+            raise ValueError(
+                f"profile gateway {profile!r} already registered at {svc_dir}"
+            )
         # Build atomically in a DOT-PREFIXED sibling (``.gateway-<profile>.tmp``) then rename:
         # s6-svscan skips dot entries, so a concurrent rescan (cont-init reconciler, sibling
         # register) cannot supervise the half-built slot. Otherwise s6-supervise would spawn AS
@@ -709,8 +757,11 @@ class S6ServiceManager:
         # symlink mid-build and redirect root's writes, chmods and chowns. Root builds in a
         # root-private staging dir instead and publishes with a single rename.
         if _root_hermes_account() is not None:
-            tmp_dir = Path(tempfile.mkdtemp(prefix=f"{svc_dir.name}.",
-                                            dir=_root_staging_dir(self.scandir)))
+            tmp_dir = Path(
+                tempfile.mkdtemp(
+                    prefix=f"{svc_dir.name}.", dir=_root_staging_dir(self.scandir)
+                )
+            )
         else:
             tmp_dir = svc_dir.with_name("." + svc_dir.name + ".tmp")
             if tmp_dir.exists():
@@ -723,7 +774,9 @@ class S6ServiceManager:
 
         try:
             (tmp_dir / "type").write_text("longrun\n", encoding="utf-8")
-            _write_script(tmp_dir / "run", self._render_run_script(profile, extra_env or {}))
+            _write_script(
+                tmp_dir / "run", self._render_run_script(profile, extra_env or {})
+            )
             _write_script(tmp_dir / "finish", self._render_finish_script())
             (tmp_dir / "log").mkdir()
             _write_script(tmp_dir / "log" / "run", self._render_log_run(profile))
@@ -775,7 +828,7 @@ class S6ServiceManager:
         if not self.scandir.exists():
             return []
         return [
-            entry.name[len(S6_SERVICE_PREFIX):]
+            entry.name[len(S6_SERVICE_PREFIX) :]
             for entry in self.scandir.iterdir()
             if not entry.name.startswith(".")
             and entry.is_dir()

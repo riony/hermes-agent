@@ -11,6 +11,7 @@ Every write path admits a provider the same way: ``provider.name`` is read exact
 non-empty string, and that string is the registry key from then on. Consumers that advertise,
 dispatch on, or record a provider's name use that key (:func:`list_provider_entries` and its filtered
 siblings), never a later read of ``provider.name``, which a provider may change after admission."""
+
 from __future__ import annotations
 
 import logging
@@ -18,11 +19,17 @@ from typing import List, NamedTuple, Optional
 
 from agent.provider_registry import ProviderRegistry, exact_key
 from hermes_constants import hermes_home_key, normalize_scope
-from hermes_cli.dashboard_auth.base import DashboardAuthProvider, assert_protocol_compliance
+from hermes_cli.dashboard_auth.base import (
+    DashboardAuthProvider,
+    assert_protocol_compliance,
+)
 
 _log = logging.getLogger(__name__)
 _registry: ProviderRegistry[DashboardAuthProvider] = ProviderRegistry(
-    label="Dashboard-auth", provider_cls=DashboardAuthProvider, logger=_log, normalize=exact_key,
+    label="Dashboard-auth",
+    provider_cls=DashboardAuthProvider,
+    logger=_log,
+    normalize=exact_key,
 )
 # Bound by hand rather than via ``export()``: register/get/list below keep this registry's own
 # contract, so only the storage and the snapshot/restore pair come from the shared engine.
@@ -51,7 +58,9 @@ def _admit(provider: DashboardAuthProvider) -> str:
     # A plain str, checked as one: a subclass cannot redefine equality, hashing or emptiness.
     key = str.__str__(raw) if isinstance(raw, str) else ""
     if not key:
-        raise ValueError(f"dashboard-auth provider .name must be a non-empty string, got {type(raw).__name__}")
+        raise ValueError(
+            f"dashboard-auth provider .name must be a non-empty string, got {type(raw).__name__}"
+        )
     return key
 
 
@@ -59,7 +68,9 @@ def _log_registered(kind: str, name: str, provider: DashboardAuthProvider) -> No
     _log.info("dashboard-auth: registered %s%r (%s)", kind, name, provider.display_name)
 
 
-def register_provider(provider: DashboardAuthProvider, *, scope: Optional[str] = None) -> None:
+def register_provider(
+    provider: DashboardAuthProvider, *, scope: Optional[str] = None
+) -> None:
     """Register in the global map, or in ``scope``'s overlay. Raises ``TypeError`` on protocol
     violation, ``ValueError`` on a duplicate name or one that is not a non-empty string."""
     name = _admit(provider)
@@ -73,7 +84,9 @@ def register_provider(provider: DashboardAuthProvider, *, scope: Optional[str] =
     _log_registered("provider ", name, provider)
 
 
-def get_provider(name: str, *, scope: Optional[str] = None) -> Optional[DashboardAuthProvider]:
+def get_provider(
+    name: str, *, scope: Optional[str] = None
+) -> Optional[DashboardAuthProvider]:
     """Return the registered provider for ``name``, or None if unknown."""
     with _lock:
         return _merged(scope).get(name)
@@ -82,6 +95,7 @@ def get_provider(name: str, *, scope: Optional[str] = None) -> Optional[Dashboar
 class ProviderEntry(NamedTuple):
     """A registered provider and its registry key: the one name Hermes advertises, dispatches on and
     records. ``provider.name`` is read once at admission; a later read may answer something else."""
+
     name: str
     provider: DashboardAuthProvider
 
@@ -89,22 +103,36 @@ class ProviderEntry(NamedTuple):
 def list_provider_entries(*, scope: Optional[str] = None) -> list[ProviderEntry]:
     """Every registration as ``(registry key, provider)``, in registration order."""
     with _lock:
-        return [ProviderEntry(name, provider) for name, provider in _merged(scope).items()]
+        return [
+            ProviderEntry(name, provider) for name, provider in _merged(scope).items()
+        ]
 
 
 def list_token_entries() -> list[ProviderEntry]:
     """:func:`list_provider_entries` for providers with ``supports_token`` True."""
-    return [e for e in list_provider_entries() if getattr(e.provider, "supports_token", False)]
+    return [
+        e
+        for e in list_provider_entries()
+        if getattr(e.provider, "supports_token", False)
+    ]
 
 
 def list_session_entries() -> list[ProviderEntry]:
     """:func:`list_provider_entries` for providers with ``supports_session`` True."""
-    return [e for e in list_provider_entries() if getattr(e.provider, "supports_session", True)]
+    return [
+        e
+        for e in list_provider_entries()
+        if getattr(e.provider, "supports_session", True)
+    ]
 
 
 def list_interactive_entries() -> list[ProviderEntry]:
     """:func:`list_session_entries` for providers with ``interactive_login`` True."""
-    return [e for e in list_session_entries() if getattr(e.provider, "interactive_login", True)]
+    return [
+        e
+        for e in list_session_entries()
+        if getattr(e.provider, "interactive_login", True)
+    ]
 
 
 def list_providers(*, scope: Optional[str] = None) -> list[DashboardAuthProvider]:

@@ -36,10 +36,16 @@ def source_digest(root: Any) -> str:
         base = Path(str(root)).resolve()
     except (OSError, RuntimeError):
         return digest.hexdigest()[:16]
-    for dirpath, dirnames, filenames in os.walk(base):  # followlinks=False: linked directories are not entered
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS and not d.startswith("."))
+    for dirpath, dirnames, filenames in os.walk(
+        base
+    ):  # followlinks=False: linked directories are not entered
+        dirnames[:] = sorted(
+            d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
+        )
         links = [name for name in dirnames if Path(dirpath, name).is_symlink()]
-        sources = sorted(name for name in filenames if name.endswith(".py") or name in _MANIFESTS)
+        sources = sorted(
+            name for name in filenames if name.endswith(".py") or name in _MANIFESTS
+        )
         for filename in (*links, *sources):
             path = Path(dirpath, filename)
             try:
@@ -52,7 +58,9 @@ def source_digest(root: Any) -> str:
                     continue
             except OSError:
                 continue
-            digest.update(path.relative_to(base).as_posix().encode("utf-8", "surrogatepass"))
+            digest.update(
+                path.relative_to(base).as_posix().encode("utf-8", "surrogatepass")
+            )
             digest.update(b"\0" + hashlib.sha256(body).digest())
     return digest.hexdigest()[:16]
 

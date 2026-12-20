@@ -1,5 +1,4 @@
-"""Serve-process lifecycle: parent death watchdog, port-conflict preflight, READY announcement, browser open, trusted proxies.
-"""
+"""Serve-process lifecycle: parent death watchdog, port-conflict preflight, READY announcement, browser open, trusted proxies."""
 
 import asyncio
 import contextlib
@@ -49,7 +48,9 @@ def _process_start_marker(pid: int) -> str:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         kernel32.OpenProcess.restype = wintypes.HANDLE
-        kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [
+            ctypes.POINTER(wintypes.FILETIME)
+        ] * 4
         kernel32.GetProcessTimes.restype = wintypes.BOOL
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel32.CloseHandle.restype = wintypes.BOOL
@@ -63,23 +64,37 @@ def _process_start_marker(pid: int) -> str:
         creation, exit_time, kernel, user = (wintypes.FILETIME() for _ in range(4))
         try:
             if not kernel32.GetProcessTimes(
-                handle, ctypes.byref(creation), ctypes.byref(exit_time), ctypes.byref(kernel), ctypes.byref(user)
+                handle,
+                ctypes.byref(creation),
+                ctypes.byref(exit_time),
+                ctypes.byref(kernel),
+                ctypes.byref(user),
             ):
-                raise OSError(ctypes.get_last_error(), f"GetProcessTimes failed for PID {pid}")
+                raise OSError(
+                    ctypes.get_last_error(), f"GetProcessTimes failed for PID {pid}"
+                )
         finally:
             kernel32.CloseHandle(handle)
 
         filetime = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
         return f"win:{filetime + 504911232000000000}"
 
-    result = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True, text=True, encoding="utf-8",
-                            errors="replace", check=False)
+    result = subprocess.run(
+        ["ps", "-p", str(pid), "-o", "lstart="],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     marker = result.stdout.strip()
     if result.returncode == 0 and marker:
         return f"ps:{marker}"
     # Only known "missing pid" signals become ProcessLookupError; anything else stays OSError so the
     # watchdog degrades to pid liveness instead of exiting on a healthy backend.
-    if (result.returncode == 1 and not marker) or "no such process" in result.stderr.lower():
+    if (
+        result.returncode == 1 and not marker
+    ) or "no such process" in result.stderr.lower():
         raise ProcessLookupError(pid)
     raise OSError(f"ps could not inspect PID {pid}: {result.stderr.strip()}")
 
@@ -158,22 +173,29 @@ def _warm_gateway_module() -> None:
     ):
         try:
             __import__(mod)
-        except Exception:  # health: allow BLE001 -- best-effort warm-up; the real import reports
+        except (
+            Exception
+        ):  # health: allow BLE001 -- best-effort warm-up; the real import reports
             _log.debug("warm-up import of %s failed", mod, exc_info=True)
     try:
         # Provider plugins carry their own auth chains (token exchange, CLI probes): warm them too.
         import providers
+
         providers.list_providers()
-    except Exception:  # health: allow BLE001 -- best-effort warm-up; discovery reports on real use
+    except (
+        Exception
+    ):  # health: allow BLE001 -- best-effort warm-up; discovery reports on real use
         _log.debug("warm-up provider discovery failed", exc_info=True)
 
 
 def _resolve_restart_drain_timeout() -> float:
     try:
         from hermes_cli.gateway import _get_restart_drain_timeout
+
         return _get_restart_drain_timeout()
     except ImportError:
         from gateway.restart import DEFAULT_GATEWAY_RESTART_DRAIN_TIMEOUT
+
         return DEFAULT_GATEWAY_RESTART_DRAIN_TIMEOUT
 
 
@@ -196,7 +218,8 @@ def _eager_reconcile_own_session_db() -> None:
     except Exception as exc:
         _log.warning(
             "startup schema reconcile of state.db failed (%s); session "
-            "reads will report the store unavailable until owner recovery", exc,
+            "reads will report the store unavailable until owner recovery",
+            exc,
         )
 
 
@@ -218,12 +241,16 @@ def _write_dashboard_ready_file(actual_port: int) -> None:
         return
 
     try:
-        atomic_json_write(Path(target), {"port": int(actual_port)}, indent=None, separators=(",", ":"))
+        atomic_json_write(
+            Path(target), {"port": int(actual_port)}, indent=None, separators=(",", ":")
+        )
     except Exception as exc:
         _log.warning("Failed to write dashboard ready file %r: %s", target, exc)
 
 
-def _maybe_open_browser(host: str, actual_port: int, open_browser: bool, initial_profile: str) -> None:
+def _maybe_open_browser(
+    host: str, actual_port: int, open_browser: bool, initial_profile: str
+) -> None:
     """Open the dashboard URL in the user's browser if appropriate.
 
     Skips headless Linux (no DISPLAY/WAYLAND_DISPLAY) so a TUI browser can't
@@ -234,7 +261,9 @@ def _maybe_open_browser(host: str, actual_port: int, open_browser: bool, initial
 
     import webbrowser
 
-    _has_display = sys.platform != "linux" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    _has_display = sys.platform != "linux" or bool(
+        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    )
     if not _has_display:
         _log.debug(
             "Skipping browser-open: no DISPLAY or WAYLAND_DISPLAY detected "
@@ -248,6 +277,7 @@ def _maybe_open_browser(host: str, actual_port: int, open_browser: bool, initial
     _open_url = f"http://{format_url_host(_display_host)}:{actual_port}"
     if initial_profile:
         from urllib.parse import quote
+
         _open_url += f"/?profile={quote(initial_profile)}"
 
     def _open():
@@ -274,7 +304,9 @@ def _terminal_stdout():
         return None
 
 
-def _announce_launch_link(state, host: str, actual_port: int, open_browser: bool, initial_profile: str) -> None:
+def _announce_launch_link(
+    state, host: str, actual_port: int, open_browser: bool, initial_profile: str
+) -> None:
     """Hand the operator this start's one-use launch link (``web_routers.webapp.launch_url``): the
     dashboard's pages never carry the session token. Printed always; opened in the browser too when
     asked. A launch ticket only this OS user's connection can spend may cross a browser launcher's
@@ -296,16 +328,29 @@ def _announce_launch_link(state, host: str, actual_port: int, open_browser: bool
     with contextlib.suppress(OSError, ValueError):
         if out is None:
             # Service-manager output and pipes end up in logs: never a live link there.
-            print("  Run `hermes dashboard` in a terminal on this computer for a one-use link that opens it.",
-                  file=sys.__stdout__ or sys.stderr, flush=True)
+            print(
+                "  Run `hermes dashboard` in a terminal on this computer for a one-use link that opens it.",
+                file=sys.__stdout__ or sys.stderr,
+                flush=True,
+            )
         else:
-            print(f"  Open Hermes with this one-use link (valid for {LAUNCH_TICKET_TTL_SECONDS} seconds; "
-                  "run `hermes dashboard` again for a new one):", file=out, flush=True)
-            print(f"  {launch_url(state, origin, query, checked=checked)}", file=out, flush=True)
+            print(
+                f"  Open Hermes with this one-use link (valid for {LAUNCH_TICKET_TTL_SECONDS} seconds; "
+                "run `hermes dashboard` again for a new one):",
+                file=out,
+                flush=True,
+            )
+            print(
+                f"  {launch_url(state, origin, query, checked=checked)}",
+                file=out,
+                flush=True,
+            )
     if open_browser:
         url = launch_url(state, origin, query, checked=checked)
-        spawn_context_thread(lambda: _open(url) if checked else _open_privately(get_hermes_home(), url),
-                             name="dashboard-launch-open").start()
+        spawn_context_thread(
+            lambda: _open(url) if checked else _open_privately(get_hermes_home(), url),
+            name="dashboard-launch-open",
+        ).start()
 
 
 def _is_serve_orphaned(
@@ -335,7 +380,9 @@ def _is_serve_orphaned(
             if actual_marker is not None:
                 if _parent_start_markers_match(actual_marker, expected_start_marker):
                     return False
-                if _parent_start_marker_mismatch_is_conclusive(actual_marker, expected_start_marker):
+                if _parent_start_marker_mismatch_is_conclusive(
+                    actual_marker, expected_start_marker
+                ):
                     return True
                 # Inconclusive marker: degrade to PID liveness instead of exiting.
 
@@ -399,7 +446,11 @@ def _start_parent_death_watchdog() -> None:
     has_marker = start_marker is not None
     if has_marker != (nonce is not None):
         return
-    if has_marker and (not _valid_parent_start_marker(start_marker or "") or not nonce or nonce != nonce.strip()):
+    if has_marker and (
+        not _valid_parent_start_marker(start_marker or "")
+        or not nonce
+        or nonce != nonce.strip()
+    ):
         # Disarming is fail-safe (the backend keeps serving) but must not be
         # traceless: this backend will never reap itself if the Desktop dies.
         _log.warning(
@@ -445,7 +496,10 @@ def _is_addr_in_use_error(exc: OSError) -> bool:
     import errno
 
     # POSIX, Linux, macOS, WinSock; WSAEADDRINUSE also surfaces as winerror.
-    return exc.errno in {errno.EADDRINUSE, 98, 48, 10048} or getattr(exc, "winerror", None) == 10048
+    return (
+        exc.errno in {errno.EADDRINUSE, 98, 48, 10048}
+        or getattr(exc, "winerror", None) == 10048
+    )
 
 
 def _port_bind_conflict(host: str, port: int) -> bool:
@@ -460,6 +514,7 @@ def _port_bind_conflict(host: str, port: int) -> bool:
     if not port:
         return False
     from hermes_cli.web_server_port_holder import gateway_port_after_migration
+
     if gateway_port_after_migration(port) is not None:
         return True
     import socket as _socket
@@ -508,7 +563,9 @@ def _write_machine_sentinel_line(line: str) -> None:
             pass
 
 
-def _report_port_in_use(host: str, port: int, *, headless: Optional[bool] = None) -> int:
+def _report_port_in_use(
+    host: str, port: int, *, headless: Optional[bool] = None
+) -> int:
     """Print the machine sentinel + a human hint naming the holder; return the exit code.
 
     The sentinel line is always first. When this home's gateway holds the address (proved by the
@@ -517,14 +574,19 @@ def _report_port_in_use(host: str, port: int, *, headless: Optional[bool] = None
     hint and :data:`PORT_IN_USE_EXIT_CODE`."""
     from gateway.restart import GATEWAY_FATAL_CONFIG_EXIT_CODE
     from hermes_cli.web_server_port_holder import (
-        describe_gateway_holder, gateway_holding_port, gateway_port_after_migration,
+        describe_gateway_holder,
+        gateway_holding_port,
+        gateway_port_after_migration,
     )
 
     _write_machine_sentinel_line(_PORT_IN_USE_SENTINEL.format(port=port))
     # After a backend migration the gateway on *port* is the holder for any address of that port.
     holder = gateway_holding_port(port, host=host) or gateway_port_after_migration(port)
     if holder is not None:
-        print("\n".join(describe_gateway_holder(holder, host, port, headless=headless)), flush=True)
+        print(
+            "\n".join(describe_gateway_holder(holder, host, port, headless=headless)),
+            flush=True,
+        )
         return GATEWAY_FATAL_CONFIG_EXIT_CODE
     print(
         f"  Port {port} on {host} is already in use — likely another "
@@ -619,19 +681,32 @@ def _uvicorn_console_logging() -> None:
         # both crashed the gateway before any adapter started (#144932).
         if stream is None:
             continue
-        if not logger.handlers:  # a second listener in this process keeps the first one's
+        if (
+            not logger.handlers
+        ):  # a second listener in this process keeps the first one's
             handler = logging.StreamHandler(stream)
             # Passed explicitly: the formatter must judge the stream it actually writes to, and the
             # default would read sys.stdout even for the stderr handler.
-            handler.setFormatter(formatter_cls(fmt, use_colors=getattr(stream, "isatty", lambda: False)()))
+            handler.setFormatter(
+                formatter_cls(
+                    fmt, use_colors=getattr(stream, "isatty", lambda: False)()
+                )
+            )
             logger.addHandler(handler)
     # LOGGING_CONFIG's level for the parent; uvicorn.Config sets only the child loggers' levels.
     logging.getLogger("uvicorn").setLevel(logging.INFO)
 
 
-def build_listener_server(served_app, host: str, port: int, *, auth_required: bool,
-                          ws_ping: Optional[tuple[Optional[float], Optional[float]]] = None,
-                          timeout_graceful_shutdown: Optional[float] = 3, lifespan: str = "auto"):
+def build_listener_server(
+    served_app,
+    host: str,
+    port: int,
+    *,
+    auth_required: bool,
+    ws_ping: Optional[tuple[Optional[float], Optional[float]]] = None,
+    timeout_graceful_shutdown: Optional[float] = 3,
+    lifespan: str = "auto",
+):
     """uvicorn ``Config`` + ``Server`` for a dashboard or gateway-session listener (FastAPI-free, so
     the gateway can build its session listener without importing the dashboard app).
 
@@ -649,8 +724,14 @@ def build_listener_server(served_app, host: str, port: int, *, auth_required: bo
     """
     import uvicorn
     from hermes_cli.config import load_config
-    from hermes_cli.web_server_boundary import _DESKTOP_ATTACHMENT_WS_MAX_BYTES, _LOOPBACK_HOST_VALUES
-    from hermes_cli.web_server_keepalive import listener_ws_ping, strike_keepalive_protocol
+    from hermes_cli.web_server_boundary import (
+        _DESKTOP_ATTACHMENT_WS_MAX_BYTES,
+        _LOOPBACK_HOST_VALUES,
+    )
+    from hermes_cli.web_server_keepalive import (
+        listener_ws_ping,
+        strike_keepalive_protocol,
+    )
 
     try:
         dash_cfg = load_config().get("dashboard") or {}
@@ -666,7 +747,11 @@ def build_listener_server(served_app, host: str, port: int, *, auth_required: bo
         ws_ping = listener_ws_ping(host, dash_cfg)
     _uvicorn_console_logging()
     config = uvicorn.Config(
-        served_app, host=host, port=port, log_level="warning", log_config=None,
+        served_app,
+        host=host,
+        port=port,
+        log_level="warning",
+        log_config=None,
         # Off by default so _ws_client_is_allowed sees the real peer, not
         # X-Forwarded-For. Gated mode runs behind a TLS terminator and needs
         # X-Forwarded-Proto for cookie Secure flags.

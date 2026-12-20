@@ -10,9 +10,17 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 
-from hermes_cli.bundle_migration._paths import _argv_references_source, _profile_homes, _text_references_source
+from hermes_cli.bundle_migration._paths import (
+    _argv_references_source,
+    _profile_homes,
+    _text_references_source,
+)
 from hermes_cli.bundle_migration.launchers import _process_argv, _process_cmdline
-from hermes_cli.bundle_migration.models import GATEWAY_SERVICE_KINDS, SourceInstallInspection, SourceServiceRef
+from hermes_cli.bundle_migration.models import (
+    GATEWAY_SERVICE_KINDS,
+    SourceInstallInspection,
+    SourceServiceRef,
+)
 from hermes_cli.bundle_migration.pending_state import (
     clear_pending_reregister_service,
     record_pending_reregister_service,
@@ -41,21 +49,33 @@ def _preflight_service_removability(
             continue
         if svc.kind == "systemd_system" and platform == "linux":
             if os.geteuid() != 0:  # windows-footgun: ok — Linux-only systemd path
-                warnings.append(f"System gateway unit {svc.path} requires root privileges to remove.")
+                warnings.append(
+                    f"System gateway unit {svc.path} requires root privileges to remove."
+                )
                 blockers.append(f"{svc.kind}:{svc.identifier}")
                 continue
         if (
-            svc.kind in {"systemd_system", "systemd_user", "launchd_gateway", "launchd_dashboard"}
+            svc.kind
+            in {
+                "systemd_system",
+                "systemd_user",
+                "launchd_gateway",
+                "launchd_dashboard",
+            }
             and svc.path
             and os.name != "nt"
         ):
             unit_path = Path(svc.path)
             if unit_path.exists() and not os.access(unit_path.parent, os.W_OK):
-                warnings.append(f"Service definition {svc.path} is in a read-only or unwritable directory.")
+                warnings.append(
+                    f"Service definition {svc.path} is in a read-only or unwritable directory."
+                )
                 blockers.append(f"{svc.kind}:{svc.identifier}")
             continue
         if svc.kind == "windows_task" and platform == "win32" and svc.hermes_home:
-            conflict = check_windows_task_ownership(svc.identifier, Path(svc.hermes_home))
+            conflict = check_windows_task_ownership(
+                svc.identifier, Path(svc.hermes_home)
+            )
             if conflict is not None:
                 _, foreign_home = conflict
                 warnings.append(
@@ -79,10 +99,14 @@ def _stop_and_remove_service_checked(
     return (False, True)
 
 
-def _remove_systemd_service_checked(svc: SourceServiceRef, warnings: list[str]) -> tuple[bool, bool]:
+def _remove_systemd_service_checked(
+    svc: SourceServiceRef, warnings: list[str]
+) -> tuple[bool, bool]:
     is_system = svc.kind == "systemd_system"
     if is_system and os.geteuid() != 0:  # windows-footgun: ok — Linux-only systemd path
-        warnings.append(f"System gateway unit {svc.path} requires root privileges to remove.")
+        warnings.append(
+            f"System gateway unit {svc.path} requires root privileges to remove."
+        )
         return (False, True)
     from hermes_cli.gateway import _systemctl_cmd
 
@@ -127,7 +151,9 @@ def _remove_launchd_service(svc: SourceServiceRef, warnings: list[str]) -> bool:
                 check=False,
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            warnings.append(f"launchctl bootout {domain}/{svc.identifier} failed: {exc}")
+            warnings.append(
+                f"launchctl bootout {domain}/{svc.identifier} failed: {exc}"
+            )
     if svc.path:
         try:
             subprocess.run(
@@ -181,10 +207,14 @@ def _windows_task_exists(task_name: str) -> bool | None:
     return None
 
 
-def _remove_windows_service_checked(svc: SourceServiceRef, warnings: list[str]) -> tuple[bool, bool]:
+def _remove_windows_service_checked(
+    svc: SourceServiceRef, warnings: list[str]
+) -> tuple[bool, bool]:
     if svc.kind == "windows_task":
         if svc.hermes_home:
-            conflict = check_windows_task_ownership(svc.identifier, Path(svc.hermes_home))
+            conflict = check_windows_task_ownership(
+                svc.identifier, Path(svc.hermes_home)
+            )
             if conflict is not None:
                 _, foreign_home = conflict
                 warnings.append(
@@ -222,12 +252,22 @@ def _remove_windows_service_checked(svc: SourceServiceRef, warnings: list[str]) 
         if delete_proc.returncode != 0:
             still_exists = _windows_task_exists(svc.identifier)
             if still_exists is not False:
-                detail = (delete_proc.stderr or delete_proc.stdout or f"exit {delete_proc.returncode}").strip()
-                warnings.append(f"Could not remove Scheduled Task {svc.identifier}: {detail}")
+                detail = (
+                    delete_proc.stderr
+                    or delete_proc.stdout
+                    or f"exit {delete_proc.returncode}"
+                ).strip()
+                warnings.append(
+                    f"Could not remove Scheduled Task {svc.identifier}: {detail}"
+                )
                 return (False, False)
     if svc.path:
         script = Path(svc.path)
-        targets = [script.with_suffix(s) for s in (".vbs", ".cmd")] if svc.kind == "windows_task" else [script]
+        targets = (
+            [script.with_suffix(s) for s in (".vbs", ".cmd")]
+            if svc.kind == "windows_task"
+            else [script]
+        )
         unlink_failed = False
         for target in targets:
             try:
@@ -245,8 +285,14 @@ def _remove_windows_service(svc: SourceServiceRef, warnings: list[str]) -> bool:
     return removed_ok
 
 
-def _write_planned_stop_markers(pid: int, start_time: float | None, hermes_home: Path) -> None:
-    from gateway.status import _PLANNED_STOP_MARKER_FILENAME, _utc_now_iso, _write_marker
+def _write_planned_stop_markers(
+    pid: int, start_time: float | None, hermes_home: Path
+) -> None:
+    from gateway.status import (
+        _PLANNED_STOP_MARKER_FILENAME,
+        _utc_now_iso,
+        _write_marker,
+    )
 
     for _, home in _profile_homes(hermes_home):
         if (home / "gateway.lock").exists() or (home / "gateway.pid").exists():
@@ -271,11 +317,17 @@ def _verify_live_pid_matches_any_source(
     """Return True if live PID matches any root in *source_roots*, False if unrelated, None if unreadable."""
     argv = _process_argv(pid, platform)
     if argv:
-        return any(_argv_references_source(argv, root, hermes_home, platform=platform) for root in source_roots)
+        return any(
+            _argv_references_source(argv, root, hermes_home, platform=platform)
+            for root in source_roots
+        )
     cmd = _process_cmdline(pid, platform)
     if not cmd:
         return None
-    return any(_text_references_source(cmd, root, hermes_home, platform=platform) for root in source_roots)
+    return any(
+        _text_references_source(cmd, root, hermes_home, platform=platform)
+        for root in source_roots
+    )
 
 
 def _classify_live_gateway_pid(
@@ -291,16 +343,22 @@ def _classify_live_gateway_pid(
     from gateway.status import get_process_start_time
 
     current_start_time = get_process_start_time(pid)
-    expected_st = expected_start_times.get(pid) if expected_start_times is not None else None
+    expected_st = (
+        expected_start_times.get(pid) if expected_start_times is not None else None
+    )
     if expected_st is not None:
         if current_start_time is None:
-            warnings.append(f"Could not verify process start time of live gateway PID {pid}; refusing to signal.")
+            warnings.append(
+                f"Could not verify process start time of live gateway PID {pid}; refusing to signal."
+            )
             return ("refuse", None)
         if abs(current_start_time - expected_st) > 1.0:
             # Original gateway exited and the PID was reused by a newer process; do not signal it.
             return ("already_exited", None)
     if roots_to_check:
-        matches_source = _verify_live_pid_matches_any_source(pid, roots_to_check, hermes_home, plat)
+        matches_source = _verify_live_pid_matches_any_source(
+            pid, roots_to_check, hermes_home, plat
+        )
         if matches_source is None:
             # Fail closed: live PID whose cmdline cannot be read must NOT be treated as stopped.
             warnings.append(
@@ -311,7 +369,9 @@ def _classify_live_gateway_pid(
             # PID was recycled to a verified unrelated process after the source gateway exited; do not signal it.
             return ("already_exited", None)
     elif expected_st is None:
-        warnings.append(f"Could not verify process identity of live gateway PID {pid}; refusing to signal.")
+        warnings.append(
+            f"Could not verify process identity of live gateway PID {pid}; refusing to signal."
+        )
         return ("refuse", None)
     return ("signal", expected_st if expected_st is not None else current_start_time)
 
@@ -333,7 +393,9 @@ def _stop_source_gateway_pids(
     from gateway.status import _pid_exists, terminate_pid
 
     plat = platform or sys.platform
-    default_roots: tuple[Path, ...] = (source_root,) if source_root is not None else tuple(allowed_source_roots)
+    default_roots: tuple[Path, ...] = (
+        (source_root,) if source_root is not None else tuple(allowed_source_roots)
+    )
     stopped: list[int] = []
     targets: list[tuple[int, float | None]] = []
     for pid in pids:
@@ -343,7 +405,11 @@ def _stop_source_gateway_pids(
             continue
         roots_to_check = (
             tuple(allowed_roots_by_pid[pid])
-            if (source_root is None and allowed_roots_by_pid is not None and pid in allowed_roots_by_pid)
+            if (
+                source_root is None
+                and allowed_roots_by_pid is not None
+                and pid in allowed_roots_by_pid
+            )
             else default_roots
         )
         action, start_time = _classify_live_gateway_pid(
@@ -398,7 +464,9 @@ def _stop_source_gateway_pids(
     return sorted(set(stopped))
 
 
-def _default_reregister_service(profile: str, *, system: bool, hermes_home: Path) -> bool:
+def _default_reregister_service(
+    profile: str, *, system: bool, hermes_home: Path
+) -> bool:
     """Re-register a gateway service using the currently running bundled runtime.
 
     Explicitly passes ``--profile <profile>`` (including ``default``) so a sticky
@@ -439,7 +507,9 @@ def _default_reregister_service(profile: str, *, system: bool, hermes_home: Path
         return False
 
 
-def _service_still_present_after_failed_remove(svc: SourceServiceRef, platform: str) -> bool:
+def _service_still_present_after_failed_remove(
+    svc: SourceServiceRef, platform: str
+) -> bool:
     """True when a failed removal confirmed the original service definition is still intact."""
     if svc.kind == "windows_task" and platform == "win32":
         return _windows_task_exists(svc.identifier) is True
@@ -482,7 +552,10 @@ def _remove_source_services(
                 )
                 continue
         if remove_service_fn is not None:
-            removed_ok, refused_before_delete = (remove_service_fn(svc, platform, warnings), False)
+            removed_ok, refused_before_delete = (
+                remove_service_fn(svc, platform, warnings),
+                False,
+            )
         else:
             removed_ok, refused_before_delete = _stop_and_remove_service_checked(
                 svc, platform=platform, warnings=warnings
@@ -492,7 +565,10 @@ def _remove_source_services(
                 is_gateway
                 and re_register_service
                 and not already_present
-                and (refused_before_delete or _service_still_present_after_failed_remove(svc, platform))
+                and (
+                    refused_before_delete
+                    or _service_still_present_after_failed_remove(svc, platform)
+                )
             ):
                 if not clear_pending_reregister_service(home, entry):
                     warnings.append(
@@ -527,11 +603,15 @@ def _reregister_bundled_services(
         return [], clear_failures
     plat = platform or sys.platform
     rereg = reregister_service_fn or (
-        lambda prof, is_sys, h: _default_reregister_service(prof, system=is_sys, hermes_home=h)
+        lambda prof, is_sys, h: _default_reregister_service(
+            prof, system=is_sys, hermes_home=h
+        )
     )
     reregistered: list[str] = []
     for profile, is_system in services_to_reregister:
-        foreign = find_foreign_target_service(profile, system=is_system, home=home, platform=plat)
+        foreign = find_foreign_target_service(
+            profile, system=is_system, home=home, platform=plat
+        )
         if foreign is not None:
             svc_path, foreign_home = foreign
             warnings.append(
@@ -546,7 +626,9 @@ def _reregister_bundled_services(
                 warnings.append(msg)
                 clear_failures.append(msg)
         else:
-            warnings.append(f"Could not re-register bundled gateway service for profile '{profile}'.")
+            warnings.append(
+                f"Could not re-register bundled gateway service for profile '{profile}'."
+            )
     return reregistered, clear_failures
 
 
@@ -564,9 +646,13 @@ def _collect_handoff_failures(
     failures: list[str] = []
     if len(removed_services) < len(inspection.services):
         failures.append("could not remove all source gateway services")
-    remaining_pids = [pid for pid in inspection.running_gateway_pids if pid not in stopped_pids]
+    remaining_pids = [
+        pid for pid in inspection.running_gateway_pids if pid not in stopped_pids
+    ]
     if remaining_pids:
-        failures.append(f"could not stop source gateway PID(s): {', '.join(str(p) for p in remaining_pids)}")
+        failures.append(
+            f"could not stop source gateway PID(s): {', '.join(str(p) for p in remaining_pids)}"
+        )
     if re_register_service and len(reregistered) < len(services_to_reregister):
         failures.append("could not re-register bundled gateway service")
     failures.extend(clear_failures)

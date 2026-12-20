@@ -14,7 +14,9 @@ from hermes_cli.config import redact_key
 from hermes_cli.web_models import MCPServerCreate
 
 
-def normalize_mcp_server_create(body: MCPServerCreate) -> tuple[str, dict[str, Any], Optional[str]]:
+def normalize_mcp_server_create(
+    body: MCPServerCreate,
+) -> tuple[str, dict[str, Any], Optional[str]]:
     """Validate a Dashboard MCP create request and build its safe config.
 
     The returned config never contains the Bearer token; callers persist it via
@@ -31,7 +33,9 @@ def normalize_mcp_server_create(body: MCPServerCreate) -> tuple[str, dict[str, A
     url = (body.url or "").strip()
     command = (body.command or "").strip()
     auth = (body.auth or "none").strip().lower()
-    bearer_token = body.bearer_token.get_secret_value() if body.bearer_token is not None else None
+    bearer_token = (
+        body.bearer_token.get_secret_value() if body.bearer_token is not None else None
+    )
 
     if bool(url) == bool(command):
         raise ValueError("Provide exactly one of URL (HTTP/SSE) or command (stdio)")
@@ -43,7 +47,9 @@ def normalize_mcp_server_create(body: MCPServerCreate) -> tuple[str, dict[str, A
         if body.args:
             raise ValueError("Arguments are only supported for stdio MCP servers")
         if body.env:
-            raise ValueError("Environment variables are only supported for stdio MCP servers")
+            raise ValueError(
+                "Environment variables are only supported for stdio MCP servers"
+            )
         if auth == "header":
             normalized = _strip_bearer_prefix(bearer_token) if bearer_token else ""
             if not normalized or normalized.lower() == "bearer":
@@ -57,7 +63,9 @@ def normalize_mcp_server_create(body: MCPServerCreate) -> tuple[str, dict[str, A
             server_config["auth"] = "oauth"
     else:
         if auth != "none" or body.bearer_token is not None:
-            raise ValueError("HTTP authentication is not supported for stdio MCP servers")
+            raise ValueError(
+                "HTTP authentication is not supported for stdio MCP servers"
+            )
         server_config["command"] = command
         if body.args:
             server_config["args"] = list(body.args)
@@ -82,14 +90,24 @@ def _redact_mcp_env(env: dict[str, Any]) -> dict[str, str]:
 
 
 def _mcp_server_summary(
-    name: str, cfg: dict[str, Any], plugin: str | None = None, *, description: str | None = None
+    name: str,
+    cfg: dict[str, Any],
+    plugin: str | None = None,
+    *,
+    description: str | None = None,
 ) -> dict[str, Any]:
     from tools.mcp.models import mcp_server_enabled
 
-    transport = "http" if cfg.get("url") else ("stdio" if cfg.get("command") else "unknown")
+    transport = (
+        "http" if cfg.get("url") else ("stdio" if cfg.get("command") else "unknown")
+    )
     auth = cfg.get("auth")
     headers = cfg.get("headers") or {}
-    if not auth and isinstance(headers, dict) and any(str(key).lower() == "authorization" for key in headers):
+    if (
+        not auth
+        and isinstance(headers, dict)
+        and any(str(key).lower() == "authorization" for key in headers)
+    ):
         auth = "header"
     out: dict[str, Any] = {
         "name": name,
@@ -129,4 +147,6 @@ def _run_dashboard_mcp_oauth(flow, cfg: dict) -> None:
     from tools.connectors.mcp_oauth import run_worker
 
     with _mcp_oauth_transaction(flow):
-        run_worker(flow.hermes_home, flow.server_name, cfg, flow.reconnect_live, flow=flow)
+        run_worker(
+            flow.hermes_home, flow.server_name, cfg, flow.reconnect_live, flow=flow
+        )

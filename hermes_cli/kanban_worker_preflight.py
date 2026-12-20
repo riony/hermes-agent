@@ -1,5 +1,6 @@
 """A claimed card's model, resolved once for the dispatcher's pre-spawn refusal and the owner's launch
 policy, and the refusal itself. Imports no gateway runner: the dispatcher reads config only."""
+
 import logging
 
 from hermes_cli.auth_constants import OAUTH_BASE_URL_ENV_VARS as _RUNTIME_BASE_URL_ENV
@@ -21,27 +22,32 @@ def task_model(task, config) -> tuple[str, bool]:
 
     if task.model_override:
         return task.model_override, False
-    block = config.get('model')
+    block = config.get("model")
     if isinstance(block, str) and block.strip():
         return block.strip(), False
     held = dict(block) if isinstance(block, dict) else {}
-    model = held.get('default') or held.get('model')
-    model = (model.strip() if isinstance(model, str) else '') or trial_model()
+    model = held.get("default") or held.get("model")
+    model = (model.strip() if isinstance(model, str) else "") or trial_model()
     if model:
         return model, False
     identity = profile_route_identity(dict(config, model=held))
-    entry = (_get_named_custom_provider(str(held.get('provider') or ''), config=config, resolve_credentials=False)
-             if identity.startswith('custom:') else None) or {}
-    if not entry and identity not in ('auto', 'custom', 'openrouter'):
+    entry = (
+        _get_named_custom_provider(
+            str(held.get("provider") or ""), config=config, resolve_credentials=False
+        )
+        if identity.startswith("custom:")
+        else None
+    ) or {}
+    if not entry and identity not in ("auto", "custom", "openrouter"):
         identity = _turn_provider(held, identity)
-    if str(entry.get('model') or '').strip():
-        return str(entry['model']).strip(), False
-    if identity == 'auto':
-        return '', False
+    if str(entry.get("model") or "").strip():
+        return str(entry["model"]).strip(), False
+    if identity == "auto":
+        return "", False
     base_url = _route_base_url(identity, held, entry)
     if base_url and _self_hosted(base_url):
-        return '', False
-    model = '' if entry else get_default_model_for_provider(identity)
+        return "", False
+    model = "" if entry else get_default_model_for_provider(identity)
     return model, not model and not get_fallback_chain(config)
 
 
@@ -49,8 +55,9 @@ def _turn_provider(held, identity) -> str:
     """The built-in provider the turn's own resolver (``auth.resolve_provider``) runs the held name as, where the
     catalog's aliases may differ: ``qwen`` is Alibaba there but Qwen OAuth for the turn, whose catalog is empty."""
     from hermes_cli.auth import AuthError, resolve_provider
+
     try:
-        return resolve_provider(str(held.get('provider') or ''))
+        return resolve_provider(str(held.get("provider") or ""))
     except AuthError:
         return identity
 
@@ -60,15 +67,18 @@ def _route_base_url(identity, held, entry) -> str:
     from hermes_cli.local_runtime.endpoint import LLAMACPP_ALIASES
 
     # A named entry owns its own URL; the bare custom and OpenRouter runtime also honor scoped .env.
-    base_url = str(entry.get('base_url') or held.get('base_url') or '').strip()
+    base_url = str(entry.get("base_url") or held.get("base_url") or "").strip()
     if entry:
         return base_url
-    if identity not in ('custom', 'openrouter'):
+    if identity not in ("custom", "openrouter"):
         return _builtin_base_url(identity, base_url, get_secret_str)
-    if str(held.get('provider') or '').strip().lower() in LLAMACPP_ALIASES:
-        return 'http://127.0.0.1'  # the managed llama.cpp server, whatever model.base_url says (_resolve_llamacpp_runtime)
-    return (get_secret_str('CUSTOM_BASE_URL').strip() or base_url
-            or get_secret_str('OPENROUTER_BASE_URL').strip())
+    if str(held.get("provider") or "").strip().lower() in LLAMACPP_ALIASES:
+        return "http://127.0.0.1"  # the managed llama.cpp server, whatever model.base_url says (_resolve_llamacpp_runtime)
+    return (
+        get_secret_str("CUSTOM_BASE_URL").strip()
+        or base_url
+        or get_secret_str("OPENROUTER_BASE_URL").strip()
+    )
 
 
 def _builtin_base_url(identity, base_url, get_secret_str) -> str:
@@ -77,12 +87,23 @@ def _builtin_base_url(identity, base_url, get_secret_str) -> str:
     decides; otherwise the first one set, which is public like the rest."""
     from hermes_cli.auth import PROVIDER_REGISTRY
     from hermes_cli.runtime_provider_custom import _DIRECT_API_BASE_URLS
+
     pconfig = PROVIDER_REGISTRY.get(identity)
-    env_var = (getattr(pconfig, 'base_url_env_var', '') or _RUNTIME_BASE_URL_ENV.get(identity)
-               or ('OPENAI_BASE_URL' if identity in _DIRECT_API_BASE_URLS else ''))
-    urls = [url for url in ((get_secret_str(env_var).strip() if env_var else ''), base_url,
-                            str(getattr(pconfig, 'inference_base_url', '') or '')) if url]
-    return next((url for url in urls if _self_hosted(url)), urls[0] if urls else '')
+    env_var = (
+        getattr(pconfig, "base_url_env_var", "")
+        or _RUNTIME_BASE_URL_ENV.get(identity)
+        or ("OPENAI_BASE_URL" if identity in _DIRECT_API_BASE_URLS else "")
+    )
+    urls = [
+        url
+        for url in (
+            (get_secret_str(env_var).strip() if env_var else ""),
+            base_url,
+            str(getattr(pconfig, "inference_base_url", "") or ""),
+        )
+        if url
+    ]
+    return next((url for url in urls if _self_hosted(url)), urls[0] if urls else "")
 
 
 def _self_hosted(base_url) -> bool:
@@ -91,15 +112,24 @@ def _self_hosted(base_url) -> bool:
     ``*.internal``, ``*.home``, ``*.localdomain``, single-label). Such a server may pick its own model."""
     import ipaddress
 
-    from agent.model_metadata import is_local_endpoint  # loads the provider registry: only a model-less URL pays
+    from agent.model_metadata import (
+        is_local_endpoint,
+    )  # loads the provider registry: only a model-less URL pays
     from hermes_cli.models_validate import _non_public_host
     from utils import base_url_hostname
+
     host = base_url_hostname(base_url)
     try:
         ipaddress.ip_address(host)
     except ValueError:  # a name: model validation's private-use rules, plus the tailnet and home.arpa suffixes
-        return _non_public_host(host) or host.endswith(('.ts.net', '.home.arpa')) or is_local_endpoint(base_url)
-    return is_local_endpoint(base_url)  # an IP literal by its scope: a global IPv6 has no dot but is public
+        return (
+            _non_public_host(host)
+            or host.endswith((".ts.net", ".home.arpa"))
+            or is_local_endpoint(base_url)
+        )
+    return is_local_endpoint(
+        base_url
+    )  # an IP literal by its scope: a global IPv6 has no dot but is public
 
 
 class ProfileConfigUnavailable(RuntimeError):
@@ -124,20 +154,33 @@ def refuse_unresolved_model(task, workspace: str, board: str | None) -> None:
     except FileNotFoundError:
         return  # no profile dir: the worker client resolves it (and refuses) itself
     try:
-        with dispatch._worker_profile_scope(home):  # the spawn binds it too: an outage defers even a pinned card
+        with dispatch._worker_profile_scope(
+            home
+        ):  # the spawn binds it too: an outage defers even a pinned card
             if task.model_override:  # a pinned card runs its own model: no config read
                 return
-            _, unresolved = task_model(task, load_user_config_effective(Path(home) / 'config.yaml', fail_closed=True))
+            _, unresolved = task_model(
+                task,
+                load_user_config_effective(
+                    Path(home) / "config.yaml", fail_closed=True
+                ),
+            )
     except ConfigBackendUnavailable as exc:
-        raise ProfileConfigUnavailable(f"config backend unavailable for profile {profile}: {exc}") from exc
-    except Exception:  # health: allow BLE001 -- unreadable config included: the owner decides; logged
+        raise ProfileConfigUnavailable(
+            f"config backend unavailable for profile {profile}: {exc}"
+        ) from exc
+    except (
+        Exception
+    ):  # health: allow BLE001 -- unreadable config included: the owner decides; logged
         logger.debug("kanban model preflight for %s skipped", task.id, exc_info=True)
         return
     if not unresolved:
         return
     # A refusal spends the retry budget; once it blocks the card, set-model alone does not re-run it.
     unblock = f"hermes kanban{f' --board {board}' if board else ''} unblock {task.id}"  # from any current board
-    message = f"{missing_model_detail(profile, home)}; then `{unblock}` if it was blocked"
+    message = (
+        f"{missing_model_detail(profile, home)}; then `{unblock}` if it was blocked"
+    )
     with open_task_worker_log(task, board) as log:
         log.write(f"Kanban worker refused: {message}\n".encode())
     raise RuntimeError(message)
@@ -148,6 +191,9 @@ def missing_model_detail(profile, home):
     then the profile's, with the assignee's root spelled out rather than in one shell's syntax."""
     from hermes_cli.profiles import profile_root_for_env_home
     from pathlib import Path
+
     root = profile_root_for_env_home(str(home), Path(home))
-    return (f"No model configured for profile {profile}; pin one on this card with `hermes kanban set-model`, "
-            f"or run `hermes -p {profile} model` with HERMES_HOME={root}")
+    return (
+        f"No model configured for profile {profile}; pin one on this card with `hermes kanban set-model`, "
+        f"or run `hermes -p {profile} model` with HERMES_HOME={root}"
+    )

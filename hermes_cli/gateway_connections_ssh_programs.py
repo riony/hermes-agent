@@ -14,7 +14,7 @@ dead claim only while the install's checkout lock is free (HELD otherwise), then
 lock; a refused payload exits 75 with the verdict on stderr.
 """
 
-REMOTE_MARKER_JUDGE_PY = r'''
+REMOTE_MARKER_JUDGE_PY = r"""
 import os,re,sys,time
 MARKER_INT_RE=re.compile(r'[0-9]+')
 MARKER_CT_RE=re.compile(r'ct:([0-9]+(?:\.[0-9]+)?)')
@@ -102,9 +102,11 @@ def marker_verdict(raw):
     if len(raw)>4096:return 'UNCERTAIN'
     verdict,owner=marker_judge(raw.decode('utf-8','replace'),MARKER_ENV)
     return 'CLEAR' if verdict=='dead' else 'UNCERTAIN' if verdict=='malformed' else 'LIVE:%d'%owner
-'''
+"""
 
-REMOTE_MARKER_GATE_PY = REMOTE_MARKER_JUDGE_PY + r'''
+REMOTE_MARKER_GATE_PY = (
+    REMOTE_MARKER_JUDGE_PY
+    + r"""
 import fcntl,subprocess
 marker=sys.argv[1]
 payload=sys.argv[2] if len(sys.argv)>2 and sys.argv[2] else None
@@ -169,4 +171,5 @@ if hold(fd):
 if payload is None or verdict!='CLEAR':
     print(verdict,file=sys.stderr if payload else sys.stdout);sys.exit(75 if payload else 0)
 sys.exit(subprocess.run(['sh','-c',payload,'hermes-update-mutex',str(fd)],pass_fds=(fd,)).returncode)
-'''
+"""
+)

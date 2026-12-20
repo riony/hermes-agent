@@ -109,7 +109,9 @@ class SshWorkspaceFs:
             path = posixpath.normpath(stripped)
         return path
 
-    def _execute(self, command: str, *, stdin_data: str | None = None, timeout: int | None = None) -> dict:
+    def _execute(
+        self, command: str, *, stdin_data: str | None = None, timeout: int | None = None
+    ) -> dict:
         with self._lock:
             return self._env.execute(
                 command,
@@ -126,7 +128,9 @@ class SshWorkspaceFs:
                 return line[len(marker) :].strip() or fallback
         return fallback
 
-    def list_dir(self, path: str, hidden_names: set[str] | frozenset[str]) -> dict[str, Any]:
+    def list_dir(
+        self, path: str, hidden_names: set[str] | frozenset[str]
+    ) -> dict[str, Any]:
         target = self.normalize(path)
         quoted = shlex.quote(target)
         command = f"""
@@ -145,7 +149,10 @@ done
 """
         result = self._execute(command)
         if result.get("returncode") != 0:
-            return {"entries": [], "error": self._error_code(result.get("output", ""), "read-error")}
+            return {
+                "entries": [],
+                "error": self._error_code(result.get("output", ""), "read-error"),
+            }
 
         entries = []
         try:
@@ -153,15 +160,29 @@ done
                 if not line.strip():
                     continue
                 name64, path64, kind = line.split("\t", 2)
-                name = base64.b64decode(name64, validate=True).decode("utf-8", errors="replace")
-                child_path = base64.b64decode(path64, validate=True).decode("utf-8", errors="replace")
+                name = base64.b64decode(name64, validate=True).decode(
+                    "utf-8", errors="replace"
+                )
+                child_path = base64.b64decode(path64, validate=True).decode(
+                    "utf-8", errors="replace"
+                )
                 if name in hidden_names:
                     continue
-                entries.append({"name": name, "path": child_path, "isDirectory": kind == "d"})
+                entries.append(
+                    {"name": name, "path": child_path, "isDirectory": kind == "d"}
+                )
         except (ValueError, UnicodeError, binascii.Error) as exc:
-            raise SshWorkspaceFsError("EIO", "SSH filesystem returned an invalid directory listing") from exc
+            raise SshWorkspaceFsError(
+                "EIO", "SSH filesystem returned an invalid directory listing"
+            ) from exc
 
-        entries.sort(key=lambda item: (not item["isDirectory"], item["name"].lower(), item["name"]))
+        entries.sort(
+            key=lambda item: (
+                not item["isDirectory"],
+                item["name"].lower(),
+                item["name"],
+            )
+        )
         return {"entries": entries}
 
     def read_bytes(
@@ -174,7 +195,7 @@ done
         target = self.normalize(path)
         quoted = shlex.quote(target)
         read_command = (
-            f"set -o pipefail; head -c {int(read_limit)} < \"$p\" | base64"
+            f'set -o pipefail; head -c {int(read_limit)} < "$p" | base64'
             if read_limit is not None
             else 'base64 < "$p"'
         )
@@ -193,19 +214,27 @@ printf '__HERMES_FS_SIZE__:%s\\n' "$size"
             raise SshWorkspaceFsError(self._error_code(output))
         lines = output.splitlines()
         if not lines or not lines[0].startswith("__HERMES_FS_SIZE__:"):
-            raise SshWorkspaceFsError("EIO", "SSH filesystem did not return a file size")
+            raise SshWorkspaceFsError(
+                "EIO", "SSH filesystem did not return a file size"
+            )
         try:
             size = int(lines[0].split(":", 1)[1])
         except ValueError as exc:
-            raise SshWorkspaceFsError("EIO", "SSH filesystem returned an invalid file size") from exc
+            raise SshWorkspaceFsError(
+                "EIO", "SSH filesystem returned an invalid file size"
+            ) from exc
         encoded = "".join(lines[1:])
         try:
             data = base64.b64decode(encoded, validate=True)
         except (ValueError, binascii.Error) as exc:
-            raise SshWorkspaceFsError("EIO", "SSH filesystem returned invalid file data") from exc
+            raise SshWorkspaceFsError(
+                "EIO", "SSH filesystem returned invalid file data"
+            ) from exc
         return data, size, target
 
-    def _probe_file(self, path: str, *, include_meta: bool = False) -> tuple[str, int, str]:
+    def _probe_file(
+        self, path: str, *, include_meta: bool = False
+    ) -> tuple[str, int, str]:
         """Resolve a remote regular file and return ``(resolved_path, size, raw_meta)`` without reading it."""
         target = self.normalize(path)
         if include_meta:
@@ -220,7 +249,7 @@ printf '__HERMES_FS_SIZE__:%s\\n' "$size"
             marker = "__HERMES_FS_META__:"
         else:
             field_cmd = (
-                "size=$(stat -c %s \"$target\" 2>/dev/null || stat -f %z \"$target\" 2>/dev/null) "
+                'size=$(stat -c %s "$target" 2>/dev/null || stat -f %z "$target" 2>/dev/null) '
                 "|| { printf '__HERMES_FS_ERROR__:EACCES\\n'; exit 46; }\n"
                 "printf '__HERMES_FS_SIZE__:%s\\n' \"$size\""
             )
@@ -237,16 +266,31 @@ printf '__HERMES_FS_TARGET__:%s\\n' "$(printf '%s' "$target" | base64 | tr -d '\
         output = result.get("output", "")
         if result.get("returncode") != 0:
             raise SshWorkspaceFsError(self._error_code(output))
-        target_line = next((line for line in output.splitlines() if line.startswith("__HERMES_FS_TARGET__:")), "")
-        value_line = next((line for line in output.splitlines() if line.startswith(marker)), "")
+        target_line = next(
+            (
+                line
+                for line in output.splitlines()
+                if line.startswith("__HERMES_FS_TARGET__:")
+            ),
+            "",
+        )
+        value_line = next(
+            (line for line in output.splitlines() if line.startswith(marker)), ""
+        )
         if not target_line or not value_line:
-            raise SshWorkspaceFsError("EIO", "SSH filesystem did not return file metadata")
+            raise SshWorkspaceFsError(
+                "EIO", "SSH filesystem did not return file metadata"
+            )
         try:
-            resolved = base64.b64decode(target_line.split(":", 1)[1], validate=True).decode("utf-8", errors="strict")
+            resolved = base64.b64decode(
+                target_line.split(":", 1)[1], validate=True
+            ).decode("utf-8", errors="strict")
             raw_value = value_line.split(":", 1)[1].strip()
             size = int(raw_value.split(None, 1)[0]) if include_meta else int(raw_value)
         except (IndexError, ValueError, UnicodeError, binascii.Error) as exc:
-            raise SshWorkspaceFsError("EIO", "SSH filesystem returned invalid file metadata") from exc
+            raise SshWorkspaceFsError(
+                "EIO", "SSH filesystem returned invalid file metadata"
+            ) from exc
         # Callers vet this path, then read or stream it through normalize; a name it rewrites
         # (``.env `` loses its trailing space) would be vetted as one file and served as another.
         if self.normalize(resolved) != resolved:
@@ -263,7 +307,12 @@ printf '__HERMES_FS_TARGET__:%s\\n' "$(printf '%s' "$target" | base64 | tr -d '\
         return self._probe_file(path, include_meta=True)
 
     def stream_file(
-        self, path: str, chunk_size: int = 64 * 1024, *, offset: int = 0, length: int | None = None,
+        self,
+        path: str,
+        chunk_size: int = 64 * 1024,
+        *,
+        offset: int = 0,
+        length: int | None = None,
     ) -> Iterator[bytes]:
         """Stream an already-authorized remote file without buffering it in memory. ``offset`` and
         ``length`` read one byte range of it instead (a media element's ``Range`` request)."""
@@ -309,11 +358,22 @@ printf '__HERMES_FS_TARGET__:%s\\n' "$(printf '%s' "$real" | base64 | tr -d '\\r
         output = result.get("output", "")
         if result.get("returncode") != 0:
             raise SshWorkspaceFsError(self._error_code(output))
-        line = next((line for line in output.splitlines() if line.startswith("__HERMES_FS_TARGET__:")), "")
+        line = next(
+            (
+                line
+                for line in output.splitlines()
+                if line.startswith("__HERMES_FS_TARGET__:")
+            ),
+            "",
+        )
         try:
-            real = base64.b64decode(line.split(":", 1)[1], validate=True).decode("utf-8", errors="strict")
+            real = base64.b64decode(line.split(":", 1)[1], validate=True).decode(
+                "utf-8", errors="strict"
+            )
         except (IndexError, UnicodeError, binascii.Error) as exc:
-            raise SshWorkspaceFsError("EIO", "SSH filesystem did not return the parent directory") from exc
+            raise SshWorkspaceFsError(
+                "EIO", "SSH filesystem did not return the parent directory"
+            ) from exc
         resolved = posixpath.join(real, name)
         # As for _probe_file: the caller vets this path and write_text normalizes it again.
         if not real.startswith("/") or self.normalize(resolved) != resolved:
@@ -326,7 +386,9 @@ printf '__HERMES_FS_TARGET__:%s\\n' "$(printf '%s' "$real" | base64 | tr -d '\\r
         if encoded_size > max_bytes:
             raise SshWorkspaceFsError("EFBIG")
         parent = posixpath.dirname(target) or "/"
-        temp_path = posixpath.join(parent, f".{posixpath.basename(target)}.hermes-tmp-{uuid.uuid4().hex[:12]}")
+        temp_path = posixpath.join(
+            parent, f".{posixpath.basename(target)}.hermes-tmp-{uuid.uuid4().hex[:12]}"
+        )
         q_target = shlex.quote(target)
         q_parent = shlex.quote(parent)
         q_temp = shlex.quote(temp_path)
@@ -364,14 +426,25 @@ exit 1
 
     def git_branch(self, path: str) -> str:
         target = self.normalize(path)
-        result = self._execute(f"git -C {shlex.quote(target)} branch --show-current 2>/dev/null")
-        return (result.get("output") or "").strip() if result.get("returncode") == 0 else ""
+        result = self._execute(
+            f"git -C {shlex.quote(target)} branch --show-current 2>/dev/null"
+        )
+        return (
+            (result.get("output") or "").strip()
+            if result.get("returncode") == 0
+            else ""
+        )
 
     def _validate_rename_path(self, path: str) -> str:
         if not isinstance(path, str):
             raise SshWorkspaceFsError("EINVAL", "Invalid path")
         raw = path
-        if not raw or not raw.strip() or "\x00" in raw or raw.lstrip().lower().startswith("file:"):
+        if (
+            not raw
+            or not raw.strip()
+            or "\x00" in raw
+            or raw.lstrip().lower().startswith("file:")
+        ):
             raise SshWorkspaceFsError("EINVAL", "Invalid path")
         if any(segment in {".", ".."} for segment in raw.replace("\\", "/").split("/")):
             raise SshWorkspaceFsError("EINVAL", "Invalid path")
@@ -388,13 +461,20 @@ exit 1
         if not isinstance(name, str) or "\x00" in name:
             raise SshWorkspaceFsError("EINVAL", "Invalid name")
         cleaned_name = name.strip()
-        if not cleaned_name or cleaned_name in {".", ".."} or "/" in cleaned_name or "\\" in cleaned_name:
+        if (
+            not cleaned_name
+            or cleaned_name in {".", ".."}
+            or "/" in cleaned_name
+            or "\\" in cleaned_name
+        ):
             raise SshWorkspaceFsError("EINVAL", "Invalid name")
         parent = posixpath.dirname(source) or "/"
         destination = posixpath.join(parent, cleaned_name)
         remote_home = str(getattr(self._env, "_remote_home", "") or "").rstrip("/")
         if source in {"/", remote_home} or destination in {"/", remote_home}:
-            raise SshWorkspaceFsError("EINVAL", "Refusing to rename a protected directory")
+            raise SshWorkspaceFsError(
+                "EINVAL", "Refusing to rename a protected directory"
+            )
 
         payload = _ssh_rename_payload(source, destination, remote_home)
         command = f"python3 -c {shlex.quote(_SSH_RENAME_SCRIPT)}"
@@ -609,8 +689,16 @@ def _ssh_rename_payload(source: str, destination: str, remote_home: str) -> str:
         _SENSITIVE_MANAGED_FILE_BASENAMES,
     )
 
-    dir_seqs = [list(seq) for seq in (*_SENSITIVE_MANAGED_DIR_PARTS, *_SENSITIVE_MANAGED_DIR_SEQUENCES)]
-    sensitive_files = sorted({*(n.casefold() for n in _SENSITIVE_MANAGED_FILE_BASENAMES), *(n.casefold() for n in HOME_CREDENTIAL_FILES)})
+    dir_seqs = [
+        list(seq)
+        for seq in (*_SENSITIVE_MANAGED_DIR_PARTS, *_SENSITIVE_MANAGED_DIR_SEQUENCES)
+    ]
+    sensitive_files = sorted(
+        {
+            *(n.casefold() for n in _SENSITIVE_MANAGED_FILE_BASENAMES),
+            *(n.casefold() for n in HOME_CREDENTIAL_FILES),
+        }
+    )
     home_denied_files = [
         ".ssh/config",
         ".ssh/authorized_keys",
@@ -672,7 +760,9 @@ def _parse_ssh_fs_config(terminal_config: dict[str, Any]) -> _SshFsConfig | None
     return config
 
 
-def probe_ssh_rename_support_nonblocking(profile_key: str, terminal_config: dict[str, Any]) -> bool | None:
+def probe_ssh_rename_support_nonblocking(
+    profile_key: str, terminal_config: dict[str, Any]
+) -> bool | None:
     """Return cached SSH rename support without ever blocking liveness on an SSH dial.
 
     Returns ``True`` / ``False`` when confirmed, or ``None`` while an asynchronous
@@ -708,11 +798,15 @@ def probe_ssh_rename_support_nonblocking(profile_key: str, terminal_config: dict
 
     from agent.memory_provider import spawn_context_thread
 
-    spawn_context_thread(_run_probe, name=f"ssh-rename-probe-{profile_key}", daemon=True).start()
+    spawn_context_thread(
+        _run_probe, name=f"ssh-rename-probe-{profile_key}", daemon=True
+    ).start()
     return None
 
 
-def get_ssh_workspace_fs(profile_key: str, terminal_config: dict[str, Any]) -> SshWorkspaceFs | None:
+def get_ssh_workspace_fs(
+    profile_key: str, terminal_config: dict[str, Any]
+) -> SshWorkspaceFs | None:
     """Return a cached adapter when this profile selects the SSH backend."""
     if str(terminal_config.get("backend") or "local").strip().lower() != "ssh":
         return None
@@ -754,7 +848,9 @@ def get_ssh_workspace_fs(profile_key: str, terminal_config: dict[str, Any]) -> S
                     passthrough_env=False,
                 )
         except Exception as exc:
-            raise SshWorkspaceFsError("ECONN", "Could not connect to the SSH workspace") from exc
+            raise SshWorkspaceFsError(
+                "ECONN", "Could not connect to the SSH workspace"
+            ) from exc
         backend = SshWorkspaceFs(env)
         with _CACHE_LOCK:
             _BACKENDS[profile_key] = (config, backend)

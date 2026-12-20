@@ -25,11 +25,14 @@ def may_repair_lock(home: str | Path) -> bool:
     resolves to (an overlay lock's target home has no record of its own). Outside an operation (a
     running gateway, a client) a same-owner lock is repaired, as before."""
     from hermes_cli import gateway_service_owner as owner
+
     operation = owner._operation.get()
     if operation is None:
         return True
     # The previous release's operation keeps adopted homes' accounts in ``foreign_homes`` instead.
-    accounts = [account for account, _referent in getattr(operation, "unit_homes", {}).values()]
+    accounts = [
+        account for account, _referent in getattr(operation, "unit_homes", {}).values()
+    ]
     if any(accounts) or any(getattr(operation, "foreign_homes", {}).values()):
         return False
     return owner.foreign_service_home_account(home) is None

@@ -18,11 +18,21 @@ from pathlib import Path
 from typing import Callable
 
 from hermes_cli.curses_ui import MenuNavigationEvent, MenuNavigationStart
+
 # Config helpers are re-exported (tests patch them on this module). display_hermes_home is
 # imported lazily at call sites (stale-module safety during hermes update).
 from hermes_cli.config import (
-    cfg_get, DEFAULT_CONFIG, get_hermes_home, get_config_path, get_env_path, load_config, save_config,
-    save_env_value, remove_env_value, get_env_value, ensure_hermes_home,
+    cfg_get,
+    DEFAULT_CONFIG,
+    get_hermes_home,
+    get_config_path,
+    get_env_path,
+    load_config,
+    save_config,
+    save_env_value,
+    remove_env_value,
+    get_env_value,
+    ensure_hermes_home,
 )
 from hermes_cli.colors import Colors, color
 from hermes_cli.cli_output import print_error, print_info, print_success, print_warning
@@ -65,8 +75,11 @@ def _current_reasoning_effort(config: dict) -> str:
     if not isinstance(agent_cfg, dict):
         return ""
     effort = agent_cfg.get("reasoning_effort")
-    if isinstance(effort, dict):  # {enabled, effort} form: the tier name, never str(dict)
+    if isinstance(
+        effort, dict
+    ):  # {enabled, effort} form: the tier name, never str(dict)
         from hermes_constants import parse_reasoning_effort
+
         parsed = parse_reasoning_effort(effort) or {}
         effort = "none" if parsed.get("enabled") is False else parsed.get("effort")
     return str(effort or "").strip().lower()
@@ -91,28 +104,40 @@ def print_noninteractive_setup_guidance(reason: str | None = None) -> None:
     print()
     if reason:
         print_info(reason)
-    _info("The interactive wizard cannot be used here.", None,
-          "Configure Hermes using environment variables or config commands:",
-          "  hermes config set model.provider custom",
-          "  hermes config set model.base_url http://localhost:8080/v1",
-          "  hermes config set model.default your-model-name", None,
-          "Or set OPENROUTER_API_KEY (OpenRouter) / OPENAI_API_KEY (OpenAI) in your environment.",
-          "Run 'hermes setup' in an interactive terminal to use the full wizard.", None)
+    _info(
+        "The interactive wizard cannot be used here.",
+        None,
+        "Configure Hermes using environment variables or config commands:",
+        "  hermes config set model.provider custom",
+        "  hermes config set model.base_url http://localhost:8080/v1",
+        "  hermes config set model.default your-model-name",
+        None,
+        "Or set OPENROUTER_API_KEY (OpenRouter) / OPENAI_API_KEY (OpenAI) in your environment.",
+        "Run 'hermes setup' in an interactive terminal to use the full wizard.",
+        None,
+    )
 
 
 def _sanitize_pasted_input(value: str) -> str:
     """Strip terminal bracketed-paste control markers from pasted text."""
-    return _BRACKETED_PASTE_PATTERN.sub("", value) if isinstance(value, str) and value else value
+    return (
+        _BRACKETED_PASTE_PATTERN.sub("", value)
+        if isinstance(value, str) and value
+        else value
+    )
 
 
 def prompt(question: str, default: str | None = None, password: bool = False) -> str:
     """Prompt for input with optional default."""
-    display = color(f"{question} [{default}]: " if default else f"{question}: ", Colors.YELLOW)
+    display = color(
+        f"{question} [{default}]: " if default else f"{question}: ", Colors.YELLOW
+    )
     try:
         if password:
             value = masked_secret_prompt(display)
         else:
             from hermes_cli.cli_output import line_input
+
             value = line_input(display)
         return _sanitize_pasted_input(value).strip() or default or ""
     except (KeyboardInterrupt, EOFError):
@@ -157,10 +182,14 @@ class _SetupNavigationState:
         self.replay_choices: list[object] = copy.deepcopy(replay or [])
 
 
-_SETUP_NAVIGATION: ContextVar[_SetupNavigationState | None] = ContextVar("hermes_setup_navigation", default=None)
+_SETUP_NAVIGATION: ContextVar[_SetupNavigationState | None] = ContextVar(
+    "hermes_setup_navigation", default=None
+)
 
 
-def _handle_setup_menu_navigation(event: MenuNavigationEvent, value: object = None) -> MenuNavigationStart | None:
+def _handle_setup_menu_navigation(
+    event: MenuNavigationEvent, value: object = None
+) -> MenuNavigationStart | None:
     """Translate shared curses menu events into setup control flow."""
     state = _SETUP_NAVIGATION.get()
     if state is None:
@@ -173,7 +202,10 @@ def _handle_setup_menu_navigation(event: MenuNavigationEvent, value: object = No
         state.prompt_index += 1
         allow_back = state.section_index > 0 or idx > 0
         if idx < len(state.replay_choices):
-            return MenuNavigationStart(allow_back=allow_back, replay_value=copy.deepcopy(state.replay_choices[idx]))
+            return MenuNavigationStart(
+                allow_back=allow_back,
+                replay_value=copy.deepcopy(state.replay_choices[idx]),
+            )
         return MenuNavigationStart(allow_back=allow_back)
     if event is MenuNavigationEvent.RESOLVE:
         prompt_index = state.active_prompt_index
@@ -190,7 +222,11 @@ def _handle_setup_menu_navigation(event: MenuNavigationEvent, value: object = No
 @contextmanager
 def _setup_navigation_scope():
     """Install and reliably restore the setup menu navigation context."""
-    from hermes_cli.curses_ui import reset_menu_navigation_handler, set_menu_navigation_handler
+    from hermes_cli.curses_ui import (
+        reset_menu_navigation_handler,
+        set_menu_navigation_handler,
+    )
+
     token = _SETUP_NAVIGATION.set(_SetupNavigationState())
     menu_token = set_menu_navigation_handler(_handle_setup_menu_navigation)
     try:
@@ -227,9 +263,12 @@ def _run_setup_steps(steps: list[tuple[str, Callable[[], None]]]) -> None:
                     target_prompt = navigation.prompt_index - 1
                 else:
                     previous_index = max(0, section_index - 1)
-                    target_prompt = max(0, len(answers_by_section.get(previous_index, [])) - 1)
+                    target_prompt = max(
+                        0, len(answers_by_section.get(previous_index, [])) - 1
+                    )
                 replay_by_section[previous_index] = copy.deepcopy(
-                    answers_by_section.get(previous_index, [])[:target_prompt])
+                    answers_by_section.get(previous_index, [])[:target_prompt]
+                )
                 print()
                 if previous_index == section_index:
                     print_info(f"Returning to the previous choice in {label}...")
@@ -245,7 +284,10 @@ def _run_setup_steps(steps: list[tuple[str, Callable[[], None]]]) -> None:
 
 
 def run_setup_action_with_navigation(
-    label: str, action: Callable[[], None], *, cancelled_message: str = "Setup cancelled."
+    label: str,
+    action: Callable[[], None],
+    *,
+    cancelled_message: str = "Setup cancelled.",
 ) -> None:
     """Run a setup-style menu flow with Escape and nested Left navigation — for commands such as
     ``hermes model`` that use the wizard's pickers outside ``run_setup_wizard``."""
@@ -259,13 +301,20 @@ def run_setup_action_with_navigation(
 # ── Prompt primitives ──
 
 
-def _curses_prompt_choice(question: str, choices: list, default: int = 0, description: str | None = None) -> int:
+def _curses_prompt_choice(
+    question: str, choices: list, default: int = 0, description: str | None = None
+) -> int:
     """Single-select menu using curses. Delegates to curses_radiolist."""
     from hermes_cli.curses_ui import curses_radiolist
-    return curses_radiolist(question, choices, selected=default, cancel_returns=-1, description=description)
+
+    return curses_radiolist(
+        question, choices, selected=default, cancel_returns=-1, description=description
+    )
 
 
-def prompt_choice(question: str, choices: list, default: int = 0, description: str | None = None) -> int:
+def prompt_choice(
+    question: str, choices: list, default: int = 0, description: str | None = None
+) -> int:
     """Prompt for a choice from a list with arrow key navigation. Escape cancels an active setup
     wizard; outside setup it keeps the default (the curses component owns its own numbered
     fallback, so a cancel result must never open another prompt). Ctrl+C exits the wizard.
@@ -282,10 +331,17 @@ def is_noninteractive() -> bool:
     """True when no human is available to answer a prompt: the dashboard/desktop spawn CLI actions
     with ``stdin=DEVNULL`` and ``HERMES_NONINTERACTIVE=1`` (``hermes_cli/web_server.py``), where a
     prompt that aborts on EOF would kill the spawned action — callers fall back to their default."""
-    return os.environ.get("HERMES_NONINTERACTIVE", "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.environ.get("HERMES_NONINTERACTIVE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
-def prompt_yes_no(question: str, default: bool = True, description: str | None = None) -> bool:
+def prompt_yes_no(
+    question: str, default: bool = True, description: str | None = None
+) -> bool:
     """Prompt for yes/no. Ctrl+C exits; empty input, ``HERMES_NONINTERACTIVE=1`` or a
     closed/redirected stdin return ``default`` instead of aborting the whole process.
     ``description`` is the context the question refers to, shown above it in setup's full-screen
@@ -295,11 +351,20 @@ def prompt_yes_no(question: str, default: bool = True, description: str | None =
     # Inside setup, route binary selections through the curses menu so ESC and left-arrow work
     # consistently; every other caller keeps the traditional line prompt.
     if _SETUP_NAVIGATION.get() is not None:
-        return _curses_prompt_choice(question, ["Yes", "No"], 0 if default else 1, description=description) == 0
+        return (
+            _curses_prompt_choice(
+                question, ["Yes", "No"], 0 if default else 1, description=description
+            )
+            == 0
+        )
     default_str = "Y/n" if default else "y/N"
     while True:
         try:
-            value = input(color(f"{question} [{default_str}]: ", Colors.YELLOW)).strip().lower()
+            value = (
+                input(color(f"{question} [{default_str}]: ", Colors.YELLOW))
+                .strip()
+                .lower()
+            )
         except KeyboardInterrupt:
             print()
             sys.exit(1)
@@ -308,7 +373,9 @@ def prompt_yes_no(question: str, default: bool = True, description: str | None =
             # proceeds unattended instead of failing the whole command.
             print()
             return default
-        answer = {"": default, "y": True, "yes": True, "n": False, "no": False}.get(value)
+        answer = {"": default, "y": True, "yes": True, "n": False, "no": False}.get(
+            value
+        )
         if answer is not None:
             return answer
         print_error("Please enter 'y' or 'n'")
@@ -318,6 +385,7 @@ def prompt_checklist(title: str, items: list, pre_selected: list | None = None) 
     """Multi-select checklist; returns the sorted indices of selected items. ``pre_selected``
     start checked; Space toggles, Enter confirms, cancel keeps the pre-selection."""
     from hermes_cli.curses_ui import curses_checklist
+
     pre = set(pre_selected or [])
     return sorted(curses_checklist(title, items, pre, cancel_returns=pre))
 
@@ -341,12 +409,16 @@ def _prompt_api_key(var: dict):
     if var.get("url"):
         print_info(f"  Get your key at: {var['url']}")
     print()
-    _prompt_and_save_env_var(var, "  ✓ Saved", "  Skipped (configure later with 'hermes setup')")
+    _prompt_and_save_env_var(
+        var, "  ✓ Saved", "  Skipped (configure later with 'hermes setup')"
+    )
 
 
 def _prompt_and_save_env_var(var: dict, saved_msg: str, skipped_msg: str) -> None:
     """Prompt for one env-var value (masked when secret); persist and confirm, or report the skip."""
-    value = prompt(f"  {var.get('prompt', var['name'])}", password=bool(var.get("password")))
+    value = prompt(
+        f"  {var.get('prompt', var['name'])}", password=bool(var.get("password"))
+    )
     if value:
         save_env_value(var["name"], value)
         print_success(saved_msg)
@@ -364,10 +436,20 @@ def _module_installed(name: str) -> bool:
 def _print_banner(*lines: str) -> None:
     """Print the magenta box banner: top border, the given body lines, bottom border."""
     print()
-    print(color("┌─────────────────────────────────────────────────────────┐", Colors.MAGENTA))
+    print(
+        color(
+            "┌─────────────────────────────────────────────────────────┐",
+            Colors.MAGENTA,
+        )
+    )
     for line in lines:
         print(color(line, Colors.MAGENTA))
-    print(color("└─────────────────────────────────────────────────────────┘", Colors.MAGENTA))
+    print(
+        color(
+            "└─────────────────────────────────────────────────────────┘",
+            Colors.MAGENTA,
+        )
+    )
 
 
 # =============================================================================
@@ -380,11 +462,16 @@ def setup_model_provider(config: dict, *, quick: bool = False):
     path — any provider added there is available here). *quick* is accepted for the first-time
     quick setup caller; rotation, vision and TTS keep safe defaults either way."""
     from hermes_cli.config import load_config, save_config
+
     print_header("Inference Provider")
-    _info("Choose how to connect to your main chat model.",
-          f"   Guide: {_DOCS_BASE}/integrations/providers", None)
+    _info(
+        "Choose how to connect to your main chat model.",
+        f"   Guide: {_DOCS_BASE}/integrations/providers",
+        None,
+    )
     from hermes_cli.main import select_provider_and_model
     from hermes_cli.observability.shared_metrics_setup import provider_setup_surface
+
     try:
         with provider_setup_surface("cli_setup"):
             select_provider_and_model()
@@ -393,6 +480,7 @@ def setup_model_provider(config: dict, *, quick: bool = False):
     except Exception as exc:
         logger.debug("select_provider_and_model error during setup: %s", exc)
         from hermes_cli.auth_error_copy import provider_setup_failure_lines
+
         lead, *rest = provider_setup_failure_lines(exc, retry_command="hermes model")
         print_warning(lead)
         for line in rest:
@@ -421,8 +509,11 @@ def _apply_default_agent_settings(config: dict):
     config["compression"]["threshold"] = 0.50
     save_config(config)
     print_success("Applied recommended defaults:")
-    _info("  Max iterations: 150", "  Compression threshold: 0.50",
-          "  Run `hermes setup agent` later to customize.")
+    _info(
+        "  Max iterations: 150",
+        "  Compression threshold: 0.50",
+        "  Run `hermes setup agent` later to customize.",
+    )
 
 
 def _prompt_number(label: str, current, cast=int):
@@ -441,13 +532,16 @@ def _prompt_int_setting(section: dict, key: str, label: str, current, accept) ->
 
 
 _TOOL_PROGRESS_HELP = (
-    "Tool Progress Display", "Controls how much tool activity is shown (CLI and messaging).",
+    "Tool Progress Display",
+    "Controls how much tool activity is shown (CLI and messaging).",
     "  off     — Silent, just the final response",
     "  new     — Show tool name only when it changes (less noise)",
     "  all     — Show every tool call with a short preview",
     "  verbose — Full args, results, and debug logs",
     "  log     — Silent in chat; write every tool call to ~/.hermes/logs/tool_calls.log (gateway only)",
 )
+
+
 def setup_agent_settings(config: dict):
     """Configure agent behavior: iterations, progress display and compression."""
     print_header("Agent Settings")
@@ -457,9 +551,11 @@ def setup_agent_settings(config: dict):
     # If a legacy .env entry is still around (from pre-PR#18413 setups), prefer the config value so we don't
     # surface a stale number to the user.
     current_max = str(cfg_get(config, "agent", "max_turns", default=90))
-    _info("Maximum tool-calling iterations per conversation.",
-          "Higher = more complex tasks, but costs more tokens.",
-          f"Press Enter to keep {current_max}. Use 90 for most tasks or 150+ for open exploration.")
+    _info(
+        "Maximum tool-calling iterations per conversation.",
+        "Higher = more complex tasks, but costs more tokens.",
+        f"Press Enter to keep {current_max}. Use 90 for most tasks or 150+ for open exploration.",
+    )
     max_iter = _prompt_number("Max iterations", current_max)
     if max_iter is None:
         print_warning("Invalid number, keeping current value")
@@ -475,8 +571,12 @@ def setup_agent_settings(config: dict):
     # Unset = each platform keeps its own default (CLI all, Telegram/Slack off). Enter on an unset key must keep
     # that: a global display.tool_progress beats every platform tier (#121230).
     current_mode = cfg_get(config, "display", "tool_progress")
-    mode = prompt("Tool progress mode" if current_mode else "Tool progress mode (Enter keeps per-platform defaults)",
-                  current_mode)
+    mode = prompt(
+        "Tool progress mode"
+        if current_mode
+        else "Tool progress mode (Enter keeps per-platform defaults)",
+        current_mode,
+    )
     if not mode and not current_mode:
         print_info("Keeping each platform's default tool progress")
     elif mode.lower() in {"off", "new", "all", "verbose", "log"}:
@@ -484,18 +584,26 @@ def setup_agent_settings(config: dict):
         save_config(config)
         print_success(f"Tool progress set to: {mode.lower()}")
     else:
-        print_warning(f"Unknown mode '{mode}', keeping '{current_mode or 'per-platform defaults'}'")
+        print_warning(
+            f"Unknown mode '{mode}', keeping '{current_mode or 'per-platform defaults'}'"
+        )
 
     # ── Context Compression ──
     print_header("Context Compression")
-    _info("Automatically summarizes old messages when context gets too long.",
-          "Higher threshold = compress later (use more context). Lower = compress sooner.")
+    _info(
+        "Automatically summarizes old messages when context gets too long.",
+        "Higher threshold = compress later (use more context). Lower = compress sooner.",
+    )
     config.setdefault("compression", {})["enabled"] = True
     current_threshold = cfg_get(config, "compression", "threshold", default=0.50)
-    threshold = _prompt_number("Compression threshold (0.5-0.95)", current_threshold, float)
+    threshold = _prompt_number(
+        "Compression threshold (0.5-0.95)", current_threshold, float
+    )
     if threshold is not None and 0.5 <= threshold <= 0.95:
         config["compression"]["threshold"] = threshold
-    print_success(f"Context compression threshold set to {config['compression'].get('threshold', 0.50)}")
+    print_success(
+        f"Context compression threshold set to {config['compression'].get('threshold', 0.50)}"
+    )
 
     save_config(config)
 
@@ -507,6 +615,7 @@ def setup_tools(config: dict, first_install: bool = False):
     """`hermes setup tools` == `hermes tools`: platform selection → toolset toggles → provider keys.
     ``first_install`` selects the simplified flow (no platform menu, prompts for all missing keys)."""
     from hermes_cli.tools_config import tools_command
+
     tools_command(first_install=first_install, config=config)
 
 
@@ -514,7 +623,8 @@ def setup_tools(config: dict, first_install: bool = False):
 
 
 _SEND_CONSENT_EXPLAINER = (
-    "", "Sharing uploads each daily package to the Nous telemetry",
+    "",
+    "Sharing uploads each daily package to the Nous telemetry",
     "service. Packages carry your profile-scoped install ID, a",
     "stable random UUID that identifies this profile across days",
     "(it contains no personal information and is reset by deleting",
@@ -530,32 +640,36 @@ _SEND_CONSENT_EXPLAINER = (
 def setup_telemetry(config: dict):
     """Turn shared metrics on (collect and send to Nous) or off: one answer sets both keys."""
     print_header("Shared Metrics")
-    _info("Shared metrics contain only bounded counters: activity, session length,",
-          "outcomes, error classes (with a fixed-list reason when a memory write or",
-          "context compression is refused, fails or is skipped), task interruptions,",
-          "install triggers, metrics delivery status, model routes (including Welcome",
-          "or Portal), retries, fallbacks and",
-          "token totals, built-in tool, command and catalog names, bucketed setup",
-          "counts, update and install results and timing (with a fixed-list reason",
-          "and the stage when one fails; a fresh install is noted on this machine and",
-          "counted only once you opt in), crashes,",
-          "startup and reply speed, messaging-platform health, Desktop machine",
-          "connections by type, how they sign in and start up, and whether",
-          "connecting works, how Hermes gets used",
-          "(agent accuracy and efficiency, active time per surface, which features and",
-          "settings are used or switched off, provider setup outcomes), and coarse",
-          "machine facts (RAM range, GPU type, version age and channel, updates behind,",
-          "local model server yes/no), and which settings differ from their defaults, by",
-          "name (for an on/off setting the name shows which way it is set, and a setting",
-          "left at a value an older Hermes shipped is marked as such). Never prompts,",
-          "files, paths, error text or any other setting value.")
+    _info(
+        "Shared metrics contain only bounded counters: activity, session length,",
+        "outcomes, error classes (with a fixed-list reason when a memory write or",
+        "context compression is refused, fails or is skipped), task interruptions,",
+        "install triggers, metrics delivery status, model routes (including Welcome",
+        "or Portal), retries, fallbacks and",
+        "token totals, built-in tool, command and catalog names, bucketed setup",
+        "counts, update and install results and timing (with a fixed-list reason",
+        "and the stage when one fails; a fresh install is noted on this machine and",
+        "counted only once you opt in), crashes,",
+        "startup and reply speed, messaging-platform health, Desktop machine",
+        "connections by type, how they sign in and start up, and whether",
+        "connecting works, how Hermes gets used",
+        "(agent accuracy and efficiency, active time per surface, which features and",
+        "settings are used or switched off, provider setup outcomes), and coarse",
+        "machine facts (RAM range, GPU type, version age and channel, updates behind,",
+        "local model server yes/no), and which settings differ from their defaults, by",
+        "name (for an on/off setting the name shows which way it is set, and a setting",
+        "left at a value an older Hermes shipped is marked as such). Never prompts,",
+        "files, paths, error text or any other setting value.",
+    )
     _info(*_SEND_CONSENT_EXPLAINER)
     # The answer is written to config.yaml here, not by the caller's later save: that save strips
     # values equal to the defaults, so a "no" would vanish and every surface would ask again.
     from hermes_cli.observability.shared_metrics_consent import save_consent
 
     shared_metrics = _sub_dict(_sub_dict(config, "telemetry"), "shared_metrics")
-    sharing = shared_metrics.get("enabled") is True and shared_metrics.get("send") is True
+    sharing = (
+        shared_metrics.get("enabled") is True and shared_metrics.get("send") is True
+    )
     # One answer for both keys: off also withdraws send consent and stops collection.
     share = prompt_yes_no("Send shared metrics to Nous?", default=sharing)
     save_consent(share, share, config)
@@ -570,8 +684,11 @@ def _record_send_consent_change(*, enabled: bool) -> None:
     and the sender, so wizard, relay and mid-pass callers cannot disagree."""
     try:
         from hermes_cli.observability.shared_metrics import SharedMetricsStore
-        from hermes_cli.observability.shared_metrics_sender import reconcile_send_consent
+        from hermes_cli.observability.shared_metrics_sender import (
+            reconcile_send_consent,
+        )
         from hermes_cli.sqlite_util import write_txn
+
         with SharedMetricsStore()._connection() as connection, write_txn(connection):
             reconcile_send_consent(connection, enabled)
     except Exception:
@@ -616,7 +733,9 @@ def run_setup_wizard(args):
 
 def _run_setup_section(config: dict, section: str) -> None:
     """``hermes setup <section>``: run one SETUP_SECTIONS entry under the banner."""
-    entry = next(((label, func) for key, label, func in SETUP_SECTIONS if key == section), None)
+    entry = next(
+        ((label, func) for key, label, func in SETUP_SECTIONS if key == section), None
+    )
     if entry is None:
         print_error(f"Unknown setup section: {section}")
         print_info(f"Available sections: {', '.join(k for k, _, _ in SETUP_SECTIONS)}")
@@ -629,17 +748,27 @@ def _run_setup_section(config: dict, section: str) -> None:
     print_success(f"{label} configuration complete!")
 
 
-def _run_full_setup(config: dict, hermes_home, *, is_existing: bool, imported_from: str = "") -> None:
+def _run_full_setup(
+    config: dict, hermes_home, *, is_existing: bool, imported_from: str = ""
+) -> None:
     """Full Setup — run all sections; after an import (*imported_from* names the agents) each
     already-configured section offers to skip."""
     print_header("Configuration Location")
-    _info(f"Config file:  {get_config_path()}", f"Secrets file: {get_env_path()}",
-          f"Data folder:  {hermes_home}", f"Install dir:  {PROJECT_ROOT}", None,
-          "You can edit these files directly or use 'hermes config edit'")
+    _info(
+        f"Config file:  {get_config_path()}",
+        f"Secrets file: {get_env_path()}",
+        f"Data folder:  {hermes_home}",
+        f"Install dir:  {PROJECT_ROOT}",
+        None,
+        "You can edit these files directly or use 'hermes config edit'",
+    )
     if imported_from:
-        _info(None, f"Settings were imported from {imported_from}.",
-              "Each section below shows what is already set up — keep it,",
-              "or choose to reconfigure it.")
+        _info(
+            None,
+            f"Settings were imported from {imported_from}.",
+            "Each section below shows what is already set up — keep it,",
+            "or choose to reconfigure it.",
+        )
 
     # Agent Settings are not prompted: first installs get defaults, existing keep theirs.
     if not is_existing:
@@ -654,23 +783,36 @@ def _run_full_setup(config: dict, hermes_home, *, is_existing: bool, imported_fr
             return
         # An import does not imply consent to install a persistent service.
         from hermes_cli.gateway_setup_service import ensure_gateway_service
+
         ensure_gateway_service(context="setup", interactive=True, config=config)
 
     def _step(key: str, label: str, run) -> tuple:
         return label, lambda: None if _skip(key, label) else run()
 
-    _run_setup_steps([
-        _step("model", "Model & Provider", lambda: setup_model_provider(config)),
-        _step("terminal", "Terminal Backend", lambda: setup_terminal_backend(config)),
-        ("Messaging Platforms", _gateway_step),
-        _step("tools", "Tools", lambda: setup_tools(config, first_install=not is_existing))])
+    _run_setup_steps(
+        [
+            _step("model", "Model & Provider", lambda: setup_model_provider(config)),
+            _step(
+                "terminal", "Terminal Backend", lambda: setup_terminal_backend(config)
+            ),
+            ("Messaging Platforms", _gateway_step),
+            _step(
+                "tools",
+                "Tools",
+                lambda: setup_tools(config, first_install=not is_existing),
+            ),
+        ]
+    )
 
 
 # First-time "How do you want to power Hermes?" rows after the model choices (setup_quick
 # ``first_run_power_rows``): (menu label, setup_quick runner name); None = Full Setup.
 _FIRST_TIME_MODES = (
     ("Full setup — walk through every provider, tool & option yourself", None),
-    ("Blank Slate — everything off except the bare minimum; opt in to each capability", "_run_blank_slate_setup"),
+    (
+        "Blank Slate — everything off except the bare minimum; opt in to each capability",
+        "_run_blank_slate_setup",
+    ),
 )
 
 
@@ -678,6 +820,7 @@ def _run_setup_wizard_impl(args):
     """Run the interactive setup wizard: full/quick (auto-detected), ``--portal``, or one
     ``hermes setup <section>`` from SETUP_SECTIONS."""
     from hermes_cli.config import is_managed, managed_error
+
     if is_managed():
         managed_error("run setup wizard")
         return
@@ -685,6 +828,7 @@ def _run_setup_wizard_impl(args):
     # Back up BEFORE --reset: save_config below overwrites the very file we copy (#3522, #77299).
     config_path = get_config_path()
     from hermes_cli.config_backups import backup_config
+
     _backup_path = backup_config(config_path, "pre-setup")
     if getattr(args, "reset", False):
         save_config(copy.deepcopy(DEFAULT_CONFIG))
@@ -697,8 +841,10 @@ def _run_setup_wizard_impl(args):
     hermes_home = get_hermes_home()
 
     # Non-interactive environments (headless SSH, Docker, CI/CD)
-    if getattr(args, 'non_interactive', False) or not is_interactive_stdin():
-        print_noninteractive_setup_guidance("Running in a non-interactive environment (no TTY detected).")
+    if getattr(args, "non_interactive", False) or not is_interactive_stdin():
+        print_noninteractive_setup_guidance(
+            "Running in a non-interactive environment (no TTY detected)."
+        )
         return
     if getattr(args, "portal", False):  # one-shot Nous Portal setup; skips the rest
         _run_portal_one_shot(config)
@@ -711,27 +857,39 @@ def _run_setup_wizard_impl(args):
     # Existing installation == a provider is configured (a claimed welcome trial counts)
     from hermes_cli import anon_auth
     from hermes_cli.auth import get_active_provider
-    is_existing = bool(get_env_value("OPENROUTER_API_KEY") or get_env_value("OPENAI_BASE_URL")
-                       or get_active_provider() is not None or anon_auth.free_inference_active())
-    _print_banner("│             ☤ Hermes Agent Setup Wizard                │",
-                  "├─────────────────────────────────────────────────────────┤",
-                  "│  Let's configure your Hermes Agent installation.       │",
-                  "│  Press Ctrl+C at any time to exit.                     │")
+
+    is_existing = bool(
+        get_env_value("OPENROUTER_API_KEY")
+        or get_env_value("OPENAI_BASE_URL")
+        or get_active_provider() is not None
+        or anon_auth.free_inference_active()
+    )
+    _print_banner(
+        "│             ☤ Hermes Agent Setup Wizard                │",
+        "├─────────────────────────────────────────────────────────┤",
+        "│  Let's configure your Hermes Agent installation.       │",
+        "│  Press Ctrl+C at any time to exit.                     │",
+    )
     imported_from = ""
     if is_existing:
         # Full reconfigure wizard is the default (Enter keeps each current value); `--quick`
         # narrows it to missing items (partial import, cleared key). --reconfigure is a
         # backwards-compatible no-op here.
         if quick_requested:
-            _run_setup_steps([("Quick Setup", lambda: _run_quick_setup(config, hermes_home))])
+            _run_setup_steps(
+                [("Quick Setup", lambda: _run_quick_setup(config, hermes_home))]
+            )
             _record_setup_completed(config)
             return
         print_header("Reconfigure", gap=True)
         print_success("You already have Hermes configured.")
-        _info("Running the full wizard — each prompt shows your current value.",
-              "Press Enter to keep it, or type a new value to change it.", "",
-              "Tip: jump straight to a section with 'hermes setup model|terminal|",
-              "     gateway|tools|agent', or fill only missing items with --quick.")
+        _info(
+            "Running the full wizard — each prompt shows your current value.",
+            "Press Enter to keep it, or type a new value to change it.",
+            "",
+            "Tip: jump straight to a section with 'hermes setup model|terminal|",
+            "     gateway|tools|agent', or fill only missing items with --quick.",
+        )
     else:
         # First-time setup (--reconfigure / --quick are meaningless here; fall through)
         print()
@@ -742,28 +900,52 @@ def _run_setup_wizard_impl(args):
         imported_from = offer_agent_import(hermes_home)
         config = load_config()
         from hermes_cli import setup_quick
+
         power = setup_quick.first_run_power_rows(config, imported_from)
-        labels = [label for _key, label in power] + [label for label, _ in _FIRST_TIME_MODES]
+        labels = [label for _key, label in power] + [
+            label for label, _ in _FIRST_TIME_MODES
+        ]
         pick = prompt_choice("How do you want to power Hermes?", labels, 0)
         if pick < len(power):
             key = power[pick][0]
-            _run_setup_steps([(labels[pick], lambda: setup_quick._run_first_time_quick_setup(
-                config, hermes_home, is_existing, key))])
+            _run_setup_steps(
+                [
+                    (
+                        labels[pick],
+                        lambda: setup_quick._run_first_time_quick_setup(
+                            config, hermes_home, is_existing, key
+                        ),
+                    )
+                ]
+            )
             _record_setup_completed(config)
             return
         label, runner = _FIRST_TIME_MODES[pick - len(power)]
         if runner is not None:
-            _run_setup_steps([(label, lambda: getattr(setup_quick, runner)(config, hermes_home, is_existing))])
+            _run_setup_steps(
+                [
+                    (
+                        label,
+                        lambda: getattr(setup_quick, runner)(
+                            config, hermes_home, is_existing
+                        ),
+                    )
+                ]
+            )
             _record_setup_completed(config)
             return
-    _run_full_setup(config, hermes_home, is_existing=is_existing, imported_from=imported_from)
+    _run_full_setup(
+        config, hermes_home, is_existing=is_existing, imported_from=imported_from
+    )
 
     # Save and show summary
     save_config(config)
     if _backup_path and _backup_path.exists():
-        _info(f"Previous config backed up to: {_backup_path}",
-              "If setup changed a value you customized, restore it with:",
-              f"  cp {_backup_path} {config_path}")
+        _info(
+            f"Previous config backed up to: {_backup_path}",
+            "If setup changed a value you customized, restore it with:",
+            f"  cp {_backup_path} {config_path}",
+        )
     _print_setup_summary(config, hermes_home)
     _record_setup_completed(config)
 
@@ -771,9 +953,15 @@ def _run_setup_wizard_impl(args):
 def _record_setup_completed(config: dict) -> None:
     """Count a wizard run that finished. Every setup flow ends here, so the one-time
     shared-metrics offer runs first: a user who opts in now is counted; the API checks enablement."""
-    from hermes_cli.observability.shared_metrics_consent import offer_consent_if_undecided
+    from hermes_cli.observability.shared_metrics_consent import (
+        offer_consent_if_undecided,
+    )
 
     offer_consent_if_undecided(config)
     from hermes_cli.observability.shared_metrics_events import record_setup_completed
+
     model = config.get("model")
-    record_setup_completed(surface="cli", provider=model.get("provider") if isinstance(model, dict) else None)
+    record_setup_completed(
+        surface="cli",
+        provider=model.get("provider") if isinstance(model, dict) else None,
+    )

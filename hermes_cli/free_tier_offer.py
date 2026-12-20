@@ -24,7 +24,11 @@ from typing import Any, Iterator, Optional
 logger = logging.getLogger(__name__)
 
 OFFER_DELAY_S = 180
-REOFFER_AFTER_S = (60 * 60, 4 * 60 * 60, 24 * 60 * 60)  # after the 1st, 2nd, then every later offer
+REOFFER_AFTER_S = (
+    60 * 60,
+    4 * 60 * 60,
+    24 * 60 * 60,
+)  # after the 1st, 2nd, then every later offer
 
 TRIAL = "trial"
 CONNECTOR = "connector"
@@ -38,6 +42,7 @@ _clock = time.time  # tests swap this for a fake clock
 
 def _path(kind: str):
     from hermes_constants import get_default_hermes_root
+
     return get_default_hermes_root() / "free_tier" / _RECORDS[kind]
 
 
@@ -46,15 +51,26 @@ def _read(kind: str) -> dict[str, Any]:
         data = json.loads(_path(kind).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) and isinstance(data.get("first_task_at"), (int, float)) else {}
+    return (
+        data
+        if isinstance(data, dict)
+        and isinstance(data.get("first_task_at"), (int, float))
+        else {}
+    )
 
 
 @contextmanager
 def _transaction(kind: str) -> Iterator[tuple[dict[str, Any], Any]]:
     from hermes_cli.auth import _file_lock
     from utils import atomic_write_text
+
     path = _path(kind)
-    with _file_lock(path.with_suffix(".lock"), _LOCK, 5.0, f"Timed out waiting for the sign-in offer record ({path})"):
+    with _file_lock(
+        path.with_suffix(".lock"),
+        _LOCK,
+        5.0,
+        f"Timed out waiting for the sign-in offer record ({path})",
+    ):
         yield _read(kind), lambda data: atomic_write_text(path, json.dumps(data))
 
 
@@ -62,11 +78,16 @@ def _eligible(kind: str) -> bool:
     """``trial``: the welcome trial carries inference. ``connector``: a guest that connected an app,
     guests are still allowed (``nous.guest``), and no trial makes its own offer."""
     from hermes_cli import anon_auth
+
     if kind == TRIAL:
         return anon_auth.free_inference_active()
     state = anon_auth.current_nous_state()
-    return (anon_auth.is_guest_state(state) and state.get(CONNECTED_APP_FLAG) is True and anon_auth.guest_allowed()
-            and not anon_auth.free_inference_active(state))
+    return (
+        anon_auth.is_guest_state(state)
+        and state.get(CONNECTED_APP_FLAG) is True
+        and anon_auth.guest_allowed()
+        and not anon_auth.free_inference_active(state)
+    )
 
 
 def _due_at(state: dict[str, Any]) -> Optional[float]:
@@ -79,7 +100,10 @@ def _due_at(state: dict[str, Any]) -> Optional[float]:
     last_offer = float(state.get("last_offered_at") or 0)
     if last_task <= last_offer:
         return None  # nothing finished since the last offer
-    return max(last_task + OFFER_DELAY_S, last_offer + REOFFER_AFTER_S[min(offers, len(REOFFER_AFTER_S)) - 1])
+    return max(
+        last_task + OFFER_DELAY_S,
+        last_offer + REOFFER_AFTER_S[min(offers, len(REOFFER_AFTER_S)) - 1],
+    )
 
 
 def _due_in(kind: str, state: dict[str, Any]) -> Optional[int]:
@@ -93,7 +117,13 @@ def record_task_done(kind: str = TRIAL) -> None:
     """A task finished: the first one starts the offer clock, later ones re-arm it."""
     with _transaction(kind) as (state, write):
         now = _clock()
-        write({**state, "first_task_at": state.get("first_task_at", now), "last_task_at": now})
+        write(
+            {
+                **state,
+                "first_task_at": state.get("first_task_at", now),
+                "last_task_at": now,
+            }
+        )
 
 
 def note_app_connected() -> None:
@@ -101,6 +131,7 @@ def note_app_connected() -> None:
     then flag the guest (so the flag dies with it). The flag ends list-read sightings, so it is set only
     once the task is recorded. Never fails the connection."""
     from hermes_cli import anon_auth
+
     try:
         if anon_auth.is_guest_state(anon_auth.current_nous_state()):
             record_task_done(CONNECTOR)
@@ -114,6 +145,7 @@ def note_connected_apps_seen(rows: list[Any]) -> None:
     app connected counts as the connect: a connect by link (messaging, one-shot runs) never passes the
     operation watcher, and an older Hermes connected apps without setting the flag."""
     from hermes_cli import anon_auth
+
     if not any(isinstance(row, dict) and row.get("connected") for row in rows):
         return
     state = anon_auth.current_nous_state()
@@ -132,5 +164,11 @@ def claim_offer(kind: str = TRIAL) -> bool:
     with _transaction(kind) as (state, write):
         if _due_in(kind, state) != 0:
             return False
-        write({**state, "offers": int(state.get("offers") or 0) + 1, "last_offered_at": _clock()})
+        write(
+            {
+                **state,
+                "offers": int(state.get("offers") or 0) + 1,
+                "last_offered_at": _clock(),
+            }
+        )
     return True

@@ -218,7 +218,7 @@ def _render_brand_mark() -> str:
     )
     return (
         '<div class="hero">'
-        f'<picture>{dark_source}'
+        f"<picture>{dark_source}"
         f'<img src="{fallback}" alt="Nous Research" width="84" height="84" draggable="false">'
         "</picture>"
         '<span class="hero-line" aria-hidden="true"></span>'
@@ -242,7 +242,9 @@ def render_oauth_callback_page(
     safe_status = _normalize_status(status)
     safe_heading = html.escape(heading, quote=True)
     safe_subtitle = html.escape(subtitle, quote=True)
-    safe_title = html.escape(title or f"{heading.rstrip('.')} — Hermes Agent", quote=True)
+    safe_title = html.escape(
+        title or f"{heading.rstrip('.')} — Hermes Agent", quote=True
+    )
     pill_html = ""
     if pill and pill.strip():
         safe_pill = html.escape(pill.strip(), quote=True)

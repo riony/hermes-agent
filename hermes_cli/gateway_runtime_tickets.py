@@ -10,6 +10,7 @@ connection does for a ``?profile=`` route (apps/desktop/electron/local-gateway.t
 ``routedGatewayEndpoint``): the ticket is asked of the same control socket for that profile's home,
 and the gateway refuses a home it does not serve.
 """
+
 import json
 import sys
 from contextlib import redirect_stdout
@@ -23,7 +24,12 @@ TICKETS_PROTOCOL = 1
 # ``interactive`` is the WebSocket's ticket as Desktop's local connection asks for it
 # (apps/desktop/electron/local-gateway.ts ``ticketScope``): scope ``host``, so the one socket selects
 # every profile the gateway serves. ``hermes gateway attach`` still returns its own, bound to one profile.
-TICKET_PURPOSES = ("native-http", "native-profile-create", "native-profile-registry", "interactive")
+TICKET_PURPOSES = (
+    "native-http",
+    "native-profile-create",
+    "native-profile-registry",
+    "interactive",
+)
 # Longest request line ``--serve`` reads, its LF or CRLF excluded. A longer one is refused unread.
 MAX_REQUEST_LINE_BYTES = 64 * 1024
 PROFILE_NOT_SERVED = "profile_not_served"
@@ -49,9 +55,14 @@ def _profile_home(name: str) -> Path | None:
     """The home ``?profile=<name>`` selects on the gateway (``_resolve_profile_dir`` there), or None
     when no such profile exists. ``ValueError``: not a profile name."""
     from hermes_cli import profiles
+
     name = name.strip()
     profiles.validate_profile_name(name)
-    return profiles.get_profile_dir(name).resolve() if profiles.profile_exists(name) else None
+    return (
+        profiles.get_profile_dir(name).resolve()
+        if profiles.profile_exists(name)
+        else None
+    )
 
 
 def _gateway_lacks(endpoint, profile_home: Path) -> bool:
@@ -60,15 +71,22 @@ def _gateway_lacks(endpoint, profile_home: Path) -> bool:
     is not one) is False: the refusal then stays the generic ``ticket_unavailable``."""
     from hermes_cli.gateway_runtime_attach import DISCOVER_TIMEOUT
     from hermes_cli.gateway_runtime_discovery import query_identify
+
     try:
         payload = query_identify(Path(endpoint.control_home), timeout=DISCOVER_TIMEOUT)
     except (OSError, ValueError):
         return False
     entries = payload.get("served_profiles")
-    if payload.get("instance_id") != endpoint.instance_id or payload.get("state") != "ready" \
-            or not isinstance(entries, list):
+    if (
+        payload.get("instance_id") != endpoint.instance_id
+        or payload.get("state") != "ready"
+        or not isinstance(entries, list)
+    ):
         return False
-    served = [entry.get("profile_id") if isinstance(entry, dict) else None for entry in entries]
+    served = [
+        entry.get("profile_id") if isinstance(entry, dict) else None
+        for entry in entries
+    ]
     if not all(isinstance(profile_id, str) and profile_id for profile_id in served):
         return False
     return endpoint.profile_id in served and str(profile_home) not in served
@@ -81,13 +99,24 @@ def _reply(line: bytes | None, mint) -> dict:
     from hermes_cli.gateway_runtime_attach import TicketUnavailable
 
     def refuse(request_id, code, message):
-        return {"id": request_id, "ok": False, "error": {"code": code, "message": message}}
+        return {
+            "id": request_id,
+            "ok": False,
+            "error": {"code": code, "message": message},
+        }
 
     if line is None:
-        return refuse(None, "invalid_request", f"request line is longer than {MAX_REQUEST_LINE_BYTES} bytes")
+        return refuse(
+            None,
+            "invalid_request",
+            f"request line is longer than {MAX_REQUEST_LINE_BYTES} bytes",
+        )
     try:
         request = json.loads(line)
-    except (ValueError, RecursionError):  # RecursionError: nesting too deep for the decoder
+    except (
+        ValueError,
+        RecursionError,
+    ):  # RecursionError: nesting too deep for the decoder
         return refuse(None, "invalid_request", "request line is not JSON")
     if not isinstance(request, dict):
         return refuse(None, "invalid_request", "request must be a JSON object")
@@ -96,49 +125,100 @@ def _reply(line: bytes | None, mint) -> dict:
         return refuse(None, "invalid_request", "id must be an integer or a string")
     purpose = request.get("purpose")
     if not isinstance(purpose, str) or purpose not in TICKET_PURPOSES:
-        return refuse(request_id, "unsupported_purpose", "purpose must be one of: " + ", ".join(TICKET_PURPOSES))
+        return refuse(
+            request_id,
+            "unsupported_purpose",
+            "purpose must be one of: " + ", ".join(TICKET_PURPOSES),
+        )
     profile_home = None
     if purpose == "interactive" and "profile" in request:
-        return refuse(request_id, "invalid_request", "an interactive ticket takes no profile: it serves every one")
+        return refuse(
+            request_id,
+            "invalid_request",
+            "an interactive ticket takes no profile: it serves every one",
+        )
     if "profile" in request:  # present, even as null, is a request for that profile
         try:
             if not isinstance(request["profile"], str):
                 raise ValueError
             profile_home = _profile_home(request["profile"])
         except ValueError:
-            return refuse(request_id, "invalid_request", "profile must be a profile name")
+            return refuse(
+                request_id, "invalid_request", "profile must be a profile name"
+            )
         if profile_home is None:
             return refuse(request_id, "unknown_profile", "no such profile on this host")
     try:
         ticket = mint(purpose, profile_home)
     except TicketUnavailable as exc:
         if exc.reason == PROFILE_NOT_SERVED:
-            return refuse(request_id, PROFILE_NOT_SERVED, "the running gateway does not serve this profile")
+            return refuse(
+                request_id,
+                PROFILE_NOT_SERVED,
+                "the running gateway does not serve this profile",
+            )
         detail = f" ({exc.detail})" if exc.detail else ""
-        return refuse(request_id, "ticket_unavailable", f"gateway refused the ticket: {exc.reason}{detail}")
-    return {"id": request_id, "ok": True, "ticket": ticket, "expires_in": TicketStore.TTL_SECONDS}
+        return refuse(
+            request_id,
+            "ticket_unavailable",
+            f"gateway refused the ticket: {exc.reason}{detail}",
+        )
+    return {
+        "id": request_id,
+        "ok": True,
+        "ticket": ticket,
+        "expires_in": TicketStore.TTL_SECONDS,
+    }
 
 
 def cmd_gateway_tickets(args) -> None:
     from hermes_constants import get_hermes_home
     from hermes_cli.gateway_lock_repair import lock_decision
-    from hermes_cli.gateway_runtime import attachable, discover_gateway_endpoint, gateway_profile_home
-    from hermes_cli.gateway_runtime_attach import DISCOVER_TIMEOUT, TicketUnavailable, failure_message, mint_ticket
+    from hermes_cli.gateway_runtime import (
+        attachable,
+        discover_gateway_endpoint,
+        gateway_profile_home,
+    )
+    from hermes_cli.gateway_runtime_attach import (
+        DISCOVER_TIMEOUT,
+        TicketUnavailable,
+        failure_message,
+        mint_ticket,
+    )
     from hermes_cli.gateway_runtime_cli import _verdict_payload, ensure_exit_code
 
     out = sys.stdout
     if args.probe:
         from hermes_cli.gateway_runtime_attach import windows_service_session
-        _write(out, {"protocol": TICKETS_PROTOCOL, "purposes": list(TICKET_PURPOSES),
-                     "windows_service_session": windows_service_session()})
+
+        _write(
+            out,
+            {
+                "protocol": TICKETS_PROTOCOL,
+                "purposes": list(TICKET_PURPOSES),
+                "windows_service_session": windows_service_session(),
+            },
+        )
         return
     # Legacy imported utilities can print; protocol stdout belongs only to us.
-    with redirect_stdout(sys.stderr), lock_decision(get_hermes_home()):  # one decision: resolve, then discover
+    with (
+        redirect_stdout(sys.stderr),
+        lock_decision(get_hermes_home()),
+    ):  # one decision: resolve, then discover
         home = gateway_profile_home(get_hermes_home())
         receipt = discover_gateway_endpoint(home, timeout=DISCOVER_TIMEOUT)
         if not attachable(receipt):
-            _write(out, {"type": "error", "error": {"code": receipt.state, "reason_code": receipt.reason_code,
-                                                    "message": failure_message(receipt)}})
+            _write(
+                out,
+                {
+                    "type": "error",
+                    "error": {
+                        "code": receipt.state,
+                        "reason_code": receipt.reason_code,
+                        "message": failure_message(receipt),
+                    },
+                },
+            )
             raise SystemExit(ensure_exit_code(receipt) or 7)
         endpoint = receipt.endpoint
 
@@ -148,18 +228,29 @@ def cmd_gateway_tickets(args) -> None:
             if profile_home is None or str(profile_home) == endpoint.profile_id:
                 return mint_ticket(home, endpoint, purpose=purpose)
             # Same gateway, the sibling's home: its control socket mints for every home it serves.
-            routed = replace(endpoint, profile_id=str(profile_home),
-                             control_home=endpoint.control_home or endpoint.profile_id)
+            routed = replace(
+                endpoint,
+                profile_id=str(profile_home),
+                control_home=endpoint.control_home or endpoint.profile_id,
+            )
             try:
                 return mint_ticket(home, routed, purpose=purpose)
             except TicketUnavailable as exc:
-                if _gateway_lacks(replace(endpoint, control_home=routed.control_home), profile_home):
+                if _gateway_lacks(
+                    replace(endpoint, control_home=routed.control_home), profile_home
+                ):
                     raise TicketUnavailable(PROFILE_NOT_SERVED) from exc
                 raise
 
         try:
-            _write(out, {"type": "hello", "protocol": TICKETS_PROTOCOL,
-                         "endpoint": _verdict_payload(receipt)["endpoint"]})
+            _write(
+                out,
+                {
+                    "type": "hello",
+                    "protocol": TICKETS_PROTOCOL,
+                    "endpoint": _verdict_payload(receipt)["endpoint"],
+                },
+            )
             for line in _request_lines(sys.stdin.buffer):
                 _write(out, _reply(line, mint))
         except BrokenPipeError:

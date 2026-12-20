@@ -28,7 +28,9 @@ from dataclasses import dataclass, field
 _PROCESS_CREATE_PROCESS = 0x0080
 _PROCESS_DUP_HANDLE = 0x0040
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-_SHELL_ACCESS = _PROCESS_QUERY_LIMITED_INFORMATION | _PROCESS_CREATE_PROCESS | _PROCESS_DUP_HANDLE
+_SHELL_ACCESS = (
+    _PROCESS_QUERY_LIMITED_INFORMATION | _PROCESS_CREATE_PROCESS | _PROCESS_DUP_HANDLE
+)
 _TOKEN_QUERY = 0x0008
 _TOKEN_ELEVATION = 20
 _TOKEN_SESSION_ID = 12
@@ -55,13 +57,21 @@ class ShellProcess:
     handle: int = field(default=0, repr=False, compare=False)
 
 
-def should_hand_to_shell(*, own_elevated: bool, own_session: int | None, shell: ShellProcess | None) -> bool:
+def should_hand_to_shell(
+    *, own_elevated: bool, own_session: int | None, shell: ShellProcess | None
+) -> bool:
     """True when an elevated gateway has a filtered twin desktop to run under instead.
 
     Never another account's shell (its token would run this user's gateway), never another
     session's, and never an elevated or unreadable one (nothing filtered to lock out)."""
-    return bool(own_elevated and shell is not None and shell.same_user and shell.session is not None
-                and shell.session == own_session and shell.elevated is False)
+    return bool(
+        own_elevated
+        and shell is not None
+        and shell.same_user
+        and shell.session is not None
+        and shell.session == own_session
+        and shell.elevated is False
+    )
 
 
 def _token_facts(k, process: int) -> tuple[str, int, int] | None:
@@ -69,9 +79,18 @@ def _token_facts(k, process: int) -> tuple[str, int, int] | None:
     from gateway.runtime_bootstrap_windows import _token_sid
 
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)  # ty: ignore[missing-attribute]
-    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
-    advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
-                                           ctypes.POINTER(wintypes.DWORD)]
+    advapi.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
     token = wintypes.HANDLE()
     if not advapi.OpenProcessToken(process, _TOKEN_QUERY, ctypes.byref(token)):
         return None
@@ -79,8 +98,13 @@ def _token_facts(k, process: int) -> tuple[str, int, int] | None:
         values = []
         for info_class in (_TOKEN_ELEVATION, _TOKEN_SESSION_ID):
             value, size = wintypes.DWORD(), wintypes.DWORD()
-            if not advapi.GetTokenInformation(token, info_class, ctypes.byref(value), ctypes.sizeof(value),
-                                              ctypes.byref(size)):
+            if not advapi.GetTokenInformation(
+                token,
+                info_class,
+                ctypes.byref(value),
+                ctypes.sizeof(value),
+                ctypes.byref(size),
+            ):
                 return None
             values.append(value.value)
         return _token_sid(token), values[0], values[1]
@@ -101,12 +125,19 @@ def desktop_shell() -> Iterator[ShellProcess | None]:
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)  # ty: ignore[missing-attribute]
     user32.GetShellWindow.restype = wintypes.HWND
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.argtypes = [
+        wintypes.HWND,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
     k = _kernel32()
 
     def owner(window) -> int:
         pid = wintypes.DWORD()
-        return pid.value if window and user32.GetWindowThreadProcessId(window, ctypes.byref(pid)) else 0
+        return (
+            pid.value
+            if window and user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+            else 0
+        )
 
     window = user32.GetShellWindow()
     pid = owner(window)
@@ -117,26 +148,49 @@ def desktop_shell() -> Iterator[ShellProcess | None]:
             yield None
             return
         sid, elevated, session = facts
-        yield ShellProcess(pid, session, sid == _process_sid(os.getpid()), bool(elevated), handle=process)
+        yield ShellProcess(
+            pid,
+            session,
+            sid == _process_sid(os.getpid()),
+            bool(elevated),
+            handle=process,
+        )
     finally:
         if process:
             k.CloseHandle(process)
 
 
 class _StartupInfoEx(ctypes.Structure):
-    _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
-                ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
-                ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
-                ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD),
-                ("dwFlags", wintypes.DWORD), ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
-                ("lpReserved2", ctypes.c_void_p), ("hStdInput", wintypes.HANDLE),
-                ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE),
-                ("lpAttributeList", ctypes.c_void_p)]
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("lpReserved", wintypes.LPWSTR),
+        ("lpDesktop", wintypes.LPWSTR),
+        ("lpTitle", wintypes.LPWSTR),
+        ("dwX", wintypes.DWORD),
+        ("dwY", wintypes.DWORD),
+        ("dwXSize", wintypes.DWORD),
+        ("dwYSize", wintypes.DWORD),
+        ("dwXCountChars", wintypes.DWORD),
+        ("dwYCountChars", wintypes.DWORD),
+        ("dwFillAttribute", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("wShowWindow", wintypes.WORD),
+        ("cbReserved2", wintypes.WORD),
+        ("lpReserved2", ctypes.c_void_p),
+        ("hStdInput", wintypes.HANDLE),
+        ("hStdOutput", wintypes.HANDLE),
+        ("hStdError", wintypes.HANDLE),
+        ("lpAttributeList", ctypes.c_void_p),
+    ]
 
 
 class _ProcessInformation(ctypes.Structure):
-    _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE), ("dwProcessId", wintypes.DWORD),
-                ("dwThreadId", wintypes.DWORD)]
+    _fields_ = [
+        ("hProcess", wintypes.HANDLE),
+        ("hThread", wintypes.HANDLE),
+        ("dwProcessId", wintypes.DWORD),
+        ("dwThreadId", wintypes.DWORD),
+    ]
 
 
 def _kernel32():
@@ -145,16 +199,43 @@ def _kernel32():
     k.OpenProcess.restype = wintypes.HANDLE
     k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     k.CloseHandle.argtypes = [wintypes.HANDLE]
-    k.DuplicateHandle.argtypes = [wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.HANDLE),
-                                  wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    k.InitializeProcThreadAttributeList.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD,
-                                                    ctypes.POINTER(ctypes.c_size_t)]
-    k.UpdateProcThreadAttribute.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p,
-                                            ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
+    k.DuplicateHandle.argtypes = [
+        wintypes.HANDLE,
+        wintypes.HANDLE,
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.DWORD,
+        wintypes.BOOL,
+        wintypes.DWORD,
+    ]
+    k.InitializeProcThreadAttributeList.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    k.UpdateProcThreadAttribute.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
     k.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
-    k.CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL,
-                                 wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p,
-                                 ctypes.POINTER(_ProcessInformation)]
+    k.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPWSTR,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.BOOL,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.LPCWSTR,
+        ctypes.c_void_p,
+        ctypes.POINTER(_ProcessInformation),
+    ]
     return k
 
 
@@ -169,15 +250,45 @@ def _attribute_list(k, parent: wintypes.HANDLE, inherited) -> ctypes.Array:
     size = ctypes.c_size_t()
     k.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
     attrs = ctypes.create_string_buffer(size.value)
-    _check(k.InitializeProcThreadAttributeList(attrs, 2, 0, ctypes.byref(size)), "InitializeProcThreadAttributeList")
-    _check(k.UpdateProcThreadAttribute(attrs, 0, _PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, ctypes.byref(parent),
-                                       ctypes.sizeof(parent), None, None), "UpdateProcThreadAttribute(parent)")
-    _check(k.UpdateProcThreadAttribute(attrs, 0, _PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited,
-                                       ctypes.sizeof(inherited), None, None), "UpdateProcThreadAttribute(handles)")
+    _check(
+        k.InitializeProcThreadAttributeList(attrs, 2, 0, ctypes.byref(size)),
+        "InitializeProcThreadAttributeList",
+    )
+    _check(
+        k.UpdateProcThreadAttribute(
+            attrs,
+            0,
+            _PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
+            ctypes.byref(parent),
+            ctypes.sizeof(parent),
+            None,
+            None,
+        ),
+        "UpdateProcThreadAttribute(parent)",
+    )
+    _check(
+        k.UpdateProcThreadAttribute(
+            attrs,
+            0,
+            _PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            inherited,
+            ctypes.sizeof(inherited),
+            None,
+            None,
+        ),
+        "UpdateProcThreadAttribute(handles)",
+    )
     return attrs
 
 
-def spawn_as_child_of(parent_process: int, argv: list[str], *, cwd: str, env: dict[str, str], stdio_log: str) -> int:
+def spawn_as_child_of(
+    parent_process: int,
+    argv: list[str],
+    *,
+    cwd: str,
+    env: dict[str, str],
+    stdio_log: str,
+) -> int:
     """Start *argv* with the process behind *parent_process* (a handle with ``PROCESS_CREATE_PROCESS``
     and ``PROCESS_DUP_HANDLE``) as its parent, so it runs on that process's token; its PID.
 
@@ -191,24 +302,61 @@ def spawn_as_child_of(parent_process: int, argv: list[str], *, cwd: str, env: di
     remote, attrs = [], None
     try:
         with open(stdio_log, "ab", buffering=0) as out, open(os.devnull, "rb") as nul:
-            for local in (msvcrt.get_osfhandle(out.fileno()), msvcrt.get_osfhandle(nul.fileno())):  # ty: ignore[missing-attribute]
+            for local in (
+                msvcrt.get_osfhandle(out.fileno()),
+                msvcrt.get_osfhandle(nul.fileno()),
+            ):  # ty: ignore[missing-attribute]
                 dup = wintypes.HANDLE()
-                _check(k.DuplicateHandle(k.GetCurrentProcess(), local, parent, ctypes.byref(dup), 0, True,
-                                         _DUPLICATE_SAME_ACCESS), "DuplicateHandle")
+                _check(
+                    k.DuplicateHandle(
+                        k.GetCurrentProcess(),
+                        local,
+                        parent,
+                        ctypes.byref(dup),
+                        0,
+                        True,
+                        _DUPLICATE_SAME_ACCESS,
+                    ),
+                    "DuplicateHandle",
+                )
                 remote.append(dup)
         inherited = (wintypes.HANDLE * 2)(*remote)
         attrs = _attribute_list(k, parent, inherited)
-        info = _StartupInfoEx(cb=ctypes.sizeof(_StartupInfoEx), dwFlags=_STARTF_USESTDHANDLES, hStdInput=remote[1],
-                              hStdOutput=remote[0], hStdError=remote[0],
-                              lpAttributeList=ctypes.cast(attrs, ctypes.c_void_p))
-        block = "".join(f"{key}={value}\0" for key, value in sorted(env.items(), key=lambda kv: kv[0].upper()))
+        info = _StartupInfoEx(
+            cb=ctypes.sizeof(_StartupInfoEx),
+            dwFlags=_STARTF_USESTDHANDLES,
+            hStdInput=remote[1],
+            hStdOutput=remote[0],
+            hStdError=remote[0],
+            lpAttributeList=ctypes.cast(attrs, ctypes.c_void_p),
+        )
+        block = "".join(
+            f"{key}={value}\0"
+            for key, value in sorted(env.items(), key=lambda kv: kv[0].upper())
+        )
         process = _ProcessInformation()
-        flags = (_EXTENDED_STARTUPINFO_PRESENT | _CREATE_UNICODE_ENVIRONMENT | _CREATE_NEW_PROCESS_GROUP
-                 | _CREATE_NO_WINDOW)
+        flags = (
+            _EXTENDED_STARTUPINFO_PRESENT
+            | _CREATE_UNICODE_ENVIRONMENT
+            | _CREATE_NEW_PROCESS_GROUP
+            | _CREATE_NO_WINDOW
+        )
         # create_unicode_buffer sizes by UTF-16 units (an emoji is two) and adds the block's final NUL.
-        _check(k.CreateProcessW(None, ctypes.create_unicode_buffer(subprocess.list2cmdline(argv)), None, None, True,
-                                flags, ctypes.create_unicode_buffer(block + "\0"), cwd, ctypes.byref(info),
-                                ctypes.byref(process)), f"CreateProcessW({argv[0]})")
+        _check(
+            k.CreateProcessW(
+                None,
+                ctypes.create_unicode_buffer(subprocess.list2cmdline(argv)),
+                None,
+                None,
+                True,
+                flags,
+                ctypes.create_unicode_buffer(block + "\0"),
+                cwd,
+                ctypes.byref(info),
+                ctypes.byref(process),
+            ),
+            f"CreateProcessW({argv[0]})",
+        )
         k.CloseHandle(process.hThread)
         k.CloseHandle(process.hProcess)
         return int(process.dwProcessId)
@@ -216,7 +364,9 @@ def spawn_as_child_of(parent_process: int, argv: list[str], *, cwd: str, env: di
         if attrs is not None:
             k.DeleteProcThreadAttributeList(attrs)
         for dup in remote:  # the parent's copies: the child holds its own
-            k.DuplicateHandle(parent, dup, None, None, 0, False, _DUPLICATE_CLOSE_SOURCE)
+            k.DuplicateHandle(
+                parent, dup, None, None, 0, False, _DUPLICATE_CLOSE_SOURCE
+            )
 
 
 def _stdio_log() -> str:
@@ -242,15 +392,36 @@ def exit_if_handed_to_shell(exit_diag) -> None:
     if not process_elevation():
         return
     with desktop_shell() as shell:
-        if not should_hand_to_shell(own_elevated=True, own_session=_session_of(os.getpid()), shell=shell):
-            exit_diag("gateway.elevated_start", shell=repr(shell), outcome="runs elevated: no filtered desktop shell")
+        if not should_hand_to_shell(
+            own_elevated=True, own_session=_session_of(os.getpid()), shell=shell
+        ):
+            exit_diag(
+                "gateway.elevated_start",
+                shell=repr(shell),
+                outcome="runs elevated: no filtered desktop shell",
+            )
             return
         argv = [sys.executable, *sys.orig_argv[1:]]
         try:
             # health: allow PS-P05 -- this same gateway relaunched: its own home and environment
-            pid = spawn_as_child_of(shell.handle, argv, cwd=os.getcwd(), env=dict(os.environ), stdio_log=_stdio_log())
+            pid = spawn_as_child_of(
+                shell.handle,
+                argv,
+                cwd=os.getcwd(),
+                env=dict(os.environ),
+                stdio_log=_stdio_log(),
+            )
         except OSError as exc:
-            exit_diag("gateway.elevated_start", shell=repr(shell), outcome=f"runs elevated: relaunch failed: {exc}")
+            exit_diag(
+                "gateway.elevated_start",
+                shell=repr(shell),
+                outcome=f"runs elevated: relaunch failed: {exc}",
+            )
             return
-    exit_diag("gateway.elevated_start", shell=repr(shell), outcome="relaunched unelevated", child_pid=pid)
+    exit_diag(
+        "gateway.elevated_start",
+        shell=repr(shell),
+        outcome="relaunched unelevated",
+        child_pid=pid,
+    )
     sys.exit(0)

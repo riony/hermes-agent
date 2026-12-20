@@ -32,9 +32,13 @@ def adopt_turn_state(cli, turn, agent) -> None:
         cli.conversation_history = turn.result.get("messages", cli.conversation_history)
     # Mid-turn auto-compression continues in a child session: sync so /status, /resume,
     # titling and the exit summary target the live child, not the ended parent.
-    if (agent and getattr(agent, "session_id", None)
-            and agent.session_id != cli.session_id):
+    if (
+        agent
+        and getattr(agent, "session_id", None)
+        and agent.session_id != cli.session_id
+    ):
         from approval.yolo import transfer_session_yolo
+
         transfer_session_yolo(cli.session_id, agent.session_id)
         cli.session_id = agent.session_id
         cli._write_terminal_breadcrumb()
@@ -60,32 +64,52 @@ def wait_for_abandoned_turn(cli) -> bool:
     must not start another turn on it (the lease serializes database ownership, not two turns on
     one ``AIAgent``). The record and the interrupt flag stay, so a later call waits again.
     """
-    from agent import turn_facade_lease  # late: keeps CLI import time free of the agent turn stack
+    from agent import (
+        turn_facade_lease,
+    )  # late: keeps CLI import time free of the agent turn stack
     from cli import _DIM, _RST, _cprint, logger
 
     record = cli._abandoned_turn
     if record.thread.is_alive():
-        logger.info("Waiting for interrupted agent thread %s to stop before the next turn", record.thread.ident)
+        logger.info(
+            "Waiting for interrupted agent thread %s to stop before the next turn",
+            record.thread.ident,
+        )
         # Ctrl+C hard-stops the current agent's turn, which also cancels a shielded compression; it
         # only reaches the old turn while that agent is still the CLI's.
         hint = " (Ctrl+C stops it now)" if cli.agent is record.owner else ""
-        _cprint(f"  {_DIM}⏳ Waiting for the interrupted turn to stop before sending your message{hint}...{_RST}")
+        _cprint(
+            f"  {_DIM}⏳ Waiting for the interrupted turn to stop before sending your message{hint}...{_RST}"
+        )
         deadline = time.monotonic() + turn_facade_lease.LEASE_WAIT_SECONDS
-        while record.thread.is_alive() and not cli._should_exit and time.monotonic() < deadline:
+        while (
+            record.thread.is_alive()
+            and not cli._should_exit
+            and time.monotonic() < deadline
+        ):
             record.thread.join(timeout=0.2)
         if record.thread.is_alive():
             if cli.agent is record.owner:
-                logger.warning("Interrupted agent thread %s is still running; the next message waits for it",
-                               record.thread.ident)
-                _cprint(f"  {_DIM}The interrupted turn is still running; your message stays queued.{_RST}")
+                logger.warning(
+                    "Interrupted agent thread %s is still running; the next message waits for it",
+                    record.thread.ident,
+                )
+                _cprint(
+                    f"  {_DIM}The interrupted turn is still running; your message stays queued.{_RST}"
+                )
                 return False
             # A different AIAgent runs the next turn; its own lease wait serializes it behind the worker.
-            logger.warning("Interrupted agent thread %s is still running on a retired agent", record.thread.ident)
+            logger.warning(
+                "Interrupted agent thread %s is still running on a retired agent",
+                record.thread.ident,
+            )
             cli._abandoned_turn = None
             return True
     cli._abandoned_turn = None
     # Only the agent that ran the old turn: a rebuilt agent's interrupt flag is its own.
-    if record.owner is not None and getattr(record.owner, "_interrupt_requested", False):
+    if record.owner is not None and getattr(
+        record.owner, "_interrupt_requested", False
+    ):
         record.owner.clear_interrupt()
     if record.session_id == cli.session_id:
         adopt_turn_state(cli, record.turn, record.owner)
@@ -102,6 +126,7 @@ def deliver_leftover_steer(cli, turn) -> None:
     if leftover_steer:
         from agent.i18n import t
         from cli import _LeftoverSteerMessage, _cprint
+
         preview = leftover_steer[:60] + ("..." if len(leftover_steer) > 60 else "")
         _cprint(f"\n{t('cli.chat.delivering_leftover_steer', preview=preview)}")
         # Literal: a steer of "/x" or "!x" is text for the model, never a command or shell escape.
@@ -111,13 +136,16 @@ def deliver_leftover_steer(cli, turn) -> None:
 def take_leftover_steers(cli) -> list:
     """Remove and return the queued leftover /steer texts, oldest first (one-shot runs have no input loop)."""
     from cli import _LeftoverSteerMessage
+
     pending = getattr(cli, "_pending_input", None)
     if pending is None:
         return []
     taken: list = []
 
     def _split(items):
-        taken.extend(item.text for item in items if isinstance(item, _LeftoverSteerMessage))
+        taken.extend(
+            item.text for item in items if isinstance(item, _LeftoverSteerMessage)
+        )
         return [item for item in items if not isinstance(item, _LeftoverSteerMessage)]
 
     cli._mutate_pending_input(_split)
@@ -127,6 +155,7 @@ def take_leftover_steers(cli) -> list:
 def defer_message(cli, message, images, voice_input) -> None:
     """Put a message that could not start a turn back at the head of the next-turn queue."""
     from cli import _VoiceInputMessage
+
     if images:
         payload = (message, list(images))
     elif voice_input and isinstance(message, str):

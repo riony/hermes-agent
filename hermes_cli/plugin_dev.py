@@ -46,7 +46,8 @@ def _stage_copy(source: Path, staged: Path) -> None:
             raise _DoctorLoadError(
                 f"Refusing to stage {source}: {path} leads into Doctor's temporary directory "
                 f"{staged.parent}, so the copy would recurse into itself. Point TMPDIR outside "
-                "the plugin and remove links to it.")
+                "the plugin and remove links to it."
+            )
 
     def _ignore(directory: str, names: list[str]) -> set[str]:
         for name in names:
@@ -65,19 +66,28 @@ def _refuse_to_run(plugin_path: Path) -> None:
     if get_hermes_home_override() is not None:
         raise _DoctorLoadError(
             "Plugin Doctor cannot run while a profile home is bound to this context: the plugin would "
-            "register against that profile's real home instead of Doctor's temporary one")
+            "register against that profile's real home instead of Doctor's temporary one"
+        )
     from hermes_cli.plugins import get_bundled_plugins_dir
+
     bundled = plugin_path.is_relative_to(get_bundled_plugins_dir().resolve())
     what = f"Plugin Doctor's import and registration check of {plugin_path.name!r}"
-    if in_process_import_refusal(what, source="bundled" if bundled else "user",
-                                 config=load_config_readonly() or {}) is not None:
+    if (
+        in_process_import_refusal(
+            what,
+            source="bundled" if bundled else "user",
+            config=load_config_readonly() or {},
+        )
+        is not None
+    ):
         # Doctor is a development check: point at a throwaway profile rather than at turning this
         # profile's host isolation off.
         raise _DoctorLoadError(
             f"{what} runs only in-process, and plugins.isolation is 'host' (third-party plugin code never "
             "runs inside the Hermes process); run it from a separate development profile that sets "
             "plugins.isolation: in_process (hermes -p <dev-profile> plugins doctor <path>) instead of "
-            "changing this profile's setting")
+            "changing this profile's setting"
+        )
 
 
 @contextmanager
@@ -92,7 +102,11 @@ def _doctor_runtime(plugin_path: Path):
     try:
         # The temp dir enters the stack FIRST so any failure below (ENOSPC / KeyboardInterrupt in
         # copytree) removes it instead of stranding a hermes-plugin-doctor-* directory.
-        home = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="hermes-plugin-doctor-")))
+        home = Path(
+            stack.enter_context(
+                tempfile.TemporaryDirectory(prefix="hermes-plugin-doctor-")
+            )
+        )
         bundled = home / "bundled-plugins"
         plugins_root = home / "plugins"
         bundled.mkdir(parents=True)
@@ -108,14 +122,21 @@ def _doctor_runtime(plugin_path: Path):
             if len(members) != 1:
                 names = ", ".join(member.name for member in members)
                 raise _DoctorLoadError(
-                    f"{plugin_path} holds {len(members)} plugins ({names}); point Doctor at one of them")
+                    f"{plugin_path} holds {len(members)} plugins ({names}); point Doctor at one of them"
+                )
             staged = staging_root / members[0].name
             _stage_copy(members[0], staged)
-        stack.enter_context(patch.dict(os.environ, {
-            "HERMES_HOME": str(home),
-            "HERMES_BUNDLED_PLUGINS": str(bundled),
-            "HERMES_ENABLE_PROJECT_PLUGINS": "0",
-        }, clear=False))
+        stack.enter_context(
+            patch.dict(
+                os.environ,
+                {
+                    "HERMES_HOME": str(home),
+                    "HERMES_BUNDLED_PLUGINS": str(bundled),
+                    "HERMES_ENABLE_PROJECT_PLUGINS": "0",
+                },
+                clear=False,
+            )
+        )
         stack.enter_context(patch.object(socket, "create_connection", _deny_network))
         stack.enter_context(patch.object(socket.socket, "connect", _deny_network))
         stack.enter_context(patch.object(socket.socket, "connect_ex", _deny_network))
@@ -125,6 +146,7 @@ def _doctor_runtime(plugin_path: Path):
 
     from hermes_cli.plugins import PluginManager
     from tools.registry import registry
+
     entries_before = {entry.name: entry for entry in registry._snapshot_entries()}
     policy_before = dict(registry._plugin_override_policy)
     # list(sys.modules) is an atomic snapshot; the live dict races concurrent imports (#123926)
@@ -133,15 +155,23 @@ def _doctor_runtime(plugin_path: Path):
     try:
         manifests = manager._scan_directory(plugins_root, source="user")
         if not manifests:
-            raise _DoctorLoadError(f"Hermes discovery found no valid plugin manifest under {staging_root}")
+            raise _DoctorLoadError(
+                f"Hermes discovery found no valid plugin manifest under {staging_root}"
+            )
         if len(manifests) != 1:
             raise _DoctorLoadError(
-                f"Expected one plugin manifest, discovered {len(manifests)} under {staging_root}")
+                f"Expected one plugin manifest, discovered {len(manifests)} under {staging_root}"
+            )
         manifest = manifests[0]
         if manifest.kind == "model-provider":
             with _load_model_provider(staged, manifest) as registered:
-                yield SimpleNamespace(manifest=manifest, manager=manager, registered_tools=(),
-                                      registered_hooks=(), registered_providers=registered)
+                yield SimpleNamespace(
+                    manifest=manifest,
+                    manager=manager,
+                    registered_tools=(),
+                    registered_hooks=(),
+                    registered_providers=registered,
+                )
             return
         manager._load_plugin(manifest)
         loaded = manager._plugins.get(manifest.key or manifest.name)
@@ -150,10 +180,16 @@ def _doctor_runtime(plugin_path: Path):
         if loaded.error:
             raise _DoctorLoadError(f"Plugin registration failed: {loaded.error}")
         if not loaded.enabled:
-            raise _DoctorLoadError("Plugin registration did not enable the runtime record")
+            raise _DoctorLoadError(
+                "Plugin registration did not enable the runtime record"
+            )
         yield SimpleNamespace(
-            manifest=manifest, manager=manager, registered_tools=tuple(sorted(loaded.tools_registered)),
-            registered_hooks=tuple(loaded.hooks_registered), registered_providers=())
+            manifest=manifest,
+            manager=manager,
+            registered_tools=tuple(sorted(loaded.tools_registered)),
+            registered_hooks=tuple(loaded.hooks_registered),
+            registered_providers=(),
+        )
     finally:
         # Dispose the plugin's own registrations FIRST, while the temporary
         # HERMES_HOME still exists. This runs the host-owned ctx.on_unload(...)
@@ -209,14 +245,22 @@ def _load_model_provider(plugin_dir: Path, manifest):
     before_aliases = dict(providers._ALIASES)
     try:
         providers._import_plugin_dir(plugin_dir, "user")
-        registered = tuple(sorted(
-            name for name, profile in providers._REGISTRY.items() if before.get(name) is not profile))
+        registered = tuple(
+            sorted(
+                name
+                for name, profile in providers._REGISTRY.items()
+                if before.get(name) is not profile
+            )
+        )
         if not registered:
             raise _DoctorLoadError(
-                "model-provider plugin registered no ProviderProfile at import (see the warning above)")
+                "model-provider plugin registered no ProviderProfile at import (see the warning above)"
+            )
         yield registered
     finally:
-        for name in [n for n, p in providers._REGISTRY.items() if before.get(n) is not p]:
+        for name in [
+            n for n, p in providers._REGISTRY.items() if before.get(n) is not p
+        ]:
             providers._REGISTRY.pop(name)
             providers._SOURCES.pop(name, None)
         providers._REGISTRY.update(before)
@@ -258,14 +302,24 @@ class DoctorReport:
         if self.manifest is not None:
             lines.append(
                 f"  manifest: {self.manifest.name} "
-                f"{self.manifest.version or '(no version)'} ({self.manifest.kind})")
+                f"{self.manifest.version or '(no version)'} ({self.manifest.kind})"
+            )
         for finding in self.findings:
-            lines.append(f"  {'ERROR' if finding.level == 'error' else 'WARN'}: {finding.message}")
+            lines.append(
+                f"  {'ERROR' if finding.level == 'error' else 'WARN'}: {finding.message}"
+            )
         if self.ok:
-            lines.append("  OK: runtime discovery, manifest parsing, import, and registration passed")
+            lines.append(
+                "  OK: runtime discovery, manifest parsing, import, and registration passed"
+            )
         lines.append(
             f"  registrations: {len(self.registered_tools)} tool(s), {len(self.registered_hooks)} hook(s)"
-            + (f", provider(s): {', '.join(self.registered_providers)}" if self.registered_providers else ""))
+            + (
+                f", provider(s): {', '.join(self.registered_providers)}"
+                if self.registered_providers
+                else ""
+            )
+        )
         return "\n".join(lines)
 
 
@@ -273,7 +327,9 @@ _MANIFEST_NAMES = ("plugin.yaml", "plugin.yml", "plugin.json")
 
 
 def _has_manifest(path: Path) -> bool:
-    return any((path / name).exists() or (path / name).is_symlink() for name in _MANIFEST_NAMES)
+    return any(
+        (path / name).exists() or (path / name).is_symlink() for name in _MANIFEST_NAMES
+    )
 
 
 # Dirs the staging copy drops, so a category may hold them beside its plugins.
@@ -286,7 +342,8 @@ def _candidate_dirs(path: Path) -> list[Path]:
 
     try:
         return sorted(
-            child for child in path.iterdir()
+            child
+            for child in path.iterdir()
             if child.is_dir()
             and child.name not in _STAGING_SKIPPED_DIRS
             and not is_skipped_plugin_dir(child.name)
@@ -302,7 +359,9 @@ def _category_plugins(path: Path) -> list[Path]:
     a manifest. A plugin checkout next to other directories (``$HOME`` beside ``.hermes``, a repo
     root beside ``tests/``) is not a category."""
     children = _candidate_dirs(path)
-    return children if children and all(_has_manifest(child) for child in children) else []
+    return (
+        children if children and all(_has_manifest(child) for child in children) else []
+    )
 
 
 def _holds_plugin(path: Path) -> bool:
@@ -334,8 +393,13 @@ def resolve_plugin_path(target: str | os.PathLike[str] | None = None) -> Path:
         candidates.append(get_hermes_home() / "plugins" / raw)
         try:
             from hermes_cli.plugins import get_bundled_plugins_dir
+
             bundled = get_bundled_plugins_dir()
-            candidates += [bundled / raw, bundled / "platforms" / raw, bundled / "model-providers" / raw]
+            candidates += [
+                bundled / raw,
+                bundled / "platforms" / raw,
+                bundled / "model-providers" / raw,
+            ]
         except Exception:
             pass
         candidates.append(Path.cwd() / ".hermes" / "plugins" / raw)
@@ -343,7 +407,11 @@ def resolve_plugin_path(target: str | os.PathLike[str] | None = None) -> Path:
         if _holds_plugin(candidate):
             return candidate.resolve()
     if direct_is_dir:
-        nested = [os.path.join(raw, c.name) for c in _candidate_dirs(direct) if _has_manifest(c)]
+        nested = [
+            os.path.join(raw, c.name)
+            for c in _candidate_dirs(direct)
+            if _has_manifest(c)
+        ]
         if nested:
             hint = f"Point Doctor at a plugin directory inside it: {', '.join(nested)}."
         else:
@@ -351,8 +419,11 @@ def resolve_plugin_path(target: str | os.PathLike[str] | None = None) -> Path:
         raise FileNotFoundError(
             f"{direct.resolve()} holds no plugin manifest "
             f"({', '.join(_MANIFEST_NAMES)}), and {raw!r} is not an installed "
-            f"plugin id. {hint}")
-    raise FileNotFoundError(f"Plugin {raw!r} was not found as a path or installed plugin id")
+            f"plugin id. {hint}"
+        )
+    raise FileNotFoundError(
+        f"Plugin {raw!r} was not found as a path or installed plugin id"
+    )
 
 
 def _accepts_var_kwargs(callback: Any) -> bool:
@@ -360,7 +431,9 @@ def _accepts_var_kwargs(callback: Any) -> bool:
         parameters = inspect.signature(callback).parameters.values()
     except (TypeError, ValueError):
         return False
-    return any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters)
+    return any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters
+    )
 
 
 def _check_manifest_v2(report: DoctorReport, manifest: Any) -> None:
@@ -370,15 +443,19 @@ def _check_manifest_v2(report: DoctorReport, manifest: Any) -> None:
     from hermes_cli.plugins import SUPPORTED_MANIFEST_VERSION
     from hermes_cli.plugins_loader import unsatisfied_python_requirements
     from pm.plugin_declarations import read_python_declaration
+
     mv = getattr(manifest, "manifest_version", 1)
     if mv > SUPPORTED_MANIFEST_VERSION:
         report.warning(
             f"manifest_version {mv} is newer than this Hermes supports "
-            f"({SUPPORTED_MANIFEST_VERSION}); unknown fields are ignored")
+            f"({SUPPORTED_MANIFEST_VERSION}); unknown fields are ignored"
+        )
 
     api_version = getattr(manifest, "api_version", None)
     if api_version is not None and api_version < 1:
-        report.warning(f"api_version {api_version} is not a valid API generation (>= 1)")
+        report.warning(
+            f"api_version {api_version} is not a valid API generation (>= 1)"
+        )
 
     for dep in getattr(manifest, "requires_plugins", []) or []:
         dep_id = dep.get("id") if isinstance(dep, dict) else None
@@ -389,14 +466,16 @@ def _check_manifest_v2(report: DoctorReport, manifest: Any) -> None:
         if vr:
             report.warning(
                 f"requires plugin {dep_id!r} ({vr}) — version ranges are "
-                "advisory; a missing dependency logs a warning at load")
+                "advisory; a missing dependency logs a warning at load"
+            )
 
     pydeps = getattr(manifest, "python_dependencies", []) or []
     for req in pydeps:
         if not _re.search(r"<|==|~=", req):
             report.warning(
                 f"python_dependencies entry {req!r} has no upper bound — "
-                "pin an upper bound (e.g. 'pkg>=1.0,<2') per the dependency policy")
+                "pin an upper bound (e.g. 'pkg>=1.0,<2') per the dependency policy"
+            )
     try:
         declaration = read_python_declaration(Path(manifest.path))
     except tomllib.TOMLDecodeError as exc:
@@ -406,17 +485,22 @@ def _check_manifest_v2(report: DoctorReport, manifest: Any) -> None:
     else:
         if missing := unsatisfied_python_requirements(declaration.install_requirements):
             report.error(
-                "Unsatisfied Python requirements in this runtime: " + ", ".join(missing)
+                "Unsatisfied Python requirements in this runtime: "
+                + ", ".join(missing)
                 + " — install and enable the plugin with hermes plugins. "
-                "For an enabled plugin, run hermes pm repair, then restart Hermes.")
+                "For an enabled plugin, run hermes pm repair, then restart Hermes."
+            )
 
     schema = getattr(manifest, "config_schema", {}) or {}
     if schema:
         from hermes_cli.plugins import _CONFIG_SCHEMA_TYPES
+
         for skey, spec in schema.items():
             stype = spec.get("type") if isinstance(spec, dict) else None
             if stype is not None and str(stype).lower() not in _CONFIG_SCHEMA_TYPES:
-                report.warning(f"config_schema key {skey!r} declares unknown type {stype!r}")
+                report.warning(
+                    f"config_schema key {skey!r} declares unknown type {stype!r}"
+                )
 
 
 def _check_desktop_half_copy(report: DoctorReport, path: Path) -> None:
@@ -453,7 +537,8 @@ def _check_desktop_half_copy(report: DoctorReport, path: Path) -> None:
             f"Desktop runs a stale copy of {shown} ({marker_file.parent}); your edits are not "
             "loaded. Refresh it with Capabilities → Plugins → Rescan in the Desktop app (or restart it). "
             "To develop in place, symlink the checkout into plugins/ instead: the Desktop then re-syncs "
-            "the copy on every save.")
+            "the copy on every save."
+        )
         return
 
 
@@ -499,7 +584,8 @@ def doctor_plugin(target: str | os.PathLike[str] | None = None) -> DoctorReport:
                         callback_name = getattr(callback, "__name__", repr(callback))
                         report.error(
                             f"hook callback {callback_name!r} for {hook_name!r} "
-                            "must accept **kwargs for forward compatibility")
+                            "must accept **kwargs for forward compatibility"
+                        )
 
             for kind, declared, registered in (
                 ("hook", declared_hooks, host.registered_hooks),
@@ -508,9 +594,13 @@ def doctor_plugin(target: str | os.PathLike[str] | None = None) -> DoctorReport:
                 declared_names = {name for name in declared if isinstance(name, str)}
                 registered_names = set(registered)
                 for name in sorted(declared_names - registered_names):
-                    report.warning(f"manifest declares {kind} {name!r} but registration did not add it")
+                    report.warning(
+                        f"manifest declares {kind} {name!r} but registration did not add it"
+                    )
                 for name in sorted(registered_names - declared_names):
-                    report.warning(f"registration adds {kind} {name!r} not listed in provides_{kind}s")
+                    report.warning(
+                        f"registration adds {kind} {name!r} not listed in provides_{kind}s"
+                    )
 
             _check_manifest_v2(report, host.manifest)
     except _DoctorLoadError as exc:
