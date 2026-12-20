@@ -165,3 +165,30 @@ def test_cli_main_accepts_the_title_kwarg():
 
     assert "title" in inspect.signature(cli_mod.main).parameters
     assert "title" in inspect.signature(cli_mod.HermesCLI.__init__).parameters
+
+
+def test_build_cli_from_args_forwards_title(monkeypatch):
+    """C37 defect guard: _build_cli_from_args must accept and forward the creation title."""
+    import cli as cli_mod
+    import agent.skill_commands as skill_commands
+
+    captured = {}
+
+    class FakeCLI:
+        ignore_rules = False
+        _session_db = None
+
+        def __init__(self, **kw):
+            captured.update(kw)
+
+    monkeypatch.setattr(cli_mod, "HermesCLI", FakeCLI)
+    monkeypatch.setattr(cli_mod, "_parse_skills_argument", lambda s: None)
+    monkeypatch.setattr(skill_commands, "resolve_auto_load_skills", lambda cfg: [])
+    cli_mod._build_cli_from_args(None, None, None, None, None, None, None, None, None, False, None, False,
+                                 False, False, None, title="mission demo — executor cycle 3")
+    assert captured["title"] == "mission demo — executor cycle 3"
+
+    captured.clear()
+    cli_mod._build_cli_from_args(None, None, None, None, None, None, None, None, None, False, None, False,
+                                 False, False, None)
+    assert captured["title"] is None
