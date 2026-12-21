@@ -172,3 +172,26 @@ def test_cli_handler_delegates_and_degrades(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "not available in this build" in out
 
+
+
+def test_shared_executor_surface(monkeypatch):
+    from hermes_cli.slash_exec import CommandContext, run_execute
+    from hermes_cli.commands import resolve_command
+
+    cmd = resolve_command("mission")
+    assert cmd is not None and cmd.execute == "mission"
+    monkeypatch.setattr(chat_command, "run_slash", lambda rest, **kw: f"EXEC:{rest}")
+    reply = run_execute(cmd, CommandContext(surface="gateway", args="status"))
+    assert reply is not None and reply.text == "EXEC:status"
+
+    monkeypatch.setitem(sys.modules, "hermes_cli.mission.chat_command", None)
+    reply = run_execute(cmd, CommandContext(surface="gateway", args="status"))
+    assert reply is not None and "not available in this build" in reply.text
+
+
+def test_gateway_surface_runs_mission():
+    from gateway.session_commands import command_verdict
+    from gateway.slash_commands import GatewaySlashCommandsMixin
+
+    assert command_verdict("mission") == "control"
+    assert callable(getattr(GatewaySlashCommandsMixin, "_handle_mission_command", None))
