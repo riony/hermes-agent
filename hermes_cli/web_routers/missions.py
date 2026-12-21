@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from hermes_cli import mission_registry as registry
+from hermes_cli.web_routers._common import config_scoped_to_thread
 
 router = APIRouter()
 
@@ -26,6 +27,14 @@ class InboxBody(BaseModel):
 class EscalationBody(BaseModel):
     decision: str
     text: Optional[str] = None
+
+
+class ResumeBody(BaseModel):
+    token: str
+
+
+class StartBody(BaseModel):
+    spine: Optional[str] = None
 
 
 @router.get("/api/missions")
@@ -107,3 +116,87 @@ async def post_mission_escalation(mission_id: str, body: EscalationBody):
         return {"ok": True, **result}
 
     return await asyncio.to_thread(_run)
+
+
+@router.post("/api/missions/{mission_id}/pause")
+async def post_mission_pause(mission_id: str, profile: Optional[str] = None):
+    """Set PAUSE (fresh token) — a running cycle finishes, then the supervisor parks."""
+
+    def _run():
+        try:
+            result = registry.pause_mission_by_id(mission_id)
+        except registry.MissionNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, **result}
+
+    return await config_scoped_to_thread(profile, _run)
+
+
+@router.post("/api/missions/{mission_id}/resume")
+async def post_mission_resume(mission_id: str, body: ResumeBody, profile: Optional[str] = None):
+    """Token-checked release of PAUSE: the token observed on the detail GET must be presented."""
+
+    def _run():
+        try:
+            result = registry.resume_mission_by_id(mission_id, body.token)
+        except registry.MissionNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, **result}
+
+    return await config_scoped_to_thread(profile, _run)
+
+
+@router.post("/api/missions/{mission_id}/sleep")
+async def post_mission_sleep(mission_id: str, profile: Optional[str] = None):
+    """Set SLEEP — the supervisor exits cleanly at the next cycle boundary."""
+
+    def _run():
+        try:
+            result = registry.sleep_mission_by_id(mission_id)
+        except registry.MissionNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, **result}
+
+    return await config_scoped_to_thread(profile, _run)
+
+
+@router.post("/api/missions/{mission_id}/wake")
+async def post_mission_wake(mission_id: str, profile: Optional[str] = None):
+    """Clear SLEEP and restart the recorded spine."""
+
+    def _run():
+        try:
+            result = registry.wake_mission_by_id(mission_id)
+        except registry.MissionNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except registry.MissionControlUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, **result}
+
+    return await config_scoped_to_thread(profile, _run)
+
+
+@router.post("/api/missions/{mission_id}/start")
+async def post_mission_start(mission_id: str, body: StartBody, profile: Optional[str] = None):
+    """Start a stopped mission: refuses an unfilled goal or a live spine."""
+
+    def _run():
+        try:
+            result = registry.start_mission_by_id(mission_id, body.spine)
+        except registry.MissionNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except registry.MissionControlUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, **result}
+
+    return await config_scoped_to_thread(profile, _run)

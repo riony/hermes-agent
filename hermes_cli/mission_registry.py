@@ -21,6 +21,8 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import subprocess
+import uuid
 import re
 from datetime import datetime
 from pathlib import Path
@@ -426,6 +428,7 @@ def mission_detail(mission_id: str, root: Path | str | None = None, now: datetim
         "supervisor_log_tail": _supervisor_log_tail(mission_dir),
         "inbox": _inbox_entries(mission_dir),
         "escalation": _escalation(mission_dir),
+        "pause_token": _flag_token(mission_dir, "PAUSE") if (mission_dir / "run" / "PAUSE").exists() else None,
         "sessions": {
             "executor": state.get("executor_session"),
             "evaluator": list(state.get("evaluator_sessions") or []) if isinstance(state.get("evaluator_sessions"), list) else [],
@@ -668,3 +671,200 @@ def resolve_escalation_by_id(
 ) -> dict:
     mission_dir, _kind = find_mission_dir(mission_id, root)
     return resolve_escalation(mission_dir, decision, text)
+
+
+# --- operator controls (pause / resume / sleep / wake / start) ---------------
+
+GOAL_PLACEHOLDER_MARKERS = (
+    "<hard rules the executor must never break>",
+    "<each objectively checkable>",
+    "<usually: all acceptance criteria pass>",
+)
+
+
+class MissionControlUnavailable(RuntimeError):
+    """Raised when a control needs the mission runtime (hermes_cli.mission) this build lacks."""
+
+
+def goal_is_unfilled(mission_dir: Path) -> bool:
+    """True when goal.md is missing or still carries an init placeholder (store.goal_is_unfilled)."""
+    text = _read_text(mission_dir / "goal.md")
+    if text is None:
+        return True
+    return any(marker in text for marker in GOAL_PLACEHOLDER_MARKERS)
+
+
+def _set_flag_locked(mission_dir: Path, name: str, token: str = "") -> None:
+    """Write a flag file under the state lock (same locking as MissionStore.set_flag_locked)."""
+    run = mission_dir / "run"
+    run.mkdir(parents=True, exist_ok=True)
+    with _state_lock(run):
+        (run / name).write_text(token, encoding="utf-8")
+
+
+def _spine_record(mission_dir: Path) -> dict | None:
+    text = _read_text(mission_dir / "run" / "spine.json")
+    if not text:
+        return None
+    try:
+        record = json.loads(text)
+    except ValueError:
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _pidfile_entry(mission_dir: Path) -> dict | None:
+    text = _read_text(mission_dir / "run" / "pid")
+    if not text:
+        return None
+    try:
+        entry = json.loads(text)
+    except ValueError:
+        return None
+    return entry if isinstance(entry, dict) else None
+
+
+def _pid_alive(pid: Any) -> bool:
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def spine_is_live(mission_dir: Path) -> bool:
+    """Best-effort liveness for the recorded spine (daemon pid / tmux session / systemd unit)."""
+    record = _spine_record(mission_dir) or {}
+    spine = record.get("spine")
+    if spine == "daemon":
+        entry = _pidfile_entry(mission_dir) or {}
+        return _pid_alive(entry.get("pid"))
+    handle = str(record.get("handle") or "")
+    if not handle:
+        return False
+    try:
+        if spine == "tmux":
+            proc = subprocess.run(["tmux", "has-session", "-t", handle], capture_output=True, check=False)
+            return proc.returncode == 0
+        if spine == "systemd":
+            proc = subprocess.run(
+                ["systemctl", "--user", "is-active", handle], capture_output=True, text=True, check=False
+            )
+            return proc.stdout.strip() == "active"
+    except OSError:
+        return False
+    return False
+
+
+def _mission_runtime():
+    try:
+        from hermes_cli.mission import spines
+        from hermes_cli.mission.store import MissionStore
+    except ImportError as exc:
+        raise MissionControlUnavailable(
+            "missions are not available in this build (hermes mission CLI missing)"
+        ) from exc
+    return MissionStore, spines
+
+
+def pause_mission(mission_dir: Path) -> dict:
+    """Set the PAUSE flag with a fresh locked identity token (same as `hermes mission pause`)."""
+    token = uuid.uuid4().hex
+    _set_flag_locked(mission_dir, "PAUSE", token)
+    return {"paused": True, "token": token}
+
+
+def resume_mission(mission_dir: Path, token: str | None) -> dict:
+    """Token-checked release of PAUSE (same rule as `hermes mission resume`).
+
+    The caller must present the token currently carried by run/PAUSE; a missing
+    or mismatched token is refused (ValueError) and nothing is written.
+    """
+    observed = _flag_token(mission_dir, "PAUSE")
+    if observed is None:
+        raise ValueError("mission is not paused")
+    presented = (token or "").strip()
+    if not presented or presented != observed:
+        raise ValueError("resume token does not match the current PAUSE flag")
+    updates: dict[str, Any] = {"last_stop": "acknowledged", "pending_eval": "INBOX"}
+    state = _load_state_raw(mission_dir)
+    in_flight = state.get("in_flight")
+    if isinstance(in_flight, dict) and in_flight.get("token"):
+        updates["ack_in_flight"] = in_flight["token"]
+    _apply_operator_transition(mission_dir, updates)
+    released = _clear_flag_if(mission_dir, "PAUSE", observed)
+    return {"resumed": released, "paused": (mission_dir / "run" / "PAUSE").exists()}
+
+
+def sleep_mission(mission_dir: Path) -> dict:
+    """Set the SLEEP flag (same as `hermes mission sleep`): the supervisor exits at the next boundary."""
+    _set_flag_locked(mission_dir, "SLEEP", "")
+    return {"sleeping": True}
+
+
+def wake_mission(mission_dir: Path) -> dict:
+    """Clear SLEEP and restart the recorded spine (same as `hermes mission wake`)."""
+    MissionStore, spines = _mission_runtime()
+    store = MissionStore(mission_dir)
+    store.clear_flag("SLEEP")
+    record = spines.spine_record(store)
+    if record and record.get("spine") == "systemd":
+        handle = spines.start_systemd(store, record.get("extra", []))
+        return {"woke": True, "spine": "systemd", "handle": handle}
+    if record and record.get("spine") == "tmux":
+        name = spines.start_tmux(store, record.get("extra", []))
+        return {"woke": True, "spine": "tmux", "handle": name}
+    if record and record.get("spine") == "daemon":
+        pid = spines.start_daemon(store, record.get("extra", []))
+        return {"woke": True, "spine": "daemon", "pid": pid}
+    return {"woke": False, "sleep_cleared": True, "detail": "no recorded spine to restart"}
+
+
+def start_mission(mission_dir: Path, spine: str | None = None) -> dict:
+    """Start a stopped mission (same refusal rules as `hermes mission start`)."""
+    if goal_is_unfilled(mission_dir):
+        raise ValueError("goal.md is unfilled: complete the goal before starting")
+    if spine_is_live(mission_dir):
+        raise ValueError("a spine is already live for this mission")
+    MissionStore, spines = _mission_runtime()
+    store = MissionStore(mission_dir)
+    state = store.load_state()
+    chosen = (spine or (state.get("spine") if isinstance(state, dict) else None) or "daemon")
+    store.clear_flag("SLEEP")
+    if chosen == "systemd":
+        handle = spines.start_systemd(store, [])
+        return {"started": True, "spine": "systemd", "handle": handle}
+    if chosen == "tmux":
+        name = spines.start_tmux(store, [])
+        return {"started": True, "spine": "tmux", "handle": name}
+    pid = spines.start_daemon(store, [])
+    return {"started": True, "spine": "daemon", "pid": pid}
+
+
+def pause_mission_by_id(mission_id: str, root: Path | str | None = None) -> dict:
+    mission_dir, _kind = find_mission_dir(mission_id, root)
+    return pause_mission(mission_dir)
+
+
+def resume_mission_by_id(mission_id: str, token: str | None, root: Path | str | None = None) -> dict:
+    mission_dir, _kind = find_mission_dir(mission_id, root)
+    return resume_mission(mission_dir, token)
+
+
+def sleep_mission_by_id(mission_id: str, root: Path | str | None = None) -> dict:
+    mission_dir, _kind = find_mission_dir(mission_id, root)
+    return sleep_mission(mission_dir)
+
+
+def wake_mission_by_id(mission_id: str, root: Path | str | None = None) -> dict:
+    mission_dir, _kind = find_mission_dir(mission_id, root)
+    return wake_mission(mission_dir)
+
+
+def start_mission_by_id(mission_id: str, spine: str | None = None, root: Path | str | None = None) -> dict:
+    mission_dir, _kind = find_mission_dir(mission_id, root)
+    return start_mission(mission_dir, spine)
