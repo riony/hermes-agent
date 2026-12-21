@@ -19,8 +19,13 @@ vi.mock('@/api/missions', () => ({
   getMissionSessions: vi.fn(),
   getMissionTranscript: vi.fn(),
   listMissions: vi.fn(),
+  pauseMission: vi.fn(),
   postMissionEscalation: vi.fn(),
-  postMissionInbox: vi.fn()
+  postMissionInbox: vi.fn(),
+  resumeMission: vi.fn(),
+  sleepMission: vi.fn(),
+  startMission: vi.fn(),
+  wakeMission: vi.fn()
 }))
 
 const MISSION_ID = '2026-12-19_0309_missions-view'

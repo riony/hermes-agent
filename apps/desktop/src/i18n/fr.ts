@@ -38,6 +38,18 @@ import { portalComposerCopy } from './portal-composer-copy'
 import { simplifiedAgentsCopy } from './simplified-agents'
 
 export const frOverrides = {
+  missions: {
+    controls: {
+      start: 'Démarrer',
+      pause: 'Mettre en pause',
+      resume: 'Reprendre',
+      sleep: 'Mettre en veille',
+      wake: 'Réveiller',
+      resumeToken: 'Jeton de pause',
+      confirmResume: 'Confirmer la reprise',
+      cancel: 'Annuler'
+    }
+  },
   catalog: {
     searchCategories: 'Rechercher des catégories',
     noCategoryMatches: (query: string) => `Aucune catégorie ne correspond à « ${query} ».`,

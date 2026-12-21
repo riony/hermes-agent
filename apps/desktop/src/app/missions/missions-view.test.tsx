@@ -12,8 +12,13 @@ vi.mock('@/api/missions', () => ({
   getMissionSessions: vi.fn(),
   getMissionTranscript: vi.fn(),
   listMissions: vi.fn(),
+  pauseMission: vi.fn(),
   postMissionEscalation: vi.fn(),
-  postMissionInbox: vi.fn()
+  postMissionInbox: vi.fn(),
+  resumeMission: vi.fn(),
+  sleepMission: vi.fn(),
+  startMission: vi.fn(),
+  wakeMission: vi.fn()
 }))
 
 function makeRow(over: Partial<MissionRow> = {}): MissionRow {

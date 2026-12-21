@@ -1,4 +1,4 @@
-import type {
+import type { MissionControlResponse, 
   MissionDetail,
   MissionEscalationResponse,
   MissionInboxResponse,
@@ -60,6 +60,53 @@ export function postMissionEscalation(
     path: `/api/missions/${encodeURIComponent(id)}/escalation`,
     method: 'POST',
     body: { decision, text: text ?? null },
+    timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
+  })
+}
+
+export function pauseMission(id: string): Promise<MissionControlResponse> {
+  return hermesApi<MissionControlResponse>({
+    path: `/api/missions/${encodeURIComponent(id)}/pause`,
+    method: 'POST',
+    ...profileScoped(),
+    timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
+  })
+}
+
+export function resumeMission(id: string, token: string): Promise<MissionControlResponse> {
+  return hermesApi<MissionControlResponse>({
+    path: `/api/missions/${encodeURIComponent(id)}/resume`,
+    method: 'POST',
+    body: { token },
+    ...profileScoped(),
+    timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
+  })
+}
+
+export function sleepMission(id: string): Promise<MissionControlResponse> {
+  return hermesApi<MissionControlResponse>({
+    path: `/api/missions/${encodeURIComponent(id)}/sleep`,
+    method: 'POST',
+    ...profileScoped(),
+    timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
+  })
+}
+
+export function wakeMission(id: string): Promise<MissionControlResponse> {
+  return hermesApi<MissionControlResponse>({
+    path: `/api/missions/${encodeURIComponent(id)}/wake`,
+    method: 'POST',
+    ...profileScoped(),
+    timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
+  })
+}
+
+export function startMission(id: string): Promise<MissionControlResponse> {
+  return hermesApi<MissionControlResponse>({
+    path: `/api/missions/${encodeURIComponent(id)}/start`,
+    method: 'POST',
+    body: {},
+    ...profileScoped(),
     timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
   })
 }

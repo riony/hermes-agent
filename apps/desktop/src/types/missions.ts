@@ -72,6 +72,7 @@ export interface MissionDetail extends MissionRow {
   inbox: MissionInboxEntry[]
   escalation: { present: boolean; text: string | null }
   sessions: { executor: string | null; evaluator: string[] }
+  pause_token?: string | null
 }
 
 /** One mission-scoped session row (GET /api/missions/{id}/sessions). */
@@ -121,4 +122,17 @@ export interface MissionEscalationResponse {
   entry: MissionInboxEntry
   pause_released: boolean
   paused: boolean
+}
+
+export interface MissionControlResponse {
+  ok: boolean
+  paused?: boolean
+  token?: string
+  resumed?: boolean
+  sleeping?: boolean
+  woke?: boolean
+  started?: boolean
+  spine?: string
+  handle?: string
+  pid?: number
 }

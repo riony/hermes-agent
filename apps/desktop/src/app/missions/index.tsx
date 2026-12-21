@@ -5,8 +5,13 @@ import {
   getMissionSessions,
   getMissionTranscript,
   listMissions,
+  pauseMission,
   postMissionEscalation,
-  postMissionInbox
+  postMissionInbox,
+  resumeMission,
+  sleepMission,
+  startMission,
+  wakeMission
 } from '@/api/missions'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
@@ -376,6 +381,143 @@ function SessionsPanel({ missionId, refreshKey }: { missionId: string; refreshKe
   )
 }
 
+
+/** C29 state matrix: which controls are available for a mission state. */
+export function controlAvailability(state: string): {
+  start: boolean
+  pause: boolean
+  resume: boolean
+  sleep: boolean
+  wake: boolean
+} {
+  switch (state) {
+    case 'running':
+    case 'evaluating':
+      return { start: false, pause: true, resume: false, sleep: true, wake: false }
+    case 'paused':
+      return { start: false, pause: false, resume: true, sleep: true, wake: false }
+    case 'escalated':
+      return { start: false, pause: false, resume: false, sleep: true, wake: false }
+    case 'sleeping':
+      return { start: true, pause: false, resume: false, sleep: false, wake: true }
+    case 'idle':
+      return { start: true, pause: false, resume: false, sleep: true, wake: false }
+    default:
+      return { start: false, pause: false, resume: false, sleep: false, wake: false }
+  }
+}
+
+function MissionControls({ detail, onChanged }: { detail: MissionDetail; onChanged: () => void }) {
+  const { t } = useI18n()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [token, setToken] = useState('')
+  const available = controlAvailability(detail.state)
+
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      onChanged()
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="mission-controls">
+      <button
+        type="button"
+        data-testid="mission-control-start"
+        disabled={busy || !available.start}
+        onClick={() => void run(() => startMission(detail.id))}
+      >
+        {t.missions.controls.start}
+      </button>
+      <button
+        type="button"
+        data-testid="mission-control-pause"
+        disabled={busy || !available.pause}
+        onClick={() => void run(() => pauseMission(detail.id))}
+      >
+        {t.missions.controls.pause}
+      </button>
+      <button
+        type="button"
+        data-testid="mission-control-sleep"
+        disabled={busy || !available.sleep}
+        onClick={() => void run(() => sleepMission(detail.id))}
+      >
+        {t.missions.controls.sleep}
+      </button>
+      <button
+        type="button"
+        data-testid="mission-control-wake"
+        disabled={busy || !available.wake}
+        onClick={() => void run(() => wakeMission(detail.id))}
+      >
+        {t.missions.controls.wake}
+      </button>
+      {available.resume && !confirming && (
+        <button
+          type="button"
+          data-testid="mission-control-resume"
+          disabled={busy}
+          onClick={() => {
+            setToken(detail.pause_token ?? '')
+            setConfirming(true)
+          }}
+        >
+          {t.missions.controls.resume}
+        </button>
+      )}
+      {available.resume && confirming && (
+        <span className="flex items-center gap-2" data-testid="mission-resume-confirm">
+          <label className="text-xs">
+            {t.missions.controls.resumeToken}{' '}
+            <input
+              data-testid="mission-resume-token"
+              className="rounded border px-1 font-mono text-xs"
+              value={token}
+              onChange={event => setToken(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="mission-resume-confirm-button"
+            disabled={busy || !token.trim()}
+            onClick={() =>
+              void run(async () => {
+                await resumeMission(detail.id, token.trim())
+                setConfirming(false)
+              })
+            }
+          >
+            {t.missions.controls.confirmResume}
+          </button>
+          <button
+            type="button"
+            data-testid="mission-resume-cancel"
+            disabled={busy}
+            onClick={() => setConfirming(false)}
+          >
+            {t.missions.controls.cancel}
+          </button>
+        </span>
+      )}
+      {error && (
+        <span className="text-xs text-destructive" data-testid="mission-controls-error">
+          {error}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function MissionDetailPanel({
   detail,
   refreshKey,
@@ -399,6 +541,7 @@ function MissionDetailPanel({
           <span>profile {detail.profile ?? '-'}</span>
           <span>evaluator {detail.evaluator_profile ?? '-'}</span>
         </div>
+        <MissionControls detail={detail} onChanged={onRefresh} />
       </header>
 
       {detail.escalation.present && <EscalationPanel detail={detail} onResolved={onRefresh} />}
