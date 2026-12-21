@@ -727,13 +727,9 @@ def _pidfile_entry(mission_dir: Path) -> dict | None:
 def _pid_alive(pid: Any) -> bool:
     if not isinstance(pid, int) or pid <= 0:
         return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    import psutil
+
+    return bool(psutil.pid_exists(pid))
 
 
 def spine_is_live(mission_dir: Path) -> bool:
@@ -748,11 +744,13 @@ def spine_is_live(mission_dir: Path) -> bool:
         return False
     try:
         if spine == "tmux":
-            proc = subprocess.run(["tmux", "has-session", "-t", handle], capture_output=True, check=False)
+            proc = subprocess.run(
+                ["tmux", "has-session", "-t", handle], capture_output=True, check=False, timeout=10
+            )
             return proc.returncode == 0
         if spine == "systemd":
             proc = subprocess.run(
-                ["systemctl", "--user", "is-active", handle], capture_output=True, text=True, check=False
+                ["systemctl", "--user", "is-active", handle], capture_output=True, text=True, check=False, timeout=10
             )
             return proc.stdout.strip() == "active"
     except OSError:
