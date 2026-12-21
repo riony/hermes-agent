@@ -31,6 +31,7 @@ export function getMission(id: string): Promise<MissionDetail> {
 export function getMissionSessions(id: string): Promise<MissionSessionsResponse> {
   return hermesApi<MissionSessionsResponse>({
     path: `/api/missions/${encodeURIComponent(id)}/sessions`,
+    ...profileScoped(),
     timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
   })
 }
@@ -38,6 +39,7 @@ export function getMissionSessions(id: string): Promise<MissionSessionsResponse>
 export function getMissionTranscript(id: string, sessionId: string): Promise<MissionTranscriptResponse> {
   return hermesApi<MissionTranscriptResponse>({
     path: `/api/missions/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sessionId)}/messages`,
+    ...profileScoped(),
     timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
   })
 }
@@ -47,6 +49,7 @@ export function postMissionInbox(id: string, text: string): Promise<MissionInbox
     path: `/api/missions/${encodeURIComponent(id)}/inbox`,
     method: 'POST',
     body: { text },
+    ...profileScoped(),
     timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
   })
 }
@@ -60,6 +63,7 @@ export function postMissionEscalation(
     path: `/api/missions/${encodeURIComponent(id)}/escalation`,
     method: 'POST',
     body: { decision, text: text ?? null },
+    ...profileScoped(),
     timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
   })
 }
