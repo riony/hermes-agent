@@ -64,7 +64,7 @@ def _mission_config() -> dict:
         from hermes_cli.config import load_config
 
         cfg = load_config()
-    except Exception:
+    except Exception:  # health: allow BLE001 -- config loading is best-effort: a broken config must never block /mission; defaults apply
         return {}
     section = cfg.get("mission") if isinstance(cfg, dict) else None
     return section if isinstance(section, dict) else {}
@@ -99,14 +99,15 @@ def _desktop_base() -> str:
 
 
 def _active_profile() -> str:
+    name = None
     try:
         from hermes_cli.profiles import get_active_profile_name
 
         name = get_active_profile_name()
-        if name:
-            return str(name)
-    except Exception:
-        pass
+    except Exception:  # health: allow BLE001 -- profile resolution is best-effort: any failure falls back to the env/default below
+        name = None
+    if name:
+        return str(name)
     import os
 
     return os.environ.get("HERMES_PROFILE", "default")
@@ -152,7 +153,7 @@ def _goal_markdown(title: str, goal_text: str) -> str:
 def _seed_inbox(store: MissionStore, rules: list[str]) -> None:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     header = "# INBOX (human -> mission; executor acknowledges every entry)\n"
-    body = store.inbox.read_text(encoding="utf-8") if store.inbox.exists() else header
+    body = store.inbox.read_text(encoding="utf-8-sig") if store.inbox.exists() else header
     body = body.rstrip("\n") + "\n"
     lines = [f"- [{stamp}] human: {rule}" for rule in rules]
     store.inbox.write_text(body + "\n".join(lines) + "\n", encoding="utf-8")
@@ -252,7 +253,7 @@ def _start_spine(store: MissionStore, spine: str, extra: list[str]) -> str:
                 return f"daemon pid {pid} (detached)"
             name = spines.start_tmux(store, extra)
             return f"tmux session {name} (attach: tmux attach -t {name})"
-        except Exception as exc:
+        except Exception as exc:  # health: allow BLE001 -- try the next spine; every failure is reported at the end
             errors.append(f"{candidate}: {exc}")
     raise MissionCommandError(
         "could not start any supervisor spine — " + "; ".join(errors)
