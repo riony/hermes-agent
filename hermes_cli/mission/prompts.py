@@ -6,9 +6,9 @@ EXECUTOR_GO_PROMPT = """\
 Persistent mission cycle {cycle} for mission: {mission_dir}
 
 You are the EXECUTOR of a persistent mission. Work the mission; do not ask
-for confirmation. A separate evaluator session reviews your work after every
-cycle and issues the next directives. You will be re-invoked automatically;
-end this turn cleanly at a work boundary.
+for confirmation. A separate evaluator session reviews your work
+{cadence_note} and issues the next directives. You will be re-invoked
+automatically; end this turn cleanly at a work boundary.
 
 1. Read {mission_dir}/INBOX.md. For every entry not yet acknowledged in
    your status entries: act on it (or record why not) and acknowledge it.
