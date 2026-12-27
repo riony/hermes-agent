@@ -96,6 +96,18 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def cmd_start(args: argparse.Namespace) -> int:
     store = _store(args)
+    # Layout gate: a hand-assembled mission dir (goal.md + run/ without the
+    # full init layout) crashes cycles later at promotion time — e.g. a
+    # missing directives/ dir kills the supervisor AFTER a successful
+    # evaluator run. Refuse to start, with the fix in the message.
+    missing = [p for p in (store.directives, store.artifacts, store.run) if not p.is_dir()]
+    if missing:
+        fix = " && ".join(f"mkdir -p {p}" for p in missing)
+        raise SystemExit(
+            f"mission dir is missing {', '.join(p.name for p in missing)} — the layout is "
+            f"incomplete (hand-assembled?). Fix with: {fix} — or scaffold a "
+            f"fresh mission with `hermes mission init <slug>`."
+        )
     if store.goal_is_unfilled():
         raise SystemExit(
             f"{store.goal} still carries the init placeholders — fill in the "

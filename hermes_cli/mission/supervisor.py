@@ -833,6 +833,19 @@ class Supervisor:
             or not self._cleanup_confirmed
             or self._unsettled_turn(rc)
         )
+        # Crash-review session rotation: a session that died mid-work — cap
+        # deaths above all (max_turns is frozen per session and a capped
+        # session refuses every further turn) — must not be resumed. Rotate
+        # it BEFORE the atomic save so the next cycle bootstraps a fresh
+        # session under state.json's max_turns; the mission state on disk
+        # carries the work journal. Uncertain stops do NOT rotate: they
+        # pause for manual resume, and the operator judges.
+        rotated_session = None
+        if trigger == "CRASH" and not uncertain and self.state.get("executor_session"):
+            rotated_session = str(self.state["executor_session"])
+            self.state["executor_session"] = None
+            self.state.pop("session_yolo", None)  # re-frozen at the next bootstrap
+            self.state.setdefault("rotated_executor_sessions", []).append(rotated_session)
         # ONE atomic save: cycle completion, its pending evaluation, the stop
         # disposition and the crash count move together — a crash after this
         # point re-runs the evaluation on restart, never skips it, and an
@@ -890,6 +903,17 @@ class Supervisor:
             self._log(
                 "executor-crash", f"consecutive={self.consecutive_executor_crashes}"
             )
+            if rotated_session:
+                self._log(
+                    "executor-session-rotated",
+                    f"after crash cycle {cycle}: {rotated_session} (fresh session "
+                    f"next cycle at max_turns={self.state.get('max_turns')})",
+                )
+                self.store.append_log(
+                    "supervisor",
+                    f"crash-review cycle {cycle}: executor session rotated "
+                    f"({rotated_session}); the next cycle bootstraps a fresh session",
+                )
             if self.consecutive_executor_crashes >= 3:
                 self.escalate("executor crashed 3 consecutive cycles")
                 return False
