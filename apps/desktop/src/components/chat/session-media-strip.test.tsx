@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { atom } from 'nanostores'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type SessionView, SessionViewProvider } from '@/app/chat/session-view'
 import { I18nProvider } from '@/i18n/context'
@@ -16,14 +16,17 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const STREAM = (path: string) => `hermes-media://stream/${encodeURIComponent(path)}`
 
 // The player's source hook is the transcript's own stream-ticket resolver; the strip only
-// hands its result to TranscriptVideo, so the hook is mocked to a stable stream URL.
+// hands its result to TranscriptVideo, so the hook is mocked. The state is mutable per test:
+// a real ticket resolves after a gateway round-trip (src '' until then) or fails outright.
+const playbackState = vi.hoisted(() => ({ failed: false, resolved: true }))
+
 vi.mock('@/hooks/use-media-playback-src', () => ({
   useMediaPlaybackSrc: (path: string) => ({
-    failed: false,
+    failed: playbackState.failed,
     kind: 'video',
     onError: vi.fn(),
     onLoadedMetadata: vi.fn(),
-    src: STREAM(path)
+    src: playbackState.failed || !playbackState.resolved ? '' : `hermes-media://stream/${encodeURIComponent(path)}`
   })
 }))
 
@@ -57,6 +60,11 @@ function tiles(container: HTMLElement): string[] {
 }
 
 describe('SessionMediaStrip', () => {
+  beforeEach(() => {
+    playbackState.failed = false
+    playbackState.resolved = true
+  })
+
   afterEach(() => {
     cleanup()
     resetTranscriptLightbox()
@@ -99,6 +107,42 @@ describe('SessionMediaStrip', () => {
     const { container } = renderStrip([])
 
     expect(container.innerHTML).toBe('')
+  })
+
+  it('keeps the video tile rendered while the stream ticket resolves', () => {
+    playbackState.resolved = false
+    const { container } = renderStrip([VIDEO_B])
+
+    fireEvent.click(container.querySelector('[data-slot="aui_session-media-video"]')!)
+
+    const tile = container.querySelector('[data-slot="aui_session-media-video"]')
+
+    expect(tile).not.toBeNull()
+    expect(tile?.getAttribute('aria-busy') === 'true' || (tile as HTMLButtonElement | null)?.disabled === true).toBe(true)
+    expect(container.querySelector('video')).toBeNull()
+  })
+
+  it('keeps the video tile rendered with an open-file fallback when the ticket fails', () => {
+    playbackState.failed = true
+    const { container } = renderStrip([VIDEO_B])
+
+    fireEvent.click(container.querySelector('[data-slot="aui_session-media-video"]')!)
+
+    expect(container.querySelector('[data-slot="aui_session-media-video"]')).not.toBeNull()
+    expect(screen.getByText(/^Open /)).toBeTruthy()
+    expect(container.querySelector('video')).toBeNull()
+  })
+
+  it('returns from the inline player to the thumbnail through a close control', async () => {
+    const { container } = renderStrip([VIDEO_B])
+
+    fireEvent.click(container.querySelector('[data-slot="aui_session-media-video"]')!)
+
+    await waitFor(() => expect(container.querySelector('video[controls]')).not.toBeNull())
+    fireEvent.click(screen.getByLabelText(/^Close/))
+
+    expect(container.querySelector('video')).toBeNull()
+    expect(container.querySelector('[data-slot="aui_session-media-video"]')?.getAttribute('aria-label')).toBe('Play b.mp4')
   })
 
   it('collects user attachments and agent MEDIA tags in transcript order', () => {
