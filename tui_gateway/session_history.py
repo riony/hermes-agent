@@ -204,8 +204,57 @@ def _strip_trailing_screenshot_placeholders(text: str) -> tuple[str, int]:
     return "\n".join(lines), count
 
 
+_STOCK_IMAGE_CAPTION = "What do you see in this image?"
+
+
+def _marker_hint_split(text: str) -> tuple[str, list[str], int] | None:
+    """Split a stored user text that carries the model-facing ``[Image attached at: <path>]`` hint
+    block into ``(caption, paths, placeholders)``: an optional caption (empty for a phone-sent
+    image, which has none), the hint lines, then the store's ``[screenshot]`` stand-ins. None when
+    any hint line is something else."""
+    marker = "\n\n[Image attached at: "
+    if text.startswith("[Image attached at: "):
+        caption, hints = "", text
+    elif marker in text:
+        caption, hints = text.split(marker, 1)
+        hints = "[Image attached at: " + hints
+    else:
+        return None
+    hints, placeholders = _strip_trailing_screenshot_placeholders(hints)
+    matches = [_IMAGE_HINT_RE.fullmatch(line) for line in hints.split("\n")]
+    if not matches or any(match is None for match in matches):
+        return None
+    return caption, [match[1] for match in matches], placeholders
+
+
 def _user_image_display_text(content: Any) -> str | None:
-    """Project verified native-vision images as refs without changing stored/model content."""
+    """Project verified native-vision images as refs without changing stored/model content.
+
+    Three stored shapes carry the ``[Image attached at: <path>]`` hints: the list with inline image
+    parts (each ref verified against those pixels), the caption-less list whose only caption is the
+    stock question API admission inserts (#164606; the question is the model's prompt, so the
+    bubble shows the image alone), and the text-only row the store flattens a settled turn to
+    (#172311). No pixels remain on that row, so every path must name an existing regular file."""
+    if isinstance(content, str):
+        from agent.context_references import format_reference_value
+        from pathlib import Path
+        from fastapi import HTTPException
+        from hermes_cli.web_routers.files import _fs_regular_file
+        split = _marker_hint_split(content)
+        if split is None:
+            return None
+        caption, paths, placeholders = split
+        if placeholders not in (0, len(paths)):
+            return None
+        try:
+            for path in paths:
+                if not Path(path).is_absolute():
+                    return None
+                _fs_regular_file(Path(path))
+        except (HTTPException, OSError, ValueError):
+            return None
+        refs = "\n".join(f"@image:{format_reference_value(p)}" for p in paths)
+        return f"{caption}\n\n{refs}" if caption else refs
     if not isinstance(content, list) or len(content) < 2 or not isinstance(content[0], dict):
         return None
     text_part = content[0]
@@ -215,7 +264,7 @@ def _user_image_display_text(content: Any) -> str | None:
     from agent.context_references import format_reference_value
     if "\n\n[Image attached at: " in text:
         caption, hints = text.split("\n\n[Image attached at: ", 1)
-        if not caption or caption == "What do you see in this image?":
+        if not caption:
             return None
         hints, placeholders = _strip_trailing_screenshot_placeholders(hints)
         raw_matches = [_IMAGE_HINT_RE.fullmatch(line) for line in ("[Image attached at: " + hints).split("\n")]
@@ -225,7 +274,8 @@ def _user_image_display_text(content: Any) -> str | None:
         paths = [match[1] for match in matches]
         if placeholders not in (0, len(paths)):
             return None
-        projected = caption + "\n\n" + "\n".join(f"@image:{format_reference_value(p)}" for p in paths)
+        shown = "" if caption == _STOCK_IMAGE_CAPTION else caption + "\n\n"
+        projected = shown + "\n".join(f"@image:{format_reference_value(p)}" for p in paths)
     else:
         body, placeholders = _strip_trailing_screenshot_placeholders(text)
         lines = body.splitlines()
