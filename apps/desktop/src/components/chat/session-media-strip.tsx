@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { DirectiveImage } from '@/components/assistant-ui/directive-content'
+import { Tip } from '@/components/ui/tooltip'
 import { useMediaPlaybackSrc } from '@/hooks/use-media-playback-src'
 import { LIGHTBOX_GALLERY_ATTR } from '@/lib/lightbox-gallery'
 import { mediaName } from '@/lib/media'
@@ -56,17 +57,18 @@ export function SessionMediaStrip({ items }: { items: readonly SessionMediaItem[
 
 function VideoThumbnail({ name, onPlay }: { name: string; onPlay: () => void }) {
   return (
-    <button
-      aria-label={`Play ${name}`}
-      className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-md border border-(--ui-stroke-tertiary) bg-muted text-sm text-muted-foreground hover:text-foreground"
-      data-slot="aui_session-media-video"
-      onClick={onPlay}
-      title={name}
-      type="button"
-    >
-      <span aria-hidden>▶</span>
-      <span className="sr-only">video</span>
-    </button>
+    <Tip label={name}>
+      <button
+        aria-label={`Play ${name}`}
+        className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-md border border-(--ui-stroke-tertiary) bg-muted text-sm text-muted-foreground hover:text-foreground"
+        data-slot="aui_session-media-video"
+        onClick={onPlay}
+        type="button"
+      >
+        <span aria-hidden>▶</span>
+        <span className="sr-only">video</span>
+      </button>
+    </Tip>
   )
 }
 
@@ -88,7 +90,7 @@ function VideoTile({ item, onClose }: { item: SessionMediaItem; onClose: () => v
         className="flex h-12 shrink-0 items-center gap-2 rounded-md border border-(--ui-stroke-tertiary) bg-muted px-2 text-xs text-muted-foreground"
         data-slot="aui_session-media-video"
       >
-        <button className="ref text-xs font-medium hover:text-foreground" onClick={open} title={name} type="button">
+        <button className="ref text-xs font-medium hover:text-foreground" onClick={open} type="button">
           Open {name}
         </button>
         {openFailed && <OpenMediaFailedNote name={name} />}
@@ -104,7 +106,6 @@ function VideoTile({ item, onClose }: { item: SessionMediaItem; onClose: () => v
         className="grid size-12 shrink-0 place-items-center rounded-md border border-(--ui-stroke-tertiary) bg-muted text-sm text-muted-foreground"
         data-slot="aui_session-media-video"
         disabled
-        title={name}
         type="button"
       >
         <span aria-hidden>▶</span>
@@ -126,7 +127,6 @@ function VideoTile({ item, onClose }: { item: SessionMediaItem; onClose: () => v
         aria-label="Close video"
         className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
         onClick={onClose}
-        title={name}
         type="button"
       >
         <span aria-hidden>×</span>
