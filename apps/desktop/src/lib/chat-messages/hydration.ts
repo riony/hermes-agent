@@ -54,7 +54,9 @@ const CONTEXT_REF_RE = /@(file|folder|url|image|tool|terminal):(?:"[^"\n]+"|'[^'
 // Native ingress persists the image-routing hints followed by one placeholder
 // per flattened image part. Recognize that block only, not quoted caption prose: it may stand
 // alone (a phone-sent image carries no caption, #172311) or follow a caption, and a settled row
-// keeps its placeholders only while its image parts persist.
+// keeps its placeholders only while its image parts persist. Without placeholders the block is
+// lifted only when it is the whole prompt: after a caption a bare `[Image attached at: ...]`
+// line stays text (the client cannot check the path against the disk; the server projection can).
 function persistedImageRefs(text: string) {
   const suffix = /(?:^|\n\n)((?:\[Image attached(?: at)?: [^\n]+\](?:\n|$))+)((?:\[screenshot\](?:\n|$))*)$/.exec(text)
 
@@ -63,6 +65,7 @@ function persistedImageRefs(text: string) {
   const placeholders = suffix[2].split('[screenshot]').length - 1
 
   if (placeholders !== 0 && placeholders !== paths.length) { return extractImageRefs(text) }
+  if (placeholders === 0 && suffix.index !== 0) { return extractImageRefs(text) }
   const extracted = extractImageRefs(text.slice(0, suffix.index))
 
   return { cleanedText: extracted.cleanedText, refs: [...extracted.refs, ...paths.map(path => `@image:${formatRefValue(path)}`)] }

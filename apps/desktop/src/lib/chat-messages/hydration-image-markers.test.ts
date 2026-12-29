@@ -35,4 +35,15 @@ describe('toChatMessages with an image attached earlier in the session', () => {
     expect(message.attachmentRefs).toEqual([`@image:${IMAGE}`])
     expect(text).toBe('Look at this')
   })
+
+  it('keeps a caption followed by a bare hint line as text, with no attachment refs', () => {
+    // The client cannot check a placeholder-less path against the disk, so only a whole-prompt
+    // block is lifted (above); after a caption the line stays prose, as the transcript contract
+    // test in chat-messages.test.ts requires.
+    const stored = `Look at this\n\n[Image attached at: ${IMAGE}]`
+    const { message, text } = hydrated(stored)
+
+    expect(message.attachmentRefs).toBeUndefined()
+    expect(text).toBe(stored)
+  })
 })
