@@ -59,3 +59,56 @@ def test_unavailable_or_mismatched_image_keeps_inline_payload(tmp_path):
     assert url in server._history_to_messages([row])[0]["text"]
     image.unlink()
     assert url in server._history_to_messages([row])[0]["text"]
+
+
+def test_plain_string_marker_row_projects_refs(tmp_path):
+    """#172311: the store keeps an attached image only as the hint text plus one placeholder per
+    flattened image part. A client without a marker fallback (Mobile) paints that path verbatim,
+    so the projection itself turns the hint into the ref the file on disk backs."""
+    image = tmp_path / "upload_x.png"
+    image.write_bytes(b"image bytes")
+    path = str(image)
+    stored = f"[Image attached at: {path}]\n[screenshot]"
+    row = {"role": "user", "content": stored}
+
+    assert server._history_to_messages([row]) == [{"role": "user", "text": f"@image:{path}"}]
+    assert row["content"] is stored
+
+
+def test_plain_string_marker_row_without_placeholders_projects_refs(tmp_path):
+    image = tmp_path / "upload_x.png"
+    image.write_bytes(b"image bytes")
+    path = str(image)
+    row = {"role": "user", "content": f"Look at this\n\n[Image attached at: {path}]"}
+
+    assert server._history_to_messages([row]) == [
+        {"role": "user", "text": f"Look at this\n\n@image:{path}"}]
+
+
+def test_stock_caption_marker_row_projects_refs(tmp_path):
+    """#164606: a caption-less upload carries the stock question ahead of the hint (API admission
+    inserts it). The bubble shows the image alone: the stock question is the model's prompt, not
+    the user's words, and the path is scaffolding."""
+    image = tmp_path / "upload_x.png"
+    image.write_bytes(b"image bytes")
+    url = "data:image/png;base64," + base64.b64encode(image.read_bytes()).decode()
+    path = str(image)
+    row = {"role": "user", "content": [
+        {"type": "text", "text": f"What do you see in this image?\n\n[Image attached at: {path}]"},
+        {"type": "image_url", "image_url": {"url": url}}]}
+
+    assert server._history_to_messages([row]) == [{"role": "user", "text": f"@image:{path}"}]
+
+
+def test_plain_string_marker_row_keeps_what_it_cannot_back_with_a_file(tmp_path):
+    """Only a hint naming an absolute path to an existing regular file becomes a ref; anything
+    else (missing file, `~`-relative path) stays exactly as stored."""
+    image = tmp_path / "upload_x.png"
+    image.write_bytes(b"image bytes")
+    missing = f"[Image attached at: {image}]\n[screenshot]"
+    image.unlink()
+    relative = "[Image attached at: ~/.hermes/cache/documents/native-inputs/abc/upload_x.png]\n[screenshot]"
+
+    for stored in (missing, relative):
+        assert server._history_to_messages([{"role": "user", "content": stored}]) == [
+            {"role": "user", "text": stored}]
