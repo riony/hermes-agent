@@ -40,6 +40,8 @@ VERDICT_HEADER_RE = re.compile(r"^verdict:\s*([A-Za-z_]+)\s*$", re.MULTILINE)
 CYCLE_HEADER_RE = re.compile(r"^cycle:\s*(\d+)\s*$", re.MULTILINE)
 
 SUPERVISOR_TAIL_LINES = 100
+MISSION_EVENTS_FILE = "mission-events.jsonl"
+MISSION_EVENTS_LIMIT = 50
 
 
 class MissionNotFound(LookupError):
@@ -349,10 +351,53 @@ def _supervisor_log_tail(mission_dir: Path, limit: int = SUPERVISOR_TAIL_LINES,
     return lines[-limit:]
 
 
+def _active_escalation_json(mission_dir: Path, root: Path | None = None) -> dict | None:
+    """The structured run/escalation.json document, or None when absent/invalid."""
+    text = _read_text(mission_dir / "run" / "escalation.json", root)
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def _escalation(mission_dir: Path, root: Path | None = None) -> dict:
     path = mission_dir / "run" / "ESCALATION.md"
     text = _read_text(path, root)
-    return {"present": text is not None or (path.exists() and _resolve_under(path, root) is not None), "text": text}
+    md_present = text is not None or (path.exists() and _resolve_under(path, root) is not None)
+    json_path = mission_dir / "run" / "escalation.json"
+    structured = _active_escalation_json(mission_dir, root)
+    json_present = structured is not None or (
+        json_path.exists() and _resolve_under(json_path, root) is not None
+    )
+    return {
+        "present": md_present or json_present,
+        "text": text,
+        "structured": structured,
+    }
+
+
+def _mission_events(
+    mission_dir: Path, root: Path | None = None, limit: int = MISSION_EVENTS_LIMIT
+) -> list[dict]:
+    """Compact deviation events emitted by the supervisor (newest last)."""
+    text = _read_tail(mission_dir / "run" / MISSION_EVENTS_FILE, root)
+    if not text:
+        return []
+    events: list[dict] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events[-limit:]
 
 
 def _flag_token(mission_dir: Path, name: str, root: Path | None = None) -> str | None:
@@ -496,6 +541,7 @@ def mission_detail(mission_id: str, root: Path | str | None = None, now: datetim
         "supervisor_log_tail": _supervisor_log_tail(mission_dir, root=base),
         "inbox": _inbox_entries(mission_dir, base),
         "escalation": _escalation(mission_dir, base),
+        "events": _mission_events(mission_dir, base),
         "pause_token": _flag_token(mission_dir, "PAUSE", base) if (mission_dir / "run" / "PAUSE").exists() else None,
         "sessions": {
             "executor": state.get("executor_session"),
@@ -503,6 +549,33 @@ def mission_detail(mission_id: str, root: Path | str | None = None, now: datetim
         },
     })
     return detail
+
+
+def list_mission_events(root: Path | str | None = None, limit: int = MISSION_EVENTS_LIMIT) -> list[dict]:
+    """Recent deviation events across missions, newest first (polled by the view)."""
+    base = _base_root(root)
+    rows: list[dict] = []
+    for mission_dir, _kind in mission_dirs(base):
+        for event in _mission_events(mission_dir, base, limit=limit):
+            row = dict(event)
+            row["mission_id"] = mission_dir.name
+            rows.append(row)
+    rows.sort(key=lambda event: str(event.get("at") or ""), reverse=True)
+    return rows[:limit]
+
+
+def mission_events(
+    mission_id: str, root: Path | str | None = None, limit: int = MISSION_EVENTS_LIMIT
+) -> dict:
+    """Recent deviation events for one mission."""
+    base = _base_root(root)
+    mission_dir, _kind = find_mission_dir(mission_id, base)
+    events = []
+    for event in _mission_events(mission_dir, base, limit=limit):
+        row = dict(event)
+        row["mission_id"] = mission_dir.name
+        events.append(row)
+    return {"mission_id": mission_id, "events": events}
 
 
 # --- mission-scoped session read (read-only; persistence assembly) -----------
@@ -754,6 +827,124 @@ def resolve_escalation_by_id(
     base = _base_root(root)
     mission_dir, _kind = find_mission_dir(mission_id, base)
     return resolve_escalation(mission_dir, decision, text, base)
+
+
+def _read_active_escalation(mission_dir: Path, root: Path | None = None) -> dict | None:
+    """The active run/escalation.json; None when absent, ValueError when corrupt."""
+    path = mission_dir / "run" / "escalation.json"
+    if _resolve_under(path, root) is None or not path.exists():
+        return None
+    text = _read_text(path, root)
+    if text is None:
+        raise ValueError("active escalation is unreadable")
+    try:
+        parsed = json.loads(text)
+    except ValueError as exc:
+        raise ValueError("active escalation is not valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("active escalation must be a JSON object")
+    return parsed
+
+
+def _archive_escalation_files(mission_dir: Path, root: Path | None = None) -> None:
+    """Retire active escalation files after an answer (same layout as MissionStore)."""
+    run = mission_dir / "run"
+    structured = run / "escalation.json"
+    if structured.exists() and _resolve_under(structured, root) is not None:
+        active = _active_escalation_json(mission_dir, root) or {}
+        ident = str(active.get("id") or "").strip()
+        if not re.fullmatch(r"\d{4}", ident):
+            ident = datetime.now().strftime("%Y%m%d-%H%M%S")
+        with contextlib.suppress(OSError):
+            archive_dir = run / "escalations"
+            archive_dir.mkdir(parents=True, exist_ok=True)
+            if _resolve_under(archive_dir, root) is not None:
+                target = archive_dir / f"{ident}-answered.json"
+                _require_under(target, root)
+                structured.replace(target)
+    markdown = run / "ESCALATION.md"
+    if markdown.exists() and _resolve_under(markdown, root) is not None:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        with contextlib.suppress(OSError):
+            markdown.rename(run / f"ESCALATION.resolved-{stamp}.md")
+
+
+def answer_escalation(
+    mission_dir: Path,
+    option_key: str,
+    note: str | None = None,
+    escalation_id: str | None = None,
+    root: Path | None = None,
+) -> dict:
+    """Answer the active structured escalation and release its pause.
+
+    Validates the option against run/escalation.json (missing file = stale,
+    unknown key = rejected), appends the human DECISION entry to INBOX.md,
+    archives the escalation, then applies the same locked operator transition
+    as resume and releases PAUSE only when its token still matches the one
+    observed (a newer escalation's pause stands).
+    """
+    active = _read_active_escalation(mission_dir, root)
+    if active is None:
+        raise ValueError("no active escalation (stale or already answered)")
+    ident = str(active.get("id") or "").strip()
+    presented_id = str(escalation_id or "").strip()
+    if presented_id and presented_id != ident:
+        raise ValueError(f"stale escalation {presented_id!r}; active is {ident!r}")
+    key = str(option_key or "").strip()
+    if not key:
+        raise ValueError("option_key must not be empty")
+    options = active.get("options")
+    if not isinstance(options, list) or not options:
+        raise ValueError("active escalation has no options")
+    choice = next(
+        (
+            option
+            for option in options
+            if isinstance(option, dict)
+            and str(option.get("key") or "").strip() == key
+        ),
+        None,
+    )
+    if choice is None:
+        raise ValueError(f"unknown option {key!r} for escalation {ident}")
+    label = " ".join(str(choice.get("label") or key).split())
+    extra = " ".join(str(note or "").split())
+    decision = f"DECISION {ident}: {label}"
+    if extra:
+        decision = f"{decision} — {extra}"
+    entry = append_inbox(mission_dir, decision, root)
+    _archive_escalation_files(mission_dir, root)
+    observed_pause = _flag_token(mission_dir, "PAUSE", root)
+    updates: dict[str, Any] = {"last_stop": "acknowledged", "pending_eval": "INBOX"}
+    state = _load_state_raw(mission_dir, root)
+    in_flight = state.get("in_flight")
+    if isinstance(in_flight, dict) and in_flight.get("token"):
+        updates["ack_in_flight"] = in_flight["token"]
+    _apply_operator_transition(mission_dir, updates, root)
+    released = False
+    if observed_pause is not None:
+        released = _clear_flag_if(mission_dir, "PAUSE", observed_pause, root)
+    return {
+        "escalation_id": ident,
+        "option_key": key,
+        "label": label,
+        "entry": entry,
+        "pause_released": released,
+        "paused": (mission_dir / "run" / "PAUSE").exists(),
+    }
+
+
+def answer_escalation_by_id(
+    mission_id: str,
+    option_key: str,
+    note: str | None = None,
+    escalation_id: str | None = None,
+    root: Path | str | None = None,
+) -> dict:
+    base = _base_root(root)
+    mission_dir, _kind = find_mission_dir(mission_id, base)
+    return answer_escalation(mission_dir, option_key, note, escalation_id, base)
 
 
 # --- operator controls (pause / resume / sleep / wake / start) ---------------

@@ -28,6 +28,12 @@ class EscalationBody(BaseModel):
     text: Optional[str] = None
 
 
+class EscalationAnswerBody(BaseModel):
+    option_key: str
+    note: Optional[str] = None
+    escalation_id: Optional[str] = None
+
+
 class ResumeBody(BaseModel):
     token: str
 
@@ -47,6 +53,16 @@ async def get_missions(profile: Optional[str] = None):
 
     def _run():
         return {"missions": registry.list_missions()}
+
+    return await config_scoped_to_thread(profile, _run)
+
+
+@router.get("/api/missions/events")
+async def get_mission_events(profile: Optional[str] = None):
+    """Recent deviation events (GOAL_MET/ESCALATE) across missions, newest first."""
+
+    def _run():
+        return {"events": registry.list_mission_events()}
 
     return await config_scoped_to_thread(profile, _run)
 
@@ -90,6 +106,19 @@ async def get_mission_session_messages(mission_id: str, session_id: str, profile
     return await config_scoped_to_thread(profile, _run)
 
 
+@router.get("/api/missions/{mission_id}/events")
+async def get_mission_events_for(mission_id: str, profile: Optional[str] = None):
+    """Recent deviation events for one mission."""
+
+    def _run():
+        try:
+            return registry.mission_events(mission_id)
+        except registry.MissionNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    return await config_scoped_to_thread(profile, _run)
+
+
 @router.post("/api/missions/{mission_id}/inbox")
 async def post_mission_inbox(mission_id: str, body: InboxBody, profile: Optional[str] = None):
     """Append a human INBOX entry (same format as ``hermes mission inbox``)."""
@@ -113,6 +142,26 @@ async def post_mission_escalation(mission_id: str, body: EscalationBody, profile
     def _run():
         try:
             result = registry.resolve_escalation_by_id(mission_id, body.decision, body.text)
+        except registry.MissionNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, **result}
+
+    return await config_scoped_to_thread(profile, _run)
+
+
+@router.post("/api/missions/{mission_id}/escalation/answer")
+async def post_mission_escalation_answer(
+    mission_id: str, body: EscalationAnswerBody, profile: Optional[str] = None
+):
+    """Answer the active structured escalation (option key) and auto-resume the mission."""
+
+    def _run():
+        try:
+            result = registry.answer_escalation_by_id(
+                mission_id, body.option_key, body.note, body.escalation_id
+            )
         except registry.MissionNotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc))
         except ValueError as exc:

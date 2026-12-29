@@ -253,3 +253,210 @@ def test_controls_404_unknown_mission(client):
     assert client.post("/api/missions/nope/pause").status_code == 404
     assert client.post("/api/missions/nope/sleep").status_code == 404
     assert client.post("/api/missions/nope/resume", json={"token": "x"}).status_code == 404
+
+
+# --- ask-and-continue: escalation answer endpoint + events -------------------
+
+MISSION_ID = "2026-12-19_0320_web-mission"
+
+
+def _mission_dir(missions_root: Path) -> Path:
+    return missions_root / "2026-12" / MISSION_ID
+
+
+def _escalation_doc(**over):
+    doc = {
+        "id": "0001",
+        "raised_at": "2026-12-19T10:00:00",
+        "directive": "0001",
+        "question": "Which lane should run first?",
+        "options": [
+            {"key": "a", "label": "Fast lane", "detail": "Small VM only"},
+            {"key": "b", "label": "Full lane", "detail": "Needs 16 GiB"},
+        ],
+        "recommended": "a",
+        "default": "a",
+        "deadline": "2026-12-20T12:00:00",
+    }
+    doc.update(over)
+    return doc
+
+
+def _write_escalation(missions_root: Path, **over) -> Path:
+    mission = _mission_dir(missions_root)
+    (mission / "run" / "escalation.json").write_text(
+        json.dumps(_escalation_doc(**over)), encoding="utf-8"
+    )
+    return mission
+
+
+def test_detail_surfaces_structured_escalation(client, missions_root):
+    _write_escalation(missions_root)
+    detail = client.get(f"/api/missions/{MISSION_ID}").json()
+    assert detail["escalation"]["present"] is True
+    structured = detail["escalation"]["structured"]
+    assert structured["id"] == "0001"
+    assert structured["question"] == "Which lane should run first?"
+    assert [option["key"] for option in structured["options"]] == ["a", "b"]
+
+
+def test_answer_escalation_valid_appends_decision_archives_and_resumes(client, missions_root):
+    mission = _write_escalation(missions_root)
+    (mission / "run" / "ESCALATION.md").write_text("# Escalation\n\nhelp\n", encoding="utf-8")
+    (mission / "run" / "PAUSE").write_text("tok-answer", encoding="utf-8")
+    inbox_before = (mission / "INBOX.md").read_text(encoding="utf-8")
+
+    resp = client.post(
+        f"/api/missions/{MISSION_ID}/escalation/answer",
+        json={"option_key": "a", "note": "ship it", "escalation_id": "0001"},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["escalation_id"] == "0001"
+    assert body["option_key"] == "a"
+    assert body["label"] == "Fast lane"
+    assert body["pause_released"] is True
+    assert body["paused"] is False
+
+    inbox = (mission / "INBOX.md").read_text(encoding="utf-8")
+    assert inbox.startswith(inbox_before)
+    assert "human: DECISION 0001: Fast lane — ship it" in inbox
+    import re
+
+    assert re.search(
+        r"- \[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\] human: DECISION 0001: Fast lane — ship it",
+        inbox,
+    )
+    assert not (mission / "run" / "escalation.json").exists()
+    archived = mission / "run" / "escalations" / "0001-answered.json"
+    assert archived.exists()
+    assert json.loads(archived.read_text(encoding="utf-8"))["id"] == "0001"
+    assert not (mission / "run" / "ESCALATION.md").exists()
+    assert list((mission / "run").glob("ESCALATION.resolved-*.md"))
+    assert not (mission / "run" / "PAUSE").exists()
+    state = json.loads((mission / "run" / "state.json").read_text(encoding="utf-8"))
+    assert state["last_stop"] == "acknowledged"
+    assert state["pending_eval"] == "INBOX"
+    assert state["pending_gen"] == 2
+    assert state["ack_in_flight"] == "tok-should-not-leak"
+
+    detail = client.get(f"/api/missions/{MISSION_ID}").json()
+    assert detail["escalation"]["present"] is False
+    assert detail["escalation"]["structured"] is None
+    assert detail["inbox"][-1]["role"] == "human"
+    assert detail["inbox"][-1]["text"] == "DECISION 0001: Fast lane — ship it"
+    assert detail["pause_token"] is None
+
+
+def test_answer_escalation_rejects_stale_and_unknown_option(client, missions_root):
+    mission = _mission_dir(missions_root)
+    inbox_before = (mission / "INBOX.md").read_text(encoding="utf-8")
+    # no active escalation: stale
+    stale = client.post(
+        f"/api/missions/{MISSION_ID}/escalation/answer", json={"option_key": "a"}
+    )
+    assert stale.status_code == 400
+    assert "no active escalation" in stale.json()["detail"]
+    assert (mission / "INBOX.md").read_text(encoding="utf-8") == inbox_before
+
+    _write_escalation(missions_root)
+    (mission / "run" / "PAUSE").write_text("tok-still", encoding="utf-8")
+    unknown = client.post(
+        f"/api/missions/{MISSION_ID}/escalation/answer", json={"option_key": "z"}
+    )
+    assert unknown.status_code == 400
+    assert "unknown option" in unknown.json()["detail"]
+    assert (mission / "run" / "escalation.json").exists()
+    assert (mission / "run" / "PAUSE").read_text(encoding="utf-8") == "tok-still"
+    assert (mission / "INBOX.md").read_text(encoding="utf-8") == inbox_before
+
+    mismatch = client.post(
+        f"/api/missions/{MISSION_ID}/escalation/answer",
+        json={"option_key": "a", "escalation_id": "9999"},
+    )
+    assert mismatch.status_code == 400
+    assert "stale escalation" in mismatch.json()["detail"]
+    assert (mission / "run" / "escalation.json").exists()
+
+    good = client.post(
+        f"/api/missions/{MISSION_ID}/escalation/answer", json={"option_key": "a"}
+    )
+    assert good.status_code == 200, good.text
+    # answering twice is stale
+    again = client.post(
+        f"/api/missions/{MISSION_ID}/escalation/answer", json={"option_key": "a"}
+    )
+    assert again.status_code == 400
+    assert "no active escalation" in again.json()["detail"]
+
+
+def test_answer_escalation_token_matched_release_keeps_newer_pause(
+    client, missions_root, monkeypatch
+):
+    mission = _write_escalation(missions_root)
+    (mission / "run" / "PAUSE").write_text("old-token", encoding="utf-8")
+    original = registry._apply_operator_transition
+
+    def transition_then_newer_pause(mission_dir, updates, root=None):
+        result = original(mission_dir, updates, root)
+        # a newer escalation lands between our observed pause and the clear
+        (mission_dir / "run" / "PAUSE").write_text("newer-token", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(registry, "_apply_operator_transition", transition_then_newer_pause)
+    resp = client.post(
+        f"/api/missions/{MISSION_ID}/escalation/answer", json={"option_key": "b"}
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["pause_released"] is False
+    assert body["paused"] is True
+    assert (mission / "run" / "PAUSE").read_text(encoding="utf-8") == "newer-token"
+    # the answer itself is durable even though the newer pause stands
+    assert not (mission / "run" / "escalation.json").exists()
+    assert "DECISION 0001: Full lane" in (mission / "INBOX.md").read_text(encoding="utf-8")
+
+
+def test_answer_escalation_404_unknown_mission(client):
+    resp = client.post("/api/missions/nope/escalation/answer", json={"option_key": "a"})
+    assert resp.status_code == 404
+
+
+def test_events_endpoints_return_compact_deviation_events(client, missions_root):
+    mission = _mission_dir(missions_root)
+    lines = [
+        {
+            "mission": "web-mission",
+            "kind": "escalation",
+            "verdict": "ESCALATE",
+            "directive": "0001",
+            "summary": "evaluator verdict ESCALATE",
+            "at": "2026-12-19T10:00:00",
+        },
+        {
+            "mission": "web-mission",
+            "kind": "verdict",
+            "verdict": "GOAL_MET",
+            "directive": "0002",
+            "summary": "goal met, mission sleeping",
+            "at": "2026-12-19T11:00:00",
+        },
+    ]
+    (mission / "run" / "mission-events.jsonl").write_text(
+        "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8"
+    )
+    resp = client.get("/api/missions/events")
+    assert resp.status_code == 200, resp.text
+    events = resp.json()["events"]
+    assert [event["verdict"] for event in events] == ["GOAL_MET", "ESCALATE"]
+    assert all(event["mission_id"] == MISSION_ID for event in events)
+    assert events[0]["mission"] == "web-mission"
+    assert events[0]["directive"] == "0002"
+
+    one = client.get(f"/api/missions/{MISSION_ID}/events")
+    assert one.status_code == 200, one.text
+    assert [event["verdict"] for event in one.json()["events"]] == ["ESCALATE", "GOAL_MET"]
+    assert client.get("/api/missions/nope/events").status_code == 404
+    detail = client.get(f"/api/missions/{MISSION_ID}").json()
+    assert [event["verdict"] for event in detail["events"]] == ["ESCALATE", "GOAL_MET"]

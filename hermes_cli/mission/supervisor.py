@@ -31,11 +31,16 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
 from hermes_cli.mission.prompts import EVALUATOR_PROMPT, EXECUTOR_GO_PROMPT
-from hermes_cli.mission.store import VERDICTS, MissionStore
+from hermes_cli.mission.store import (
+    FALLBACK_ESCALATION_OPTION,
+    VERDICTS,
+    MissionStore,
+)
 
 
 SESSION_ID_RE = re.compile(r"session_id:\s+(\S+)")
@@ -258,6 +263,7 @@ class Supervisor:
         poll_interval: float = 5.0,
         evaluator_retries: int = 2,
         notifier=None,
+        event_sink=None,
     ) -> None:
         self.store = store
         # A pre-lock snapshot only (run() reloads strictly under the lock);
@@ -271,6 +277,8 @@ class Supervisor:
         self.poll_interval = poll_interval
         self.evaluator_retries = evaluator_retries
         self.notifier = notifier or self._desktop_notify
+        self.event_sink = event_sink or self._store_event
+        self._pending_escalation: dict | None = None
         self.terminated = False
         self.child: subprocess.Popen | None = None
         self.killed_by_watchdog = False
@@ -731,6 +739,7 @@ class Supervisor:
         not retry: settlement is unconfirmed, so the mission pauses.
         """
         next_no = self.store.next_directive_no()
+        self._pending_escalation = None
         query_file = self.store.run / f"eval_prompt_d{next_no:04d}.md"
         budget = float(self.state.get("eval_run_budget_seconds", 1200))
         # Each evaluation invocation gets its own staging namespace: attempt
@@ -810,6 +819,15 @@ class Supervisor:
             if verdict:
                 promoted = self.store.promote_staged_directive(
                     next_no, attempt, invocation
+                )
+                # Parse the optional structured escalation block in the
+                # promote path: an ESCALATE verdict with an escalation: YAML
+                # block feeds the structured schema; absent blocks fall back
+                # to the single-confirm option at escalate() time.
+                self._pending_escalation = (
+                    self.store.last_promoted_escalation
+                    if verdict == "ESCALATE"
+                    else None
                 )
                 self.state["last_directive"] = f"{next_no:04d}"
                 self._clear_in_flight()
@@ -926,6 +944,7 @@ class Supervisor:
             self.store.set_flag("SLEEP")
             self.store.append_log("supervisor", "goal-met — sleeping")
             self._log("goal-met", "sleeping")
+            self._emit_event("verdict", "GOAL_MET", "goal met, mission sleeping")
             self._archive_mission_set()
             return True
         if verdict in ("ESCALATE", "BLOCKED"):
@@ -939,13 +958,41 @@ class Supervisor:
         self._log("unknown-verdict", verdict)
         return False
 
+    def _build_escalation_payload(self, reason: str) -> dict:
+        """Merge the optional structured block with the prose fallback."""
+        spec = self._pending_escalation or {}
+        self._pending_escalation = None
+        options = list(spec.get("options") or [])
+        if not options:
+            options = [dict(FALLBACK_ESCALATION_OPTION)]
+        keys = {option["key"] for option in options}
+        recommended = spec.get("recommended")
+        if recommended not in keys:
+            recommended = None
+        default = spec.get("default")
+        if default not in keys:
+            default = None
+        if default is None:
+            default = recommended if recommended is not None else options[0]["key"]
+        if recommended is None:
+            recommended = default
+        question = spec.get("question") or " ".join(str(reason).split())
+        return {
+            "question": question,
+            "options": options,
+            "recommended": recommended,
+            "default": default,
+            "directive": self.state.get("last_directive"),
+            "deadline": spec.get("deadline"),
+        }
+
     def escalate(self, reason: str) -> None:
         import uuid
 
-        # The pause carries a fresh identity, set under the state lock: a
-        # concurrent resume can only release the pause it OBSERVED (token
-        # match) — never this newer one.
-        self.store.set_flag_locked("PAUSE", uuid.uuid4().hex)
+        payload = self._build_escalation_payload(reason)
+        # Write the escalation artifacts BEFORE publishing the pause: an
+        # operator or test that observes PAUSE can rely on the escalation
+        # files and journal entries already being complete.
         escalation = self.store.run / "ESCALATION.md"
         if not escalation.exists():
             stamp = time.strftime("%Y-%m-%d %H:%M")
@@ -954,9 +1001,40 @@ class Supervisor:
                 "Answer in INBOX.md, then remove run/PAUSE.\n",
                 encoding="utf-8",
             )
+        self.store.ensure_escalation(**payload)
         self._log("escalated", reason)
         self.store.append_log("supervisor", f"escalated — {reason}")
+        self._emit_event("escalation", "ESCALATE", reason)
+        # The pause carries a fresh identity, set under the state lock: a
+        # concurrent resume can only release the pause it OBSERVED (token
+        # match) — never this newer one.
+        self.store.set_flag_locked("PAUSE", uuid.uuid4().hex)
         self.notifier(f"mission {self.store.root.name}: {reason}")
+
+    # --- mission-events sink --------------------------------------------------
+    def _store_event(self, event: dict) -> None:
+        """Default sink: append the compact event to run/mission-events.jsonl."""
+        path = self.store.run / "mission-events.jsonl"
+        with contextlib.suppress(OSError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(event, sort_keys=True) + "\n")
+
+    def _emit_event(self, kind: str, verdict: str, summary: str) -> None:
+        """Emit a deviation event (GOAL_MET/ESCALATE); regular updates stay quiet."""
+        one_line = " ".join(str(summary or "").split())[:240]
+        event = {
+            "mission": mission_slug(self.store.root),
+            "kind": kind,
+            "verdict": verdict,
+            "directive": self.state.get("last_directive"),
+            "summary": one_line,
+            "at": datetime.now().isoformat(timespec="seconds"),
+        }
+        try:
+            self.event_sink(event)
+        except Exception:  # health: allow BLE001 -- best-effort event sink: a sink failure must never break supervision
+            self._log("event-sink-error", f"{kind}/{verdict}")
 
     @staticmethod
     def _desktop_notify(text: str) -> None:
@@ -1097,7 +1175,12 @@ class Supervisor:
                 self._pending_gen = int(self.state.get("pending_gen", 0))
                 self.store.set_pending_eval("INBOX", self._pending_gen)
                 should_exit = self._evaluate_and_apply("INBOX")
-                self.store.archive_escalation()
+                if not self.store.has_flag("PAUSE"):
+                    # Retire the answered escalation only when the INBOX
+                    # evaluation did not escalate again: a fresh escalation
+                    # (new PAUSE + escalation.json) must survive for the next
+                    # answer instead of being archived here.
+                    self.store.archive_escalation()
                 if should_exit:
                     return 0
                 continue

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   getMission,
+  getMissionEvents,
   getMissionSessions,
   listMissions,
   pauseMission,
@@ -17,7 +18,9 @@ import type { MissionDetail, MissionRow } from '@/types/missions'
 import { controlAvailability, MissionsView } from './index'
 
 vi.mock('@/api/missions', () => ({
+  answerMissionEscalation: vi.fn(),
   getMission: vi.fn(),
+  getMissionEvents: vi.fn(),
   getMissionSessions: vi.fn(),
   getMissionTranscript: vi.fn(),
   listMissions: vi.fn(),
@@ -66,7 +69,7 @@ function makeDetail(over: Partial<MissionDetail> = {}): MissionDetail {
     timeline: { directives: [], log_entries: [], supervisor_events: [] },
     supervisor_log_tail: [],
     inbox: [],
-    escalation: { present: false, text: null },
+    escalation: { present: false, text: null, structured: null },
     sessions: { executor: 'local-exec', evaluator: [] },
     pause_token: null,
     ...over
@@ -92,6 +95,8 @@ function button(testid: string): HTMLButtonElement {
 beforeEach(() => {
   vi.mocked(listMissions).mockReset()
   vi.mocked(getMission).mockReset()
+  vi.mocked(getMissionEvents).mockReset()
+  vi.mocked(getMissionEvents).mockResolvedValue({ events: [] })
   vi.mocked(getMissionSessions).mockReset()
   vi.mocked(getMissionSessions).mockResolvedValue({ mission_id: '', sessions: [] })
   vi.mocked(pauseMission).mockReset()

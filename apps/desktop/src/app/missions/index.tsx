@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 
 import {
+  answerMissionEscalation,
   getMission,
+  getMissionEvents,
   getMissionSessions,
   getMissionTranscript,
   listMissions,
@@ -15,7 +17,13 @@ import {
 } from '@/api/missions'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
-import type { MissionDetail, MissionRow, MissionSession, MissionTranscriptMessage } from '@/types/missions'
+import type {
+  MissionDetail,
+  MissionEvent,
+  MissionRow,
+  MissionSession,
+  MissionTranscriptMessage
+} from '@/types/missions'
 
 /** Poll cadence for the list and the selected mission's detail while mounted. */
 export const MISSIONS_POLL_MS = 2000
@@ -152,6 +160,117 @@ function InboxComposer({ missionId, onSubmitted }: { missionId: string; onSubmit
           </span>
         )}
       </div>
+    </div>
+  )
+}
+
+function EscalationCard({ detail, onResolved }: { detail: MissionDetail; onResolved: () => void }) {
+  const structured = detail.escalation.structured
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [lastChoice, setLastChoice] = useState<string | null>(null)
+
+  if (!structured) {
+    return null
+  }
+
+  const choose = async (optionKey: string) => {
+    if (busy) {
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+
+    try {
+      const trimmed = note.trim()
+      await answerMissionEscalation(detail.id, optionKey, trimmed ? trimmed : null, structured.id)
+      setLastChoice(optionKey)
+      setNote('')
+      onResolved()
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div
+      className="space-y-2 rounded-md border border-ds-warning/40 bg-ds-warning/5 p-2"
+      data-testid="mission-escalation-card"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">Decision needed</h3>
+        <span className="font-mono text-xs text-muted-foreground" data-testid="mission-escalation-id">
+          {structured.id}
+        </span>
+      </div>
+      <p className="text-sm" data-testid="mission-escalation-question">
+        {structured.question}
+      </p>
+      {structured.deadline && (
+        <p className="text-xs text-muted-foreground" data-testid="mission-escalation-deadline">
+          Deadline: {structured.deadline}
+        </p>
+      )}
+      <textarea
+        className="min-h-12 w-full rounded-md border bg-background p-2 text-xs"
+        data-testid="mission-escalation-note"
+        onChange={event => setNote(event.target.value)}
+        placeholder="Optional note for the mission..."
+        value={note}
+      />
+      <div className="space-y-1" data-testid="mission-escalation-options">
+        {structured.options.map(option => {
+          const recommended = option.key === structured.recommended
+
+          return (
+            <button
+              className={cn(
+                'block w-full rounded-md border px-2 py-1.5 text-left text-xs disabled:opacity-50',
+                recommended ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'bg-background'
+              )}
+              data-recommended={recommended ? 'true' : undefined}
+              data-testid={`mission-escalation-option-${option.key}`}
+              disabled={busy}
+              key={option.key}
+              onClick={() => void choose(option.key)}
+              type="button"
+            >
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-mono">{option.key}</span>
+                <span className="font-medium">{option.label}</span>
+                {recommended && (
+                  <span
+                    className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                    data-testid={`mission-escalation-recommended-${option.key}`}
+                  >
+                    Recommended
+                  </span>
+                )}
+                {option.key === structured.default && (
+                  <span className="text-[10px] text-muted-foreground">default</span>
+                )}
+              </span>
+              {option.detail && (
+                <span className="mt-0.5 block text-muted-foreground">{option.detail}</span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      {lastChoice && (
+        <span className="text-xs" data-testid="mission-escalation-last-choice">
+          answered: {lastChoice}
+        </span>
+      )}
+      {error && (
+        <span className="text-xs text-ds-danger" data-testid="mission-escalation-card-error">
+          {error}
+        </span>
+      )}
     </div>
   )
 }
@@ -544,7 +663,11 @@ function MissionDetailPanel({
         <MissionControls detail={detail} onChanged={onRefresh} />
       </header>
 
-      {detail.escalation.present && <EscalationPanel detail={detail} onResolved={onRefresh} />}
+      {detail.escalation.structured ? (
+        <EscalationCard detail={detail} onResolved={onRefresh} />
+      ) : detail.escalation.present ? (
+        <EscalationPanel detail={detail} onResolved={onRefresh} />
+      ) : null}
 
       <div>
         <h3 className="mb-1 text-sm font-medium">INBOX</h3>
@@ -597,6 +720,54 @@ function MissionDetailPanel({
   )
 }
 
+function missionEventKey(event: MissionEvent): string {
+  return `${event.mission_id ?? event.mission}|${event.at}|${event.verdict}|${event.directive ?? ''}|${event.summary}`
+}
+
+function MissionEventsBanner({
+  events,
+  onDismiss
+}: {
+  events: MissionEvent[]
+  onDismiss: (key: string) => void
+}) {
+  if (events.length === 0) {
+    return null
+  }
+
+  return (
+    <div
+      className="space-y-1 border-b bg-ds-warning/10 px-4 py-2"
+      data-testid="mission-events"
+    >
+      {events.map((event, index) => (
+        <div
+          className="flex flex-wrap items-center gap-2 text-xs"
+          data-testid={`mission-event-${index}`}
+          key={missionEventKey(event)}
+        >
+          <span className="font-medium">{event.mission}</span>
+          <span className="rounded-full bg-ds-warning/20 px-1.5 py-0.5 font-mono">
+            {event.verdict}
+          </span>
+          {event.directive && (
+            <span className="text-muted-foreground">directive {event.directive}</span>
+          )}
+          <span>{event.summary}</span>
+          <button
+            className="ml-auto rounded border px-1.5 py-0.5"
+            data-testid={`mission-event-dismiss-${index}`}
+            onClick={() => onDismiss(missionEventKey(event))}
+            type="button"
+          >
+            Dismiss
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function MissionsView() {
   const { t } = useI18n()
   const [rows, setRows] = useState<MissionRow[] | null>(null)
@@ -605,6 +776,32 @@ export function MissionsView() {
   const [detail, setDetail] = useState<MissionDetail | null>(null)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [events, setEvents] = useState<MissionEvent[]>([])
+  const [dismissedEvents, setDismissedEvents] = useState<string[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      try {
+        const response = await getMissionEvents()
+
+        if (!cancelled) {
+          setEvents(response.events)
+        }
+      } catch {
+        // Event polling is best-effort; the mission list surfaces errors.
+      }
+    }
+
+    void load()
+    const interval = window.setInterval(() => void load(), MISSIONS_POLL_MS)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -675,12 +872,20 @@ export function MissionsView() {
 
   const selectedRow = rows?.find(row => row.id === selectedId) ?? null
   const refreshDetail = () => setRefreshKey(previous => previous + 1)
+  const visibleEvents = events
+    .filter(event => !dismissedEvents.includes(missionEventKey(event)))
+    .slice(0, 5)
 
   return (
     <section className="flex h-full min-h-0 flex-col" data-testid="missions-view">
       <header className="flex items-center justify-between border-b px-4 py-2">
         <h1 className="text-base font-semibold">{t.sidebar.nav.missions ?? 'Missions'}</h1>
       </header>
+
+      <MissionEventsBanner
+        events={visibleEvents}
+        onDismiss={key => setDismissedEvents(previous => [...previous, key])}
+      />
 
       {listError && (
         <p className="px-4 py-2 text-xs text-ds-danger" data-testid="missions-list-error">

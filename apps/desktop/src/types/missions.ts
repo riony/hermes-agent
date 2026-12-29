@@ -59,6 +59,37 @@ export interface MissionInboxEntry {
   text: string
 }
 
+export interface MissionEscalationOption {
+  key: string
+  label: string
+  detail: string
+}
+
+export interface MissionEscalationStructured {
+  id: string
+  raised_at: string
+  directive: string | null
+  question: string
+  options: MissionEscalationOption[]
+  recommended: string
+  default: string
+  deadline: string | null
+}
+
+export interface MissionEvent {
+  mission: string
+  kind?: string
+  verdict: string
+  directive: string | null
+  summary: string
+  at: string
+  mission_id?: string
+}
+
+export interface MissionEventsResponse {
+  events: MissionEvent[]
+}
+
 export interface MissionDetail extends MissionRow {
   goal_title: string | null
   goal_excerpt: string | null
@@ -70,7 +101,12 @@ export interface MissionDetail extends MissionRow {
   }
   supervisor_log_tail: string[]
   inbox: MissionInboxEntry[]
-  escalation: { present: boolean; text: string | null }
+  escalation: {
+    present: boolean
+    text: string | null
+    structured: MissionEscalationStructured | null
+  }
+  events?: MissionEvent[]
   sessions: { executor: string | null; evaluator: string[] }
   pause_token?: string | null
 }
@@ -119,6 +155,16 @@ export interface MissionInboxResponse {
 export interface MissionEscalationResponse {
   ok: boolean
   decision: string
+  entry: MissionInboxEntry
+  pause_released: boolean
+  paused: boolean
+}
+
+export interface MissionEscalationAnswerResponse {
+  ok: boolean
+  escalation_id: string
+  option_key: string
+  label: string
   entry: MissionInboxEntry
   pause_released: boolean
   paused: boolean

@@ -1,6 +1,8 @@
 import type { MissionControlResponse, 
   MissionDetail,
+  MissionEscalationAnswerResponse,
   MissionEscalationResponse,
+  MissionEventsResponse,
   MissionInboxResponse,
   MissionSessionsResponse,
   MissionsListResponse,
@@ -23,6 +25,14 @@ export function listMissions(): Promise<MissionsListResponse> {
 export function getMission(id: string): Promise<MissionDetail> {
   return hermesApi<MissionDetail>({
     path: `/api/missions/${encodeURIComponent(id)}`,
+    ...profileScoped(),
+    timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
+  })
+}
+
+export function getMissionEvents(): Promise<MissionEventsResponse> {
+  return hermesApi<MissionEventsResponse>({
+    path: '/api/missions/events',
     ...profileScoped(),
     timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
   })
@@ -63,6 +73,25 @@ export function postMissionEscalation(
     path: `/api/missions/${encodeURIComponent(id)}/escalation`,
     method: 'POST',
     body: { decision, text: text ?? null },
+    ...profileScoped(),
+    timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
+  })
+}
+
+export function answerMissionEscalation(
+  id: string,
+  optionKey: string,
+  note?: string | null,
+  escalationId?: string | null
+): Promise<MissionEscalationAnswerResponse> {
+  return hermesApi<MissionEscalationAnswerResponse>({
+    path: `/api/missions/${encodeURIComponent(id)}/escalation/answer`,
+    method: 'POST',
+    body: {
+      option_key: optionKey,
+      note: note ?? null,
+      escalation_id: escalationId ?? null
+    },
     ...profileScoped(),
     timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
   })

@@ -1,14 +1,16 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { getMission, getMissionSessions, listMissions } from '@/api/missions'
+import { getMission, getMissionEvents, getMissionSessions, listMissions } from '@/api/missions'
 import { I18nProvider } from '@/i18n'
 import type { MissionDetail, MissionRow } from '@/types/missions'
 
 import { formatAge, MISSIONS_POLL_MS, MissionsView } from './index'
 
 vi.mock('@/api/missions', () => ({
+  answerMissionEscalation: vi.fn(),
   getMission: vi.fn(),
+  getMissionEvents: vi.fn(),
   getMissionSessions: vi.fn(),
   getMissionTranscript: vi.fn(),
   listMissions: vi.fn(),
@@ -66,7 +68,7 @@ function makeDetail(id: string, over: Partial<MissionDetail> = {}): MissionDetai
       '[2026-12-19 09:58:39] executor-start | cycle 11'
     ],
     inbox: [],
-    escalation: { present: false, text: null },
+    escalation: { present: false, text: null, structured: null },
     sessions: { executor: 'local-exec', evaluator: [] },
     ...over
   }
@@ -87,6 +89,8 @@ async function flush() {
 beforeEach(() => {
   vi.mocked(listMissions).mockReset()
   vi.mocked(getMission).mockReset()
+  vi.mocked(getMissionEvents).mockReset()
+  vi.mocked(getMissionEvents).mockResolvedValue({ events: [] })
   vi.mocked(getMissionSessions).mockReset()
   vi.mocked(getMissionSessions).mockResolvedValue({ mission_id: '', sessions: [] })
 })

@@ -7,7 +7,11 @@ import threading
 
 import pytest
 
-from hermes_cli.mission.store import MissionStore
+from hermes_cli.mission.store import (
+    FALLBACK_ESCALATION_OPTION,
+    MissionStore,
+    parse_escalation_frontmatter,
+)
 
 
 def test_init_creates_complete_layout(tmp_path):
@@ -239,3 +243,123 @@ def test_partial_state_never_reaches_admission_or_persists(tmp_path):
     assert "cycle" in disk, "RMW write must converge partial disk to full schema"
     assert "run_budget_seconds" in disk
     assert disk["last_stop"] == "resumed"
+
+
+def test_parse_escalation_frontmatter_structured_block():
+    text = (
+        "# Directive 0003 — pick a lane\n"
+        "verdict: ESCALATE\n"
+        "cycle: 2\n"
+        "escalation:\n"
+        "  question: Which lane should run first?\n"
+        "  options:\n"
+        "    - key: a\n"
+        "      label: Fast lane\n"
+        "      detail: Small VM only\n"
+        "    - key: b\n"
+        "      label: Full lane\n"
+        "      detail: Needs 16 GiB\n"
+        "  recommended: a\n"
+        "  default: b\n"
+        "  deadline: 2026-12-30T12:00:00\n"
+        "\n## Assessment\nnothing\n"
+    )
+    spec = parse_escalation_frontmatter(text)
+    assert spec == {
+        "question": "Which lane should run first?",
+        "options": [
+            {"key": "a", "label": "Fast lane", "detail": "Small VM only"},
+            {"key": "b", "label": "Full lane", "detail": "Needs 16 GiB"},
+        ],
+        "recommended": "a",
+        "default": "b",
+        "deadline": "2026-12-30T12:00:00",
+    }
+    # prose-only directives carry no block
+    assert parse_escalation_frontmatter(
+        "# Directive 0004 — prose\nverdict: ESCALATE\ncycle: 3\n\n## Assessment\nx\n"
+    ) is None
+    # malformed YAML never breaks the mission: fall back to None
+    assert parse_escalation_frontmatter(
+        "# Directive 0005 — broken\nverdict: ESCALATE\nescalation:\n  options: [oops\n"
+    ) is None
+    # an unknown recommended/default key is dropped
+    spec = parse_escalation_frontmatter(
+        "# Directive 0006 — keys\nverdict: ESCALATE\nescalation:\n"
+        "  question: q\n  options:\n    - key: a\n      label: A\n"
+        "  recommended: z\n  default: z\n"
+    )
+    assert spec["recommended"] is None and spec["default"] is None
+    assert spec["options"] == [{"key": "a", "label": "A", "detail": ""}]
+
+
+def test_promote_parses_escalation_block_and_resets_for_prose(tmp_path):
+    store = MissionStore.init("promote-esc", root=tmp_path)
+    staging = store.staging_dir(1, attempt=1, invocation=1)
+    staging.mkdir(parents=True)
+    (staging / "directive.md").write_text(
+        "# Directive 0001 — choose\nverdict: ESCALATE\ncycle: 1\n"
+        "escalation:\n  question: Pick one\n  options:\n"
+        "    - key: a\n      label: A\n      detail: first\n"
+        "  recommended: a\n  default: a\n",
+        encoding="utf-8",
+    )
+    promoted = store.promote_staged_directive(1, attempt=1, invocation=1)
+    assert promoted.exists()
+    assert store.last_promoted_escalation is not None
+    assert store.last_promoted_escalation["question"] == "Pick one"
+    assert store.last_promoted_escalation["recommended"] == "a"
+    staging2 = store.staging_dir(2, attempt=1, invocation=1)
+    staging2.mkdir(parents=True)
+    (staging2 / "directive.md").write_text(
+        "# Directive 0002 — prose\nverdict: ESCALATE\ncycle: 1\n",
+        encoding="utf-8",
+    )
+    store.promote_staged_directive(2, attempt=1, invocation=1)
+    assert store.last_promoted_escalation is None
+
+
+def test_ensure_escalation_idempotent_and_archive_names_answered_file(tmp_path):
+    store = MissionStore.init("esc-json", root=tmp_path)
+    first = store.ensure_escalation(
+        question="Q1",
+        options=[dict(FALLBACK_ESCALATION_OPTION)],
+        recommended="confirm",
+        default="confirm",
+        directive="0001",
+    )
+    assert first["id"] == "0001"
+    assert first["deadline"] is None
+    assert store.escalation_file.exists()
+    again = store.ensure_escalation(
+        question="Q2",
+        options=[dict(FALLBACK_ESCALATION_OPTION)],
+        recommended="confirm",
+        default="confirm",
+    )
+    assert again["id"] == "0001" and again["question"] == "Q1"
+    data = json.loads(store.escalation_file.read_text(encoding="utf-8"))
+    assert set(data) == {
+        "id",
+        "raised_at",
+        "directive",
+        "question",
+        "options",
+        "recommended",
+        "default",
+        "deadline",
+    }
+    assert store.load_state()["escalation_seq"] == 1
+    (store.run / "ESCALATION.md").write_text("need human\n", encoding="utf-8")
+    store.archive_escalation()
+    assert not store.escalation_file.exists()
+    assert not (store.run / "ESCALATION.md").exists()
+    assert (store.escalations_dir / "0001-answered.json").exists()
+    assert list(store.run.glob("ESCALATION.resolved-*.md"))
+    second = store.ensure_escalation(
+        question="Q3",
+        options=[dict(FALLBACK_ESCALATION_OPTION)],
+        recommended="confirm",
+        default="confirm",
+    )
+    assert second["id"] == "0002"

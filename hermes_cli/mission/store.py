@@ -7,7 +7,8 @@ import json
 import os
 import re
 import shutil
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -37,10 +38,126 @@ OPERATOR_KEYS = ("profile", "spine")
 # survives every routine save the incumbent makes afterwards.
 TRANSITION_KEYS = ("pending_eval", "pending_gen")
 
+# Disk-owned escalation counter: bumped by ensure_escalation under the state
+# lock, never reverted by a routine supervisor save.
+DISK_OWNED_KEYS = ("escalation_seq",)
+
+# Default option for prose-only escalations (directives without a structured
+# escalation block): a single confirm action.
+FALLBACK_ESCALATION_OPTION = {
+    "key": "confirm",
+    "label": "Confirm",
+    "detail": "Acknowledge this escalation and continue",
+}
+
 
 def default_plans_root() -> Path:
     """Default root for mission directories (``~/plans``)."""
     return Path.home() / "plans"
+
+
+def _normalize_escalation_block(raw: dict) -> dict:
+    """Normalize a parsed ``escalation:`` YAML mapping into the schema fields."""
+    question = raw.get("question")
+    question = " ".join(str(question).split()) if question is not None else None
+    options: list[dict] = []
+    seen: set[str] = set()
+    raw_options = raw.get("options")
+    if isinstance(raw_options, list):
+        for item in raw_options:
+            if not isinstance(item, dict):
+                continue
+            key = item.get("key")
+            if key is None:
+                continue
+            key = str(key).strip()
+            if not key or key in seen:
+                continue
+            label = item.get("label")
+            label = " ".join(str(label).split()) if label is not None else key
+            detail = item.get("detail")
+            detail = " ".join(str(detail).split()) if detail is not None else ""
+            options.append({"key": key, "label": label or key, "detail": detail})
+            seen.add(key)
+    recommended = raw.get("recommended")
+    recommended = str(recommended).strip() if recommended is not None else None
+    if recommended not in seen:
+        recommended = None
+    default = raw.get("default")
+    default = str(default).strip() if default is not None else None
+    if default not in seen:
+        default = None
+    deadline = raw.get("deadline")
+    if deadline is not None:
+        if hasattr(deadline, "isoformat"):
+            deadline = deadline.isoformat()
+        else:
+            deadline = str(deadline).strip() or None
+    return {
+        "question": question,
+        "options": options,
+        "recommended": recommended,
+        "default": default,
+        "deadline": deadline,
+    }
+
+
+def parse_escalation_frontmatter(text: str) -> dict | None:
+    """Parse an optional ``escalation:`` YAML block from a directive frontmatter.
+
+    The block sits with the other frontmatter keys (before the first ``##``
+    section). It is optional: prose-only directives return None and the
+    supervisor falls back to the single-confirm option.
+    """
+    lines = text.splitlines()
+    start = None
+    inline = ""
+    for index, line in enumerate(lines):
+        if line.startswith("## "):
+            break  # markdown body: frontmatter ended
+        if line.startswith("escalation:"):
+            start = index
+            inline = line[len("escalation:") :].strip()
+            break
+    if start is None:
+        return None
+    block: list[str] = []
+    for line in lines[start + 1 :]:
+        if not line.strip():
+            block.append("")
+            continue
+        if not line[:1].isspace():
+            break
+        block.append(line)
+    while block and not block[-1].strip():
+        block.pop()
+    if inline:
+        yaml_text = "escalation: " + inline
+        if block:
+            yaml_text += "\n" + "\n".join(block)
+    else:
+        if not block:
+            return None
+        yaml_text = "escalation:\n" + "\n".join(block)
+    try:
+        from hermes_yaml import safe_load
+
+        data = safe_load(yaml_text)
+    except Exception:  # health: allow BLE001 -- optional frontmatter block: malformed YAML falls back to prose-only escalation handling
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("escalation")
+    if not isinstance(raw, dict):
+        return None
+    return _normalize_escalation_block(raw)
+
+
+def _coerce_seq(value: object) -> int:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
 
 
 @dataclass
@@ -48,6 +165,10 @@ class MissionStore:
     """File-backed state of one mission directory."""
 
     root: Path
+    # Set by promote_staged_directive: the optional structured escalation
+    # block parsed from the promoted directive's frontmatter (None when the
+    # directive carries no block).
+    last_promoted_escalation: dict | None = field(default=None, init=False, repr=False)
 
     # --- paths -----------------------------------------------------------
     @property
@@ -57,6 +178,14 @@ class MissionStore:
     @property
     def state_file(self) -> Path:
         return self.run / "state.json"
+
+    @property
+    def escalation_file(self) -> Path:
+        return self.run / "escalation.json"
+
+    @property
+    def escalations_dir(self) -> Path:
+        return self.run / "escalations"
 
     @property
     def goal(self) -> Path:
@@ -169,6 +298,7 @@ class MissionStore:
             "session_yolo": None,
             "last_directive": None,
             "pending_eval": None,
+            "escalation_seq": 0,
             "in_flight": None,
             "last_stop": None,
             "consecutive_crashes": 0,
@@ -317,7 +447,12 @@ class MissionStore:
                     # (operator/evaluator edits), operator launch settings,
                     # and the pending-evaluation transition (its writers are
                     # the locked conditional ops, never a routine save)
-                    for key in (*TUNABLE_KEYS, *OPERATOR_KEYS, *TRANSITION_KEYS):
+                    for key in (
+                        *TUNABLE_KEYS,
+                        *OPERATOR_KEYS,
+                        *TRANSITION_KEYS,
+                        *DISK_OWNED_KEYS,
+                    ):
                         if key in disk:
                             new[key] = disk[key]
                 tmp = self.state_file.with_suffix(
@@ -520,10 +655,12 @@ class MissionStore:
         staging = self.staging_dir(number, attempt, invocation)
         staged = next(p for p in sorted(staging.iterdir()) if p.is_file())
         slug = "directive"
+        self.last_promoted_escalation = None
         try:
-            title = staged.read_text(encoding="utf-8-sig").splitlines()[0]
-        except (OSError, IndexError):
-            title = ""
+            text = staged.read_text(encoding="utf-8-sig")
+        except OSError:
+            text = ""
+        title = text.splitlines()[0] if text else ""
         if "—" in title:
             raw = title.split("—", 1)[1].strip().lower()
             # directive titles come from evaluator prose and may contain
@@ -538,6 +675,7 @@ class MissionStore:
         # the supervisor after a successful evaluator run.
         promoted.parent.mkdir(parents=True, exist_ok=True)
         staged.replace(promoted)
+        self.last_promoted_escalation = parse_escalation_frontmatter(text)
         with contextlib.suppress(OSError):
             staging.rmdir()
         return promoted
@@ -593,7 +731,7 @@ class MissionStore:
             state = dict(state)
             # concurrent external edits survive, exactly like save_state:
             # tunables (operator/evaluator) and operator launch settings
-            for key in (*TUNABLE_KEYS, *OPERATOR_KEYS):
+            for key in (*TUNABLE_KEYS, *OPERATOR_KEYS, *DISK_OWNED_KEYS):
                 if key in disk:
                     state[key] = disk[key]
             gen = int(disk.get("pending_gen", 0))
@@ -618,14 +756,87 @@ class MissionStore:
             state = {**self.default_state(), **(self._read_state_locked() or {})}
             return state, self.has_flag("SLEEP"), self.has_flag("PAUSE")
 
+    # --- structured escalation (run/escalation.json) -------------------------
+    def load_escalation(self) -> dict | None:
+        """The active structured escalation, or None when absent/unreadable."""
+        try:
+            data = json.loads(self.escalation_file.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def next_escalation_id(self) -> str:
+        """Next ``NNNN`` escalation id (state counter, active file, archive)."""
+        highest = 0
+        active = self.load_escalation()
+        if active is not None:
+            highest = max(highest, _coerce_seq(active.get("id")))
+        try:
+            state = self._read_state_locked()
+        except (ValueError, OSError):
+            state = {}
+        highest = max(highest, _coerce_seq(state.get("escalation_seq")))
+        if self.escalations_dir.is_dir():
+            for path in self.escalations_dir.iterdir():
+                match = re.match(r"^(\d{4})-", path.name)
+                if match:
+                    highest = max(highest, int(match.group(1)))
+        return f"{highest + 1:04d}"
+
+    def ensure_escalation(
+        self,
+        *,
+        question: str,
+        options: list[dict],
+        recommended: str,
+        default: str,
+        directive: str | None = None,
+        deadline: str | None = None,
+    ) -> dict:
+        """Write run/escalation.json once; an active escalation is never replaced.
+
+        Idempotent: repeated escalate() calls while an escalation is active
+        keep the existing id/question/options so one decision answers it.
+        """
+        existing = self.load_escalation()
+        if existing is not None:
+            return existing
+        payload = {
+            "id": self.next_escalation_id(),
+            "raised_at": datetime.now().isoformat(timespec="seconds"),
+            "directive": directive,
+            "question": question,
+            "options": options,
+            "recommended": recommended,
+            "default": default,
+            "deadline": deadline,
+        }
+        self.run.mkdir(parents=True, exist_ok=True)
+        tmp = self.escalation_file.with_suffix(f".tmp.{os.getpid()}.{time.time_ns()}")
+        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(self.escalation_file)
+        with contextlib.suppress(ValueError, OSError):
+            self._locked_state_write(
+                updates={"escalation_seq": _coerce_seq(payload["id"])}
+            )
+        return payload
+
     def archive_escalation(self) -> None:
-        """Retire a resolved escalation file so the reason cannot linger."""
+        """Retire resolved escalation files so the reason cannot linger."""
         escalation = self.run / "ESCALATION.md"
-        if not escalation.exists():
-            return
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        with contextlib.suppress(OSError):
-            escalation.rename(self.run / f"ESCALATION.resolved-{stamp}.md")
+        if escalation.exists():
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            with contextlib.suppress(OSError):
+                escalation.rename(self.run / f"ESCALATION.resolved-{stamp}.md")
+        structured = self.escalation_file
+        if structured.exists():
+            active = self.load_escalation() or {}
+            ident = str(active.get("id") or "").strip()
+            if not re.fullmatch(r"\d{4}", ident):
+                ident = datetime.now().strftime("%Y%m%d-%H%M%S")
+            with contextlib.suppress(OSError):
+                self.escalations_dir.mkdir(parents=True, exist_ok=True)
+                structured.replace(self.escalations_dir / f"{ident}-answered.json")
 
     def user_units_dir(self) -> Path:
         """systemd user unit directory (XDG-aware)."""

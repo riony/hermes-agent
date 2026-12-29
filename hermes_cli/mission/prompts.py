@@ -128,7 +128,10 @@ Verdict semantics:
   claimed by the executor (the supervisor itself puts the mission to sleep
   when it accepts this verdict; never create run/SLEEP yourself)
 - ESCALATE — the mission cannot proceed without the human; also write
-  {mission_dir}/run/ESCALATION.md stating exactly what you need and why
+  {mission_dir}/run/ESCALATION.md stating exactly what you need and why.
+  Optionally add an escalation: YAML block to the directive frontmatter with
+  question, options (key/label/detail), recommended, default and deadline;
+  the supervisor copies it into run/escalation.json for the answer card.
 - BLOCKED — external dependency missing; same handling as ESCALATE
 
 For trigger CRASH: diagnose from status.md and the supervisor log at

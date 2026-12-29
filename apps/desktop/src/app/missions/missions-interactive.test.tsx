@@ -2,7 +2,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  answerMissionEscalation,
   getMission,
+  getMissionEvents,
   getMissionSessions,
   getMissionTranscript,
   listMissions,
@@ -15,7 +17,9 @@ import type { MissionDetail, MissionRow, MissionSession } from '@/types/missions
 import { MissionsView } from './index'
 
 vi.mock('@/api/missions', () => ({
+  answerMissionEscalation: vi.fn(),
   getMission: vi.fn(),
+  getMissionEvents: vi.fn(),
   getMissionSessions: vi.fn(),
   getMissionTranscript: vi.fn(),
   listMissions: vi.fn(),
@@ -64,7 +68,7 @@ function makeDetail(over: Partial<MissionDetail> = {}): MissionDetail {
     timeline: { directives: [], log_entries: [], supervisor_events: [] },
     supervisor_log_tail: ['[2026-12-19 09:58:39] verdict | ESCALATE'],
     inbox: [{ timestamp: '2026-12-19 08:00', role: 'human', text: 'seed entry' }],
-    escalation: { present: true, text: '# Escalation\nApprove the retry budget?' },
+    escalation: { present: true, text: '# Escalation\nApprove the retry budget?', structured: null },
     sessions: { executor: 'local-exec', evaluator: ['local-eval-1'] },
     ...over
   }
@@ -103,10 +107,13 @@ async function flush() {
 beforeEach(() => {
   vi.mocked(listMissions).mockReset()
   vi.mocked(getMission).mockReset()
+  vi.mocked(getMissionEvents).mockReset()
+  vi.mocked(getMissionEvents).mockResolvedValue({ events: [] })
   vi.mocked(getMissionSessions).mockReset()
   vi.mocked(getMissionTranscript).mockReset()
   vi.mocked(postMissionInbox).mockReset()
   vi.mocked(postMissionEscalation).mockReset()
+  vi.mocked(answerMissionEscalation).mockReset()
   vi.mocked(listMissions).mockResolvedValue({ missions: [makeRow()] })
   vi.mocked(getMissionSessions).mockResolvedValue({
     mission_id: MISSION_ID,
@@ -192,7 +199,7 @@ describe('MissionsView escalation panel', () => {
         makeDetail({
           state: 'running',
           flags: [],
-          escalation: { present: false, text: null }
+          escalation: { present: false, text: null, structured: null }
         })
       )
     vi.mocked(postMissionEscalation).mockResolvedValue({
@@ -250,13 +257,139 @@ describe('MissionsView escalation panel', () => {
 
   it('hides the escalation panel when the mission has no escalation', async () => {
     vi.mocked(getMission).mockResolvedValue(
-      makeDetail({ escalation: { present: false, text: null } })
+      makeDetail({ escalation: { present: false, text: null, structured: null } })
     )
 
     renderView()
     await flush()
 
     expect(screen.queryByTestId('mission-escalation-panel')).toBeNull()
+  })
+})
+
+describe('MissionsView escalation card', () => {
+  const structured = {
+    id: '0001',
+    raised_at: '2026-12-19T10:00:00',
+    directive: '0010',
+    question: 'Raise the retry budget to 3 attempts?',
+    options: [
+      { key: 'a', label: 'Raise to 3', detail: 'Retry twice more per cycle' },
+      { key: 'b', label: 'Keep at 1', detail: 'Leave the budget unchanged' }
+    ],
+    recommended: 'a',
+    default: 'a',
+    deadline: '2026-12-20T12:00:00'
+  }
+
+  it('renders question, options, recommended highlight and deadline, then answers', async () => {
+    vi.mocked(getMission)
+      .mockResolvedValueOnce(
+        makeDetail({
+          escalation: { present: true, text: '# Escalation', structured }
+        })
+      )
+      .mockResolvedValueOnce(
+        makeDetail({
+          state: 'running',
+          flags: [],
+          escalation: { present: false, text: null, structured: null }
+        })
+      )
+    vi.mocked(answerMissionEscalation).mockResolvedValue({
+      ok: true,
+      escalation_id: '0001',
+      option_key: 'a',
+      label: 'Raise to 3',
+      entry: { timestamp: '2026-12-19 12:30', role: 'human', text: 'DECISION 0001: Raise to 3' },
+      pause_released: true,
+      paused: false
+    })
+
+    renderView()
+    await flush()
+
+    const card = screen.getByTestId('mission-escalation-card')
+    expect(within(card).getByTestId('mission-escalation-question').textContent).toContain(
+      'Raise the retry budget'
+    )
+    expect(within(card).getByTestId('mission-escalation-deadline').textContent).toContain(
+      '2026-12-20T12:00:00'
+    )
+    expect(within(card).getByTestId('mission-escalation-recommended-a')).toBeTruthy()
+    expect(screen.queryByTestId('mission-escalation-recommended-b')).toBeNull()
+
+    fireEvent.change(screen.getByTestId('mission-escalation-note'), {
+      target: { value: 'go with retries' }
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('mission-escalation-option-a'))
+    })
+    await flush()
+
+    expect(vi.mocked(answerMissionEscalation)).toHaveBeenCalledWith(
+      MISSION_ID,
+      'a',
+      'go with retries',
+      '0001'
+    )
+    expect(screen.queryByTestId('mission-escalation-card')).toBeNull()
+    expect(screen.getByTestId('mission-detail').textContent).toContain('flags: none')
+  })
+
+  it('shows the answer error and keeps the card on a rejected option', async () => {
+    vi.mocked(getMission).mockResolvedValue(
+      makeDetail({
+        escalation: { present: true, text: '# Escalation', structured }
+      })
+    )
+    vi.mocked(answerMissionEscalation).mockRejectedValue(new Error('unknown option'))
+
+    renderView()
+    await flush()
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('mission-escalation-option-b'))
+    })
+    await flush()
+
+    expect(screen.getByTestId('mission-escalation-card-error').textContent).toContain(
+      'unknown option'
+    )
+    expect(screen.getByTestId('mission-escalation-card')).toBeTruthy()
+  })
+})
+
+describe('MissionsView deviation events', () => {
+  it('shows a pushed GOAL_MET/ESCALATE event banner and dismisses it', async () => {
+    vi.mocked(getMission).mockResolvedValue(makeDetail())
+    vi.mocked(getMissionEvents).mockResolvedValue({
+      events: [
+        {
+          mission: 'missions-view',
+          mission_id: MISSION_ID,
+          kind: 'verdict',
+          verdict: 'GOAL_MET',
+          directive: '0010',
+          summary: 'goal met, mission sleeping',
+          at: '2026-12-19T12:00:00'
+        }
+      ]
+    })
+
+    renderView()
+    await flush()
+
+    const banner = screen.getByTestId('mission-events')
+    expect(banner.textContent).toContain('GOAL_MET')
+    expect(banner.textContent).toContain('goal met, mission sleeping')
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('mission-event-dismiss-0'))
+    })
+    await flush()
+
+    expect(screen.queryByTestId('mission-events')).toBeNull()
   })
 })
 

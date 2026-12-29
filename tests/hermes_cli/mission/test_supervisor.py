@@ -12,6 +12,7 @@ invariants that fakes cannot expose.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import signal
 import subprocess
@@ -21,9 +22,10 @@ from pathlib import Path
 
 import pytest
 
+from hermes_cli import mission_registry as registry
 from hermes_cli.mission import supervisor as supervisor_mod
-from hermes_cli.mission.store import MissionStore
-from hermes_cli.mission.supervisor import CliHermesRunner, Supervisor
+from hermes_cli.mission.store import FALLBACK_ESCALATION_OPTION, MissionStore
+from hermes_cli.mission.supervisor import CliHermesRunner, Supervisor, mission_slug
 
 POLL = 0.01
 _real_sleep = time.sleep
@@ -125,6 +127,13 @@ class FakeRunner:
                     f"{verdict_line}\ncycle: 0\n\n"
                     "## Assessment\n\n## Instructions\n1. x\n\n## Plan changes\nnone\n"
                 )
+                escalation_block = step.get("escalation_block")
+                if escalation_block:
+                    body = body.replace(
+                        "cycle: 0\n\n",
+                        "cycle: 0\n" + escalation_block.rstrip("\n") + "\n\n",
+                        1,
+                    )
                 staged_path.write_text(body, encoding="utf-8")
                 for extra_name, extra_body in step.get("extra_staged", []):
                     (staged_path.parent / extra_name).write_text(
@@ -1939,3 +1948,189 @@ def test_real_driver_settlement_sequences(tmp_path):
     # (test_mission_settlement_pending_steer_after_muted_disconnect): the
     # old duplicated-gate assertion here would stay green if the production
     # gate were reverted, so it is gone.
+
+
+# --- ask-and-continue: structured escalations + deviation events -------------
+
+ESCALATION_BLOCK = """escalation:
+  question: Which execution lane should run first?
+  options:
+    - key: a
+      label: Fast lane
+      detail: Small VM only
+    - key: b
+      label: Full lane
+      detail: Needs 16 GiB
+  recommended: a
+  default: b
+  deadline: 2026-12-30T12:00:00"""
+
+
+@pytest.mark.platforms("posix")
+def test_escalate_writes_structured_escalation_json_from_directive_block(tmp_path):
+    store = _mission(tmp_path, "ask-structured")
+    runner = FakeRunner(
+        store,
+        executor_steps=[{"rc": 0, "session": "local-ask"}],
+        evaluator_steps=[
+            {"directive": "CONTINUE"},  # bootstrap (0000)
+            {"directive": "ESCALATE", "escalation_block": ESCALATION_BLOCK},  # 0001
+        ],
+    )
+    events = []
+    sup = make_supervisor(store, runner, event_sink=events.append)
+    thread, _result = run_in_thread(sup)
+    assert wait_until(lambda: store.has_flag("PAUSE")), _sup_log(store)
+    assert wait_until(lambda: (store.run / "escalation.json").exists())
+    data = json.loads((store.run / "escalation.json").read_text(encoding="utf-8"))
+    assert data["id"] == "0001"
+    assert data["directive"] == "0001"
+    assert data["question"] == "Which execution lane should run first?"
+    assert data["options"] == [
+        {"key": "a", "label": "Fast lane", "detail": "Small VM only"},
+        {"key": "b", "label": "Full lane", "detail": "Needs 16 GiB"},
+    ]
+    assert data["recommended"] == "a"
+    assert data["default"] == "b"
+    assert data["deadline"] == "2026-12-30T12:00:00"
+    assert data["raised_at"]
+    assert (store.run / "ESCALATION.md").exists()
+    assert events and events[-1]["verdict"] == "ESCALATE"
+    assert events[-1]["mission"] == mission_slug(store.root)
+    assert events[-1]["directive"] == "0001"
+    assert events[-1]["summary"].startswith("evaluator verdict ESCALATE")
+    store.set_flag("SLEEP")
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+
+
+@pytest.mark.platforms("posix")
+def test_escalate_fallback_single_confirm_and_idempotent_archive(tmp_path):
+    store = _mission(tmp_path, "ask-fallback")
+    events = []
+    sup = make_supervisor(store, FakeRunner(store, [], []), event_sink=events.append)
+    sup.state["last_directive"] = "0007"
+    sup.escalate("need a human decision")
+    data = json.loads((store.run / "escalation.json").read_text(encoding="utf-8"))
+    assert data["id"] == "0001"
+    assert data["directive"] == "0007"
+    assert data["question"] == "need a human decision"
+    assert data["options"] == [FALLBACK_ESCALATION_OPTION]
+    assert data["recommended"] == "confirm"
+    assert data["default"] == "confirm"
+    assert data["deadline"] is None
+    raised = data["raised_at"]
+    # one active escalation at a time: a second escalate() keeps the first
+    sup.escalate("another reason while active")
+    again = json.loads((store.run / "escalation.json").read_text(encoding="utf-8"))
+    assert again["id"] == "0001"
+    assert again["question"] == "need a human decision"
+    assert again["raised_at"] == raised
+    assert [event["verdict"] for event in events] == ["ESCALATE", "ESCALATE"]
+    store.archive_escalation()
+    assert (store.escalations_dir / "0001-answered.json").exists()
+    assert not store.escalation_file.exists()
+    sup.escalate("third reason")
+    third = json.loads((store.run / "escalation.json").read_text(encoding="utf-8"))
+    assert third["id"] == "0002"
+    assert third["question"] == "third reason"
+
+
+@pytest.mark.platforms("posix")
+def test_goal_met_emits_deviation_event_and_regular_verdicts_stay_quiet(tmp_path):
+    store = _mission(tmp_path, "evt-goal")
+    sup = Supervisor(
+        store,
+        runner=FakeRunner(store, [], []),
+        poll_interval=POLL,
+        notifier=lambda _text: None,
+    )
+    sup.state["last_directive"] = "0004"
+    sup.handle_verdict("CONTINUE")
+    sup.handle_verdict("REDIRECT")
+    events_file = store.run / "mission-events.jsonl"
+    assert not events_file.exists() or events_file.read_text(encoding="utf-8") == ""
+    sup.handle_verdict("GOAL_MET")
+    lines = events_file.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    event = json.loads(lines[0])
+    assert event["mission"] == "evt-goal"
+    assert event["verdict"] == "GOAL_MET"
+    assert event["directive"] == "0004"
+    assert "goal met" in event["summary"]
+
+
+@pytest.mark.platforms("posix")
+def test_answer_endpoint_auto_resumes_paused_supervisor(tmp_path):
+    store = _mission(tmp_path, "ask-auto")
+    runner = FakeRunner(
+        store,
+        executor_steps=[{"rc": 0, "session": "local-auto"}],
+        evaluator_steps=[
+            {"directive": "CONTINUE"},  # bootstrap (0000)
+            {"directive": "ESCALATE", "escalation_block": ESCALATION_BLOCK},  # 0001
+            {"directive": "GOAL_MET"},  # INBOX evaluation after the answer (0002)
+        ],
+    )
+    events = []
+    sup = make_supervisor(store, runner, event_sink=events.append)
+    thread, result = run_in_thread(sup)
+    assert wait_until(lambda: store.has_flag("PAUSE")), _sup_log(store)
+    assert wait_until(lambda: (store.run / "escalation.json").exists())
+    assert wait_until(lambda: "paused |" in _sup_log(store))
+    answered = registry.answer_escalation_by_id(
+        store.root.name, "a", "go fast", root=tmp_path
+    )
+    assert answered["pause_released"] is True
+    assert answered["escalation_id"] == "0001"
+    assert answered["label"] == "Fast lane"
+    thread.join(timeout=15)
+    assert not thread.is_alive()
+    assert result["rc"] == 0
+    log = _sup_log(store)
+    assert "trigger=INBOX" in log
+    assert store.has_flag("SLEEP")
+    inbox_text = (store.root / "INBOX.md").read_text(encoding="utf-8")
+    assert "DECISION 0001: Fast lane — go fast" in inbox_text
+    assert not store.escalation_file.exists()
+    assert (store.escalations_dir / "0001-answered.json").exists()
+    assert any(event["verdict"] == "GOAL_MET" for event in events)
+
+
+@pytest.mark.platforms("posix")
+def test_answer_then_inbox_escalation_again_keeps_new_escalation(tmp_path):
+    store = _mission(tmp_path, "ask-again")
+    second_block = ESCALATION_BLOCK.replace(
+        "Which execution lane should run first?", "Still blocked, pick a lane?"
+    )
+    runner = FakeRunner(
+        store,
+        executor_steps=[{"rc": 0, "session": "local-again"}],
+        evaluator_steps=[
+            {"directive": "CONTINUE"},  # bootstrap (0000)
+            {"directive": "ESCALATE", "escalation_block": ESCALATION_BLOCK},  # 0001
+            {"directive": "ESCALATE", "escalation_block": second_block},  # 0002
+        ],
+    )
+    sup = make_supervisor(store, runner)
+    thread, result = run_in_thread(sup)
+    assert wait_until(lambda: store.has_flag("PAUSE")), _sup_log(store)
+    assert wait_until(lambda: (store.run / "escalation.json").exists())
+    assert wait_until(lambda: "paused |" in _sup_log(store))
+    first = registry.answer_escalation_by_id(store.root.name, "a", None, root=tmp_path)
+    assert first["pause_released"] is True
+    assert wait_until(
+        lambda: (store.load_escalation() or {}).get("question")
+        == "Still blocked, pick a lane?"
+    ), _sup_log(store)
+    assert wait_until(lambda: store.has_flag("PAUSE"))
+    current = store.load_escalation()
+    assert current["id"] == "0002"
+    assert (store.escalations_dir / "0001-answered.json").exists()
+    assert store.escalation_file.exists()
+    assert store.has_flag("PAUSE")
+    assert "ESCALATE" in (store.run / "ESCALATION.md").read_text(encoding="utf-8")
+    store.set_flag("SLEEP")
+    thread.join(timeout=15)
+    assert not thread.is_alive()
+    assert result["rc"] == 0
