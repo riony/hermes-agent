@@ -166,7 +166,11 @@ export const DirectiveText: TextMessagePartComponent = ({ text }: TextMessagePar
 /** Image refs render as a thumbnail rather than a chip — matches how persisted
  * messages render after the backend embeds the data URL, so the UX is stable
  * across initial send and refresh. */
-const DirectiveImage: FC<{ id: string; label: string }> = ({ id: refId, label }) => {
+export const DirectiveImage: FC<{ id: string; label: string; className?: string }> = ({
+  id: refId,
+  label,
+  className
+}) => {
   const id = useSessionFilePath(refId)
   const deferRead = !isRemoteGateway() && deferNetworkPreview(id)
   // `blob:` joins the direct-URL set: the object URL is already renderer-local
@@ -245,7 +249,7 @@ const DirectiveImage: FC<{ id: string; label: string }> = ({ id: refId, label })
   return (
     <ZoomableImage
       alt={label}
-      className="max-h-48 max-w-full rounded-lg border border-(--ui-stroke-tertiary) object-contain"
+      className={className ?? 'max-h-48 max-w-full rounded-lg border border-(--ui-stroke-tertiary) object-contain'}
       draggable={false}
       slot="aui_directive-image"
       src={src}

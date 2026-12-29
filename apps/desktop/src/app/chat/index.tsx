@@ -12,6 +12,7 @@ import { TranscriptWindowProvider } from '@/components/assistant-ui/thread/trans
 import { FreePlanLimitProvider, useFreePlanLimitOwner } from '@/components/assistant-ui/thread/use-free-plan-limit'
 import { Backdrop } from '@/components/Backdrop'
 import { ChatIdentityChip } from '@/components/chat-identity-chip'
+import { SessionMediaStrip } from '@/components/chat/session-media-strip'
 import { ComposerSlot } from '@/components/free-tier/trial-ended'
 import { useSetupChatView } from '@/components/onboarding/first-run/assembly'
 import { IntroCopy } from '@/components/onboarding/first-run/intro-copy'
@@ -82,7 +83,7 @@ import { ResumeExhaustedOverlay } from './resume-exhausted-overlay'
 import { isRouteSessionMismatch } from './route-session-state'
 import { useRuntimeMessageRepository } from './runtime-repository'
 import { ScrollToBottomButton } from './scroll-to-bottom-button'
-import { useSessionView } from './session-view'
+import { $noSessionMedia, useSessionView } from './session-view'
 import { routedSessionIsLoading, threadLoadingState } from './thread-loading'
 import { transcriptAccess } from './transcript-access'
 import {
@@ -614,6 +615,8 @@ const ChatViewContent = memo(function ChatViewContent({
   // ChatRuntimeBoundary below; this component only needs streaming-stable
   // derivations.
   const messagesEmpty = useStore(view.$messagesEmpty)
+  // Same streaming-stable rule: the strip's items only change when media is added or removed.
+  const sessionMedia = useStore(view.$sessionMedia ?? $noSessionMedia)
   const lastVisibleIsUser = useStore(view.$lastVisibleIsUser)
   const { freshDraftReady, reopening } = useLaunchDraft({ activeSessionId, isPrimary, messagesEmpty, selectedSessionId })
   const sessions = useStore($sessions)
@@ -775,6 +778,10 @@ const ChatViewContent = memo(function ChatViewContent({
       {isPrimary && (
         <ChatSwitchIndicator failure={profileSwitchFailure} syncing={hydrationSyncProfile} target={switchTarget} />
       )}
+
+      {/* The session's images and videos as one thumbnail strip: in flow above the thread
+          (never over it) and outside the turn list, whose rows remount while a turn streams. */}
+      {isPrimary && <SessionMediaStrip items={sessionMedia} />}
 
       {/* Mounted for the primary AND every tile, each scoped to its own session
           so a tiled/background session's blocking prompt surfaces instead of

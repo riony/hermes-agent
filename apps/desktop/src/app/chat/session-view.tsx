@@ -3,6 +3,7 @@ import { createContext, useContext } from 'react'
 
 import type { ClientSessionState } from '@/app/types'
 import type { ChatMessage } from '@/lib/chat-messages'
+import { collectSessionMedia, type SessionMediaItem } from '@/lib/session-media'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $projectTree } from '@/store/project-tree'
 import {
@@ -62,6 +63,11 @@ export interface SessionView {
   $busy: ReadableAtom<boolean>
   $awaitingResponse: ReadableAtom<boolean>
   $messagesEmpty: ReadableAtom<boolean>
+  /** The session's image and video items in transcript order. Streaming-stable like
+   *  `$messagesEmpty`: the same array object until the media list itself changes, so a
+   *  subscriber (the media strip) re-renders only when media is added or removed.
+   *  Absent on tile views: the strip is primary-only. */
+  $sessionMedia?: ReadableAtom<SessionMediaItem[]>
   $lastVisibleIsUser: ReadableAtom<boolean>
   /** Epoch ms this surface's current turn began, null when idle. Per-surface
    *  for the same reason $busy is: a tile's activity timer must count its own
@@ -242,6 +248,30 @@ const $primaryReasoningEffortPending = computed(
   (state, selected, preview) => (state ? reasoningEffortPending(state) : Boolean(selected && !preview))
 )
 
+/** Stand-in for views without a media derivation (tiles): a permanently empty list. */
+export const $noSessionMedia = atom<SessionMediaItem[]>([])
+
+/** `$messages` is replaced on every streaming flush; the media list rarely changes, so the
+ *  computed hands back the previous array until the collected items actually differ. */
+function stableSessionMedia($messages: ReadableAtom<ChatMessage[]>): ReadableAtom<SessionMediaItem[]> {
+  let last: SessionMediaItem[] = []
+  let lastKey = ''
+
+  return computed($messages, messages => {
+    const items = collectSessionMedia(messages)
+    const key = items.map(item => `${item.kind}:${item.path}`).join('\n')
+
+    if (key === lastKey) {
+      return last
+    }
+
+    lastKey = key
+    last = items
+
+    return items
+  })
+}
+
 export const PRIMARY_SESSION_VIEW: SessionView = {
   kind: 'primary',
   $awaitingResponse: primaryField<boolean>(state => state.awaitingResponse, $awaitingResponse),
@@ -252,6 +282,7 @@ export const PRIMARY_SESSION_VIEW: SessionView = {
   $lastVisibleIsUser: computed($primaryMessages, lastVisibleMessageIsUser),
   $messages: $primaryMessages,
   $messagesEmpty: computed($primaryMessages, messages => messages.length === 0),
+  $sessionMedia: stableSessionMedia($primaryMessages),
   $model: primaryModelField(state => state.model, $currentModel, 'model'),
   $provider: primaryModelField(state => state.provider, $currentProvider, 'provider'),
   $reasoningEffort: primaryModelField(state => state.reasoningEffort, $currentReasoningEffort, 'reasoning_effort'),
