@@ -21,13 +21,20 @@ const STREAM = (path: string) => `hermes-media://stream/${encodeURIComponent(pat
 const playbackState = vi.hoisted(() => ({ failed: false, resolved: true }))
 
 vi.mock('@/hooks/use-media-playback-src', () => ({
-  useMediaPlaybackSrc: (path: string) => ({
-    failed: playbackState.failed,
-    kind: 'video',
-    onError: vi.fn(),
-    onLoadedMetadata: vi.fn(),
-    src: playbackState.failed || !playbackState.resolved ? '' : `hermes-media://stream/${encodeURIComponent(path)}`
-  })
+  useMediaPlaybackSrc: (path: string) => {
+    const base = { kind: 'video', onError: vi.fn(), onLoadedMetadata: vi.fn() }
+
+    // Resolving: the ticket has not come back yet. Failed: it never will. Otherwise: resolved.
+    if (!playbackState.resolved) {
+      return { ...base, failed: false, src: '' }
+    }
+
+    if (playbackState.failed) {
+      return { ...base, failed: true, src: '' }
+    }
+
+    return { ...base, failed: false, src: STREAM(path) }
+  }
 }))
 
 // The directive thumbnail downscales inline; the test paints the bridge's bytes untouched.
@@ -41,8 +48,13 @@ const VIDEO_B: SessionMediaItem = { kind: 'video', path: '/home/me/clips/b.mp4',
 const IMAGE_C: SessionMediaItem = { kind: 'image', path: '/home/me/shots/c.png', ref: '@image:/home/me/shots/c.png' }
 
 function renderStrip(items: readonly SessionMediaItem[]) {
-  // The directive loader resolves a session-relative path against the view's cwd.
-  const view = { $cwd: atom('/home/me/sessions/s1') } as unknown as SessionView
+  // The directive loader resolves a session-relative path against the view's cwd; the open-file
+  // fallback reads the view's session ids.
+  const view = {
+    $cwd: atom('/home/me/sessions/s1'),
+    $runtimeId: atom<string | null>(null),
+    $storedId: atom<string | null>(null)
+  } as unknown as SessionView
 
   return render(
     <I18nProvider configClient={{ getConfig: async () => ({}), saveConfig: async () => ({ ok: true }) }}>
