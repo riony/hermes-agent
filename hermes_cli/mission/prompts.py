@@ -36,6 +36,12 @@ end this turn cleanly at a work boundary.
    you write — never write a timestamp from memory or estimation.
    The supervisor's stall watchdog kills the cycle if status.md stops
    growing, so heartbeats keep legitimate long work alive.
+   Post the SAME one-liner as a short assistant message in this session
+   thread as well (one line, no detail). The thread must read as alive
+   while you work: a reader following the session sees each step land
+   without opening status.md. Detail stays in status.md and the final
+   cycle report; the thread gets the concise cadence (one line per
+   sub-step or phase, never a long mid-work essay).
 7. Close the cycle with one full entry to {mission_dir}/status.md:
    ## [YYYY-MM-DD HH:MM] cycle {cycle} | <work> — <what changed, evidence
    (paths, exit codes), blockers, directives consumed>
@@ -143,4 +149,9 @@ from state.json before every cycle).
 
 Finish your reply with one final line, exactly:
 MISSION-VERDICT: <verdict>
+
+Cadence: if the evaluation takes more than a few minutes, post one short
+progress line in this session thread mid-way (one line, no detail), so the
+thread reads as alive while you verify. The directive file carries the
+detail; the thread gets the concise cadence.
 """
